@@ -10,9 +10,9 @@
   },
   "dependencies": {
     "@vitavision/chess-corners": "file:./pkg",
-    "@vitavision/stage2d": "0.14.0",
-    "@vitavision/ui": "0.14.0",
-    "@vitavision/workbench": "0.3.2",
+    "@vitavision/stage2d": "0.17.0",
+    "@vitavision/ui": "0.14.3",
+    "@vitavision/workbench": "0.3.4",
     "react": "^19.2.6",
     "react-dom": "^19.2.6"
   },
