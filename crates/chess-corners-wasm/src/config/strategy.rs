@@ -81,8 +81,8 @@ impl ChessConfig {
         *self.center_of_mass.borrow_mut() = *v.share_cell().borrow();
     }
 
-    /// What happens to a corner the image refiner rejects. Ignored when no
-    /// image refiner is set.
+    /// What happens to a corner the image refiner rejects or does not
+    /// converge on. Ignored when no image refiner is set.
     #[wasm_bindgen(getter, js_name = onRefinerReject)]
     pub fn on_refiner_reject(&self) -> OnRefinerReject {
         (*self.on_refiner_reject.borrow()).into()

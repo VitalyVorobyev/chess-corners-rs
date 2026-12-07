@@ -105,12 +105,13 @@ impl From<RsChessRing> for ChessRing {
     }
 }
 
-/// What a ChESS detection does with a corner the image refiner rejects.
-/// Mirrors [`chess_corners::OnRefinerReject`].
+/// What a ChESS detection does with a corner the image refiner rejects or
+/// does not converge on. Mirrors [`chess_corners::OnRefinerReject`].
 ///
-/// `Drop` (= 0, default): drop it. `KeepCenterOfMass` (= 1): keep it at the
-/// ChESS center-of-mass position, with that localizer's covariance. Ignored
-/// when no image refiner is set.
+/// `Drop` (= 0, default): drop a rejected corner, keep a non-converged one
+/// at its integer-grid fit. `KeepCenterOfMass` (= 1): give either the ChESS
+/// center-of-mass position, with that localizer's covariance. Ignored when no
+/// image refiner is set.
 #[wasm_bindgen]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OnRefinerReject {

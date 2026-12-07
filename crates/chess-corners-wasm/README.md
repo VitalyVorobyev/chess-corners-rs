@@ -197,8 +197,8 @@ tuning) or `ImageRefiner.saddlePointWith(cfg)` (a copy of a
 returns a copy of the payload. `cfg.refiner` is the current refiner or
 `undefined`. On ChESS the refiner replaces the center of mass, starts from the
 integer response peak and drops the corners it rejects (unless
-`cfg.strategy.chess.onRefinerReject = OnRefinerReject.KeepCenterOfMass` keeps
-them at their center-of-mass position); on Radon it starts from
+`cfg.strategy.chess.onRefinerReject = OnRefinerReject.KeepCenterOfMass` gives
+them, and the corners it does not converge on, their center-of-mass position); on Radon it starts from
 the peak fit and keeps the peak fit where it does not converge. JSON:
 `"refiner"` absent or `null`, or `{"saddle_point": {...}}`.
 

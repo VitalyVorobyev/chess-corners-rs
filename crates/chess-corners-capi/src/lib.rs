@@ -107,15 +107,16 @@ pub const CC_CHESS_RING_CANONICAL: cc_chess_ring_t = 0;
 /// the candidate centre.
 pub const CC_CHESS_RING_BROAD: cc_chess_ring_t = 1;
 
-/// What a ChESS detection does with a corner the image refiner rejects,
-/// stored in `cc_config::on_refiner_reject`.
+/// What a ChESS detection does with a corner the image refiner rejects or
+/// does not converge on, stored in `cc_config::on_refiner_reject`.
 ///
 /// Applies to the ChESS strategy with an image refiner only; ignored
 /// otherwise.
 pub type cc_on_refiner_reject_t = u32;
-/// Drop the corner (the default, and the zero-initialised value).
+/// Drop a rejected corner and keep a non-converged one at its integer-grid
+/// fit (the default, and the zero-initialised value).
 pub const CC_ON_REFINER_REJECT_DROP: cc_on_refiner_reject_t = 0;
-/// Keep the corner at the ChESS center-of-mass position, with that
+/// Give either corner the ChESS center-of-mass position, with that
 /// localizer's position covariance.
 pub const CC_ON_REFINER_REJECT_KEEP_CENTER_OF_MASS: cc_on_refiner_reject_t = 1;
 
@@ -295,9 +296,9 @@ pub struct cc_config {
     pub uncertainty: cc_uncertainty_t,
     /// One of the `CC_ON_REFINER_REJECT_*` constants (any other value is
     /// `CC_ERR_INVALID_CONFIG`): what a ChESS detection does with a corner
-    /// the image refiner rejects. Applies to the ChESS strategy with an
-    /// image refiner only. The presets and a zero-initialised config select
-    /// `CC_ON_REFINER_REJECT_DROP`.
+    /// the image refiner rejects or does not converge on. Applies to the
+    /// ChESS strategy with an image refiner only. The presets and a
+    /// zero-initialised config select `CC_ON_REFINER_REJECT_DROP`.
     pub on_refiner_reject: cc_on_refiner_reject_t,
 }
 

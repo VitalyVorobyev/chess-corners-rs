@@ -67,8 +67,9 @@ impl Default for CoarseToFineParams {
 }
 
 /// The refiners that give detected peaks their final position: `refiner`,
-/// and the `fallback` that localizes the peaks `refiner` rejects (ChESS's
-/// center of mass under [`OnRefinerReject::KeepCenterOfMass`]).
+/// and the `fallback` that localizes the peaks `refiner` rejects or does not
+/// converge on (ChESS's center of mass under
+/// [`OnRefinerReject::KeepCenterOfMass`]).
 struct FinalRefiner {
     refiner: Refiner,
     fallback: Option<Refiner>,
@@ -378,7 +379,7 @@ enum Localizer {
     /// An image refiner.
     Image(RefinerKind),
     /// An image refiner, with ChESS's center of mass for the peaks it
-    /// rejects.
+    /// rejects or does not converge on.
     ImageOverCenterOfMass(RefinerKind, CenterOfMassConfig),
 }
 
@@ -664,8 +665,8 @@ fn dispatch_strategy(
             let chess_params = cfg.chess_params();
             let center_of_mass = chess_params.center_of_mass;
             // An image refiner replaces the center of mass, which then runs
-            // only on the peaks the image refiner rejects, and only when
-            // asked to.
+            // only on the peaks the image refiner rejects or does not
+            // converge on, and only when asked to.
             let localizer = match (image_refiner, chess.on_refiner_reject) {
                 (None, _) => Localizer::CenterOfMass(center_of_mass),
                 (Some(kind), OnRefinerReject::Drop) => Localizer::Image(kind),
