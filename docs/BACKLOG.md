@@ -216,6 +216,7 @@ the scattered `P3` `todo` items above (`PERF-13`, `SOLID-02`, `SKILL-02/03`,
 | ML-03 | P2 | wontfix | PERF-10 | Optimize ML inference (~23 ms / 77 corners is too slow for real-time). Removed in 2.0: SaddlePoint dominates it ([design §2.6](design/api-v2.0.md#26-the-ml-refiner-is-removed)). |
 | ML-04 | P3 | done | UQ-19 | The ML refiner is far off on rotated boards. Throwaway probe (optical boards, cells 8/12/20 px, blur σ 0.6–2.5, noise σ 2, 320 px): axis-aligned RMS ChESS+ML 0.17–0.36 px, Radon+ML 0.017–0.35 px (better seeds), SaddlePoint 0.018–0.057; boards rotated 0.3 rad give ML 0.64–0.90 px from either seed while SaddlePoint stays ≤ 0.057. Measure on the Part IX fixtures and real data; retrain (rotation augmentation) or document the limit, or drop ML if dominated. Outcome: dropped in 2.0 as dominated — about 151 µs per corner against SaddlePoint's 0.18 µs, worse on 15 of the 16 Part IX synthetic conditions (better only at `σ_noise = 12`, 0.093 against 0.100 px) and 0.64–0.90 px on rotated boards ([design §2.6](design/api-v2.0.md#26-the-ml-refiner-is-removed)); the `ml-refiner` feature, `ImageRefiner::Ml`, every binding's `ml()`, the `chess-corners-ml` crate (0.13.0 stays on crates.io) and `tools/ml_refiner/` are removed. |
 | ALGO-01 | P3 | todo | — | Adaptive per-corner refiner selection by local image context. |
+| ALGO-02 | P3 | wontfix | — | Low-resolution X-corner response detector (16-sample circular X score, 2×2 response filter, mean-shift). Evaluated on synthetic optical boards (cells 3–8 px) and downsampled real ChArUco frames: dominated by ChESS + upscale×2 + SaddlePoint on chessboards, and by Radon + upscale×2 within 0.5 px on ChArUco. Its only edge is loose (1 px) recall at 1.6–1.9× Radon's RMS error. Not adopted; results in [detector-comparison](reference/detector-comparison.md#x-corner-response-evaluated-not-adopted). |
 | PY-01 | P3 | todo | — | Python batch processing with `PyramidBuffers` reuse across frames. |
 | PY-02 | P2 | done | API-01 | `Detector.detect()` returns a structure-of-arrays `Detections` (`.xy`/`.response`/`.angles`/`.sigmas`; `None` axes when orientation is off) instead of a dense `(N,7)` array. |
 | TOOL-01 | P3 | done | API-01, PY-02 | Orientation bench reads the Python `Detections` SoA by name; dropped the obsolete `fit_rms`/`contrast` metrics. |
@@ -223,6 +224,7 @@ the scattered `P3` `todo` items above (`PERF-13`, `SOLID-02`, `SKILL-02/03`,
 | RADON-01 | P3 | done | — | Removed the no-op `RadonRefiner` config across Rust/Py/WASM/CLI; Radon subpixel stays its Gaussian peak fit. |
 | RADON-02 | P3 | done | RADON-01 | Removed `RefinerKind::RadonPeak`, `RadonPeakConfig`, `refine/radon_peak.rs`, the C tag, and all references. |
 | RADON-03 | P1 | done | — | Recalibrated the Radon default `threshold_rel` 0.01→0.30 (mid.png plateau midpoint); consolidated to one `RadonDetectorParams::DEFAULT_THRESHOLD_REL` const. |
+| RADON-04 | P3 | todo | ALGO-02 | Low-res ChArUco (4–6 px cells): try tuning Radon `ray_radius` with `upscale: Fixed(2)` to keep its 71–92% recall within 0.5 px at lower than its ~3.7× cost over default Radon. Untested. |
 
 ## Closed
 
