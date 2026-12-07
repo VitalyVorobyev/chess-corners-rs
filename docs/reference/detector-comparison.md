@@ -74,6 +74,39 @@ high-contrast fixture, both paths must recover most corners.
 For measured wall time and broader synthetic sweeps, see
 [Part IX of the book](../../book/src/part-09-benchmarks.md).
 
+## X-Corner Response (Evaluated, Not Adopted)
+
+A third low-resolution detector was evaluated (`ALGO-02`): a 3×3 blur, a
+16-sample circular X score at a fractional radius (≈ cell / 2), a 2×2
+average of the response to break pixel symmetry, NMS with a cluster
+filter, and mean-shift on the positive response.
+
+On synthetic optical chessboards (cells 3–8 px, lens blur σ 0.5–1.5,
+noise σ 0–5, 1 px match tolerance, interior corners), it never beat the
+shipped configurations:
+
+- **Cells 3–4 px:** ChESS + `upscale: Fixed(2)` + SaddlePoint reached
+  88–100% recall, under 0.5 false positives per frame and 0.06–0.09 px
+  RMS. X-corner reached 49–95% recall, 4–33 false positives and
+  0.33–0.62 px RMS, at the same cost (about 1.1 ms on 160×160 px).
+- **Cells 6–8 px:** plain ChESS + SaddlePoint matched its recall at
+  0.03 px RMS and about a quarter of the time.
+- **Cells 5 px:** its only edge was zero false positives on the board
+  outline. ChESS + upscale×2 needs `threshold ≈ 150` (2–7 per frame, all
+  at half-cell offsets along the outer edge) or upscale×3 to match it.
+
+On real ChArUco frames box-downsampled to 4–6 px cells, it found more
+corners within 1 px than default Radon (81–88% vs 64–73%) at 0.7× the
+time, but at 1.6–1.9× Radon's RMS (0.33–0.37 px). SaddlePoint does not
+repair its mean-shift bias there. Within 0.5 px, Radon +
+`upscale: Fixed(2)` recovers more corners (71–92% vs 67–76%) at about
+3.7× the time.
+
+The response also needs its radius matched to the cell size: the default
+r = 3 gets 15% recall at 3 px cells. That is the same prior knowledge an
+upscale factor needs. It is a cheap loose-recall point, not a more
+accurate detector, so it was not adopted.
+
 ## Configuration
 
 Switching strategies is explicit:
