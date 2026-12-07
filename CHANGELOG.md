@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `OnRefinerReject::KeepCenterOfMass` now also gives the ChESS
+  center-of-mass position, with its position covariance, to corners the
+  image refiner accepts without converging, instead of keeping the image
+  refiner's less accurate integer-grid fit without a covariance.
+
 ## Past releases
 
 Detailed notes for prior releases live under `docs/changelog/`.

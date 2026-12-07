@@ -75,8 +75,8 @@ enum Commands {
         #[arg(long)]
         refiner: Option<String>,
         /// What a ChESS detection does with a corner the image refiner
-        /// rejects (`drop` or `keep_center_of_mass`). Has no effect on the
-        /// Radon strategy or without an image refiner.
+        /// rejects or does not converge on (`drop` or `keep_center_of_mass`).
+        /// Has no effect on the Radon strategy or without an image refiner.
         #[arg(long)]
         on_refiner_reject: Option<String>,
         /// Integer upscale factor (2, 3, or 4). If set, enables

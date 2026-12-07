@@ -204,10 +204,10 @@ pub trait DenseDetector: private::Sealed {
     ) -> Vec<Corner>;
 
     /// [`Self::refine_peaks_on_image`], localizing the peaks `refiner`
-    /// rejects with `fallback` instead of dropping them.
+    /// rejects or does not converge on with `fallback` instead.
     ///
-    /// ChESS refines each rejected peak with `fallback` from the integer
-    /// peak ([`crate::refine_corners_on_image_with_fallback`]); the facade
+    /// ChESS refines each such peak with `fallback` from the integer peak
+    /// ([`crate::refine_corners_on_image_with_fallback`]); the facade
     /// passes the center-of-mass localizer, so an image refiner then never
     /// costs a corner the center of mass would have kept. Radon never drops
     /// a peak, so the default ignores `fallback`.

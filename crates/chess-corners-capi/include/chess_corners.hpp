@@ -174,7 +174,8 @@ private:
 /// localizer (ChESS center of mass, Radon peak fit).
 ///
 /// `on_refiner_reject` is one of the `CC_ON_REFINER_REJECT_*` tags: what a
-/// ChESS detection does with a corner the image refiner rejects. Every
+/// ChESS detection does with a corner the image refiner rejects or does not
+/// converge on. Every
 /// preset selects `CC_ON_REFINER_REJECT_DROP`.
 ///
 /// `uncertainty` selects the position covariance and its noise level (see

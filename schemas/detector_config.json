@@ -17,7 +17,7 @@
     },
     "ChessConfig": {
       "additionalProperties": false,
-      "description": "Configuration for the ChESS detector branch of `crate::DetectionStrategy`.\n\nCarries the detector ring choice and the tuning of ChESS's own subpixel\nlocalizer. The shared NMS / clustering thresholds\n(`crate::DetectionParams`), multiscale, upscale and the optional image\nrefiner (`crate::DetectorConfig::refiner`) live at the top level of\n`crate::DetectorConfig` and apply to both strategies. Descriptors\nalways sample at the detector ring radius.\n\n# Common knobs\n\n- `ring` — choose the detector kernel radius.\n- `center_of_mass` — tune the subpixel\n  localizer.\n- `on_refiner_reject` — keep the\n  corners an image refiner rejects at their center-of-mass position.",
+      "description": "Configuration for the ChESS detector branch of `crate::DetectionStrategy`.\n\nCarries the detector ring choice and the tuning of ChESS's own subpixel\nlocalizer. The shared NMS / clustering thresholds\n(`crate::DetectionParams`), multiscale, upscale and the optional image\nrefiner (`crate::DetectorConfig::refiner`) live at the top level of\n`crate::DetectorConfig` and apply to both strategies. Descriptors\nalways sample at the detector ring radius.\n\n# Common knobs\n\n- `ring` — choose the detector kernel radius.\n- `center_of_mass` — tune the subpixel\n  localizer.\n- `on_refiner_reject` — give the\n  corners an image refiner rejects or does not converge on their\n  center-of-mass position.",
       "properties": {
         "center_of_mass": {
           "$ref": "#/$defs/CenterOfMassConfig",
@@ -28,7 +28,7 @@
         },
         "on_refiner_reject": {
           "$ref": "#/$defs/OnRefinerReject",
-          "description": "What happens to a corner the image refiner\n(`DetectorConfig::refiner`) rejects.\nIgnored when no image refiner is set. Default\n`OnRefinerReject::Drop`, which serializes as an absent key so a\ndefault config stays readable by loaders that predate the field."
+          "description": "What happens to a corner the image refiner\n(`DetectorConfig::refiner`) rejects\nor does not converge on. Ignored when no image refiner is set.\nDefault `OnRefinerReject::Drop`, which serializes as an absent key\nso a default config stays readable by loaders that predate the field."
         },
         "ring": {
           "$ref": "#/$defs/ChessRing",
@@ -208,7 +208,7 @@
       ]
     },
     "OnRefinerReject": {
-      "description": "What a ChESS detection does with a corner the image refiner rejects (see\n`ChessConfig::on_refiner_reject`).\n\nThe image refiner rejects a peak whose patch it cannot fit — not a clear\nsaddle, a fit that leaves its window, a seed too close to the border. On\na clean board those are rare; on a cluttered or blurred one they include\nreal corners the center of mass localizes. The Radon detector always\nkeeps such a corner at its peak-fit position.",
+      "description": "What a ChESS detection does with a corner the image refiner rejects or\ndoes not converge on (see `ChessConfig::on_refiner_reject`).\n\nThe image refiner rejects a peak whose patch it cannot fit — not a clear\nsaddle, a fit that leaves its window, a seed too close to the border. It\ndoes not converge on a peak whose re-centred fit does not settle; that\ncorner gets the less accurate integer-grid fit, without a position\ncovariance. On a clean board both are rare; on a cluttered or blurred one\nthey include real corners the center of mass localizes. The Radon\ndetector always keeps such a corner at its peak-fit position.",
       "enum": [
         "drop",
         "keep_center_of_mass"
@@ -216,12 +216,12 @@
       "oneOf": [
         {
           "const": "drop",
-          "description": "Drop the corner: every reported corner was localized by the image\nrefiner.",
+          "description": "Drop a rejected corner and keep a non-converged one at its\ninteger-grid fit: every reported corner was localized by the image\nrefiner.",
           "type": "string"
         },
         {
           "const": "keep_center_of_mass",
-          "description": "Keep the corner at the ChESS center-of-mass position (with that\nlocalizer's position covariance). The corners the image refiner\naccepts are unchanged, so a single-scale detection returns the `Drop`\noutput plus these corners. Under a pyramid the coarse seeds follow\nthe same rule, so a seed kept at the coarse level can also yield a\ncorner the image refiner localizes at the base level.",
+          "description": "Give the corner its ChESS center-of-mass position (with that\nlocalizer's position covariance); a corner the center of mass cannot\nlocalize either is treated as under `Drop`. The corners the image\nrefiner converges on are unchanged, so a single-scale detection\nreturns the `Drop` corners, with the non-converged ones moved to their\ncenter-of-mass position, plus the rejected corners the center of mass\nlocalizes. Under a pyramid the\ncoarse seeds follow the same rule, so a moved or kept coarse seed\nalso moves or adds the base-level window the image refiner then\nlocalizes corners in.",
           "type": "string"
         }
       ],

@@ -225,9 +225,11 @@ py_enum!(
 );
 
 py_enum!(
-    /// What a ChESS detection does with a corner the image refiner rejects.
-    /// `DROP` *(default)* drops it; `KEEP_CENTER_OF_MASS` keeps it at the
-    /// ChESS center-of-mass position, with that localizer's covariance.
+    /// What a ChESS detection does with a corner the image refiner rejects
+    /// or does not converge on. `DROP` *(default)* drops a rejected corner
+    /// and keeps a non-converged one at its integer-grid fit;
+    /// `KEEP_CENTER_OF_MASS` gives either the ChESS center-of-mass position,
+    /// with that localizer's covariance.
     /// Ignored when no image refiner is set.
     OnRefinerReject,
     RsOnRefinerReject,
