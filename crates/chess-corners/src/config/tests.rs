@@ -725,7 +725,7 @@ fn localizer_and_refiner_tuning_is_checked() {
     assert!(error_of(cfg(-1)).contains("center_of_mass radius"));
     cfg(0).validate().unwrap();
 
-    for radius in [0, -2] {
+    for radius in [i32::MIN, -2, 0, 256, 100_000, i32::MAX] {
         let cfg = with_saddle(|s| s.radius = radius);
         assert!(matches!(
             cfg.validate(),
@@ -734,6 +734,11 @@ fn localizer_and_refiner_tuning_is_checked() {
         assert!(error_of(cfg).contains("saddle_point radius"));
     }
     with_saddle(|s| s.radius = 1).validate().unwrap();
+
+    // The largest radius has no room in a small image: no corner is refined.
+    let img = chess_corners_testutil::aa_chessboard(96, 12, (0.0, 0.0), 20, 220);
+    let mut detector = Detector::new(with_saddle(|s| s.radius = 255)).unwrap();
+    assert!(detector.detect_u8(&img, 96, 96).unwrap().is_empty());
 
     type Field = fn(&mut SaddlePointConfig) -> &mut f32;
     let fields: [(&str, Field); 3] = [

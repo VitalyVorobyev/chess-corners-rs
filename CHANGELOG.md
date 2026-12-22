@@ -55,7 +55,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   corners: a negative or non-finite `threshold`, a Radon `threshold` above
   `1`, a pyramid with `levels = 0`, a negative or non-finite `merge_radius`, a
   `min_cluster_size` larger than the suppression window holds, a negative
-  center-of-mass radius, a saddle-point radius below `1`, and negative or
+  center-of-mass radius, a saddle-point radius outside `1..=255`, and negative or
   non-finite saddle-point values. In particular, a ChESS config switched to
   Radon needs its own threshold: `cfg.with_radon(|_| {}).with_threshold(0.28)`.
 - Python: `Detector(cfg)` and `Detector.apply_config(cfg)` raise `ConfigError`,

@@ -67,11 +67,11 @@ const MIN_GAIN_DET: f32 = 0.05;
 #[non_exhaustive]
 pub struct SaddlePointConfig {
     /// Half-size of the image patch used for the surface fit, in image
-    /// pixels (integer `>= 1`; the patch is `(2·radius+1)²`). Default `2`
-    /// (5×5 patch).
+    /// pixels (integer in `1..=255`; the patch is `(2·radius+1)²`). Default
+    /// `2` (5×5 patch).
     ///
     /// Advanced tuning.
-    #[cfg_attr(feature = "schemars", schemars(range(min = 1)))]
+    #[cfg_attr(feature = "schemars", schemars(range(min = 1, max = 255)))]
     #[cfg_attr(feature = "schemars", schemars(extend("x-unit" = "px")))]
     pub radius: i32,
     /// Margin on the Hessian determinant of the fitted quadratic

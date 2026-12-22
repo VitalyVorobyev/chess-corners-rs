@@ -226,6 +226,10 @@ impl Default for DetectorConfig {
     }
 }
 
+/// Largest saddle-point radius [`DetectorConfig::validate`] accepts. The
+/// refiner's memory and set-up time grow with the square of the radius.
+const MAX_SADDLE_POINT_RADIUS: i32 = 255;
+
 /// The saddle-point refiner with a window of half-size `radius`.
 fn saddle_point(radius: i32) -> ImageRefiner {
     let mut config = SaddlePointConfig::default();
@@ -575,7 +579,7 @@ impl DetectorConfig {
     /// - [`ChessError::InvalidCenterOfMassRadius`] for a negative
     ///   [`ChessConfig::center_of_mass`] radius under the ChESS strategy.
     /// - [`ChessError::InvalidSaddlePointRadius`] for a saddle-point radius
-    ///   below `1`, and [`ChessError::InvalidSaddlePointValue`] for another
+    ///   outside `1..=255`, and [`ChessError::InvalidSaddlePointValue`] for another
     ///   [`SaddlePointConfig`](crate::SaddlePointConfig) value that is
     ///   negative or not finite.
     /// - [`ChessError::InvalidNoiseSigma`] for a known noise level
@@ -609,7 +613,7 @@ impl DetectorConfig {
             return Err(ChessError::InvalidMergeRadius(self.merge_radius));
         }
         if let Some(ImageRefiner::SaddlePoint(saddle)) = self.refiner {
-            if saddle.radius < 1 {
+            if !(1..=MAX_SADDLE_POINT_RADIUS).contains(&saddle.radius) {
                 return Err(ChessError::InvalidSaddlePointRadius(saddle.radius));
             }
             for (field, value) in [

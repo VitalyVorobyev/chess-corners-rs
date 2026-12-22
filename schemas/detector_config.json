@@ -331,8 +331,9 @@
         },
         "radius": {
           "default": 2,
-          "description": "Half-size of the image patch used for the surface fit, in image\npixels (integer `>= 1`; the patch is `(2·radius+1)²`). Default `2`\n(5×5 patch).\n\nAdvanced tuning.",
+          "description": "Half-size of the image patch used for the surface fit, in image\npixels (integer in `1..=255`; the patch is `(2·radius+1)²`). Default\n`2` (5×5 patch).\n\nAdvanced tuning.",
           "format": "int32",
+          "maximum": 255,
           "minimum": 1,
           "type": "integer",
           "x-unit": "px"
