@@ -102,6 +102,7 @@
       orientation method), decomposed into four stages. On corner-dense frames the per-corner orientation fit,
       not the dense response, dominates the wall-clock cost.</div>
   </header>
+  <div id="levels"></div>
   <div class="chips" id="chips"></div>
 
   <h2>Per-image configuration matrix</h2>
@@ -294,6 +295,21 @@ function renderImageCard(img) {
   return card;
 }
 
+// Run times of the detector presets, written by tools/render_level_timings.py.
+function renderLevels(t) {
+  const images = Object.keys(t.images);
+  const head = images.map(i => "<th>" + i + " (" + t.images[i].width + "×" + t.images[i].height + ")</th>").join("");
+  const rows = Object.entries(t.presets).map(([preset, cells]) =>
+    '<tr><td class="cfg"><code>' + preset + "</code></td>" + images.map(i =>
+      "<td><b>" + cells[i].median_ms.toFixed(2) + " ms</b>, " + cells[i].corners + " corners</td>").join("") + "</tr>").join("");
+  document.getElementById("levels").innerHTML =
+    '<h2>Detector levels</h2><div class="card"><div class="tablewrap"><table class="matrix"><thead><tr><th>preset</th>' +
+    head + "</tr></thead><tbody>" + rows + '</tbody></table></div><p class="desc" style="margin:14px 0 0">' +
+    "Time of one detect call, orientation fit included: median of " + t.repetitions + " calls, version " + t.crate_version +
+    " on " + t.cpu + ", threads: " + t.threads + ", crate features: " + (t.features.join(", ") || "none") + ", " + t.generated +
+    '. <a href="../book/part-02-using-the-detector.html#21-choosing-a-level">Which level to use</a></p></div>';
+}
+
 function render(data) {
   const m = data.meta;
   document.getElementById("chips").innerHTML = [
@@ -304,6 +320,8 @@ function render(data) {
 
   document.getElementById("breakdown-desc").textContent = m.note;
   if (m.matrix_note) document.getElementById("matrix-desc").textContent = m.matrix_note;
+
+  if (data.level_timings) renderLevels(data.level_timings);
 
   const ic = document.getElementById("imagecards");
   data.images.forEach(img => ic.appendChild(renderImageCard(img)));

@@ -8,6 +8,9 @@
 //! cargo run --release -p chess-corners --example levels_report -- --out levels.json
 //! ```
 //!
+//! `tools/render_level_timings.py levels.json` writes the times to the
+//! published tables.
+//!
 //! Options: `--accuracy-only`, `--timing-only`, `--out PATH` (default:
 //! stdout), `--seconds S` (time budget of the timing part, default 20; at
 //! least 3 rounds run whatever the budget).
@@ -19,6 +22,7 @@
 //!   "schema": 1,
 //!   "environment": {
 //!     "crate_version", "os", "arch",
+//!     "cpu": model name, or null where it is unknown,
 //!     "features":  [enabled chess-corners features],
 //!     "detector_threads": threads one detect call may use (1 without `rayon`)
 //!   },
@@ -181,9 +185,27 @@ fn environment() -> Value {
         "crate_version": env!("CARGO_PKG_VERSION"),
         "os": std::env::consts::OS,
         "arch": std::env::consts::ARCH,
+        "cpu": cpu_name(),
         "features": features,
         "detector_threads": threads,
     })
+}
+
+/// CPU model name on macOS and x86 Linux.
+fn cpu_name() -> Option<String> {
+    let name = if cfg!(target_os = "macos") {
+        let output = std::process::Command::new("sysctl")
+            .args(["-n", "machdep.cpu.brand_string"])
+            .output()
+            .ok()?;
+        String::from_utf8(output.stdout).ok()?
+    } else {
+        let info = std::fs::read_to_string("/proc/cpuinfo").ok()?;
+        let line = info.lines().find(|line| line.starts_with("model name"))?;
+        line.split_once(':')?.1.to_owned()
+    };
+    let name = name.trim();
+    (!name.is_empty()).then(|| name.to_owned())
 }
 
 // ---------------------------------------------------------------------------
