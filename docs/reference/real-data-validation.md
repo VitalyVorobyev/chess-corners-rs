@@ -8,7 +8,8 @@ left per localizer.
 
 Scripts: `tools/refiner_robustness/real_validation/` (`detect.py`,
 `calibrate.py`, `analyze.py`; the dataset path is an argument, outputs go to
-the gitignored `out/`). Aggregate numbers only below.
+the gitignored `out/`). `levels.py` there is separate: recall and run time of
+the speed/accuracy levels at 1 to 1/8 scale. Aggregate numbers only below.
 
 ## Data
 
