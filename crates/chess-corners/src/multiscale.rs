@@ -3,7 +3,8 @@
 //! This module implements the coarse-to-fine detector used by the
 //! `chess-corners` facade. It can:
 //!
-//! - run a single-scale detection when `pyramid.num_levels <= 1`, or
+//! - run a single-scale detection when `pyramid.num_levels <= 1` or the
+//!   image is too small for a second level, or
 //! - build an image pyramid, run a coarse detector on the smallest
 //!   level, and refine each seed in the base image (coarse-to-fine)
 //!   before merging duplicates.
@@ -477,11 +478,11 @@ impl DetectorShape {
 
 /// Generic multiscale corner detection driver.
 ///
-/// Runs a single-scale detection when `multiscale` is `None` or
-/// resolves to a 1-level pyramid; otherwise builds the pyramid,
-/// detects seeds on the coarsest level, and refines each seed inside
-/// a base-image ROI before merging duplicates and producing
-/// descriptors.
+/// Runs a single-scale detection when `multiscale` is `None` or the
+/// pyramid has no level below the base image (one level requested, or the
+/// image too small to halve); otherwise detects seeds on the coarsest
+/// level and refines each seed inside a base-image ROI before merging
+/// duplicates and producing descriptors.
 ///
 /// The detector is selected through the [`DenseDetector`] trait, so
 /// both ChESS and Radon share the same control flow. Peak extraction
@@ -526,35 +527,23 @@ where
     let base_view = ImageView::from_u8_slice(base.width(), base.height(), base.data())
         .expect("base image dimensions must match buffer length");
 
-    // Single-scale path: run the detector once on the full base view,
-    // merge, describe.
-    let Some(cf) = multiscale else {
+    let coarse_to_fine = multiscale.and_then(|cf| {
+        let pyramid = build_pyramid(to_pyramid_view(base), &cf.pyramid, pyramid_buffers);
+        let coarsest = pyramid.levels.into_iter().next_back()?;
+        (coarsest.scale < 1.0).then_some((cf, coarsest))
+    });
+
+    // Single-scale path: no pyramid requested, or the image is too small to
+    // be halved (its short side is below `2 * min_size`). Run the detector
+    // once on the full base view, merge, describe.
+    let Some((cf, coarse_lvl)) = coarse_to_fine else {
         let mut corners = stages.detect(base_view, covariance);
         let merged = merge_corners_simple(&mut corners, shape.merge_radius);
         return shape.describe(base_view, merged);
     };
 
-    let pyramid = build_pyramid(to_pyramid_view(base), &cf.pyramid, pyramid_buffers);
-    if pyramid.levels.is_empty() {
-        return Frame::default();
-    }
-
-    // Single-level pyramid: same as single-scale but on the pyramid
-    // level's data (which equals the base for num_levels==1 / no
-    // downsampling).
-    if pyramid.levels.len() == 1 {
-        let lvl = &pyramid.levels[0];
-        let lvl_view = ImageView::from_u8_slice(lvl.img.width, lvl.img.height, lvl.img.data)
-            .expect("pyramid level dimensions must match buffer length");
-        let mut corners = stages.detect(lvl_view, covariance);
-        let merged = merge_corners_simple(&mut corners, cf.merge_radius);
-        return shape.describe(lvl_view, merged);
-    }
-
     // --- Coarse-to-fine path ---
 
-    // invariant: pyramid was built from a validated input image, so at least one level exists.
-    let coarse_lvl = pyramid.levels.last().unwrap();
     let coarse_w = coarse_lvl.img.width;
     let coarse_h = coarse_lvl.img.height;
 
@@ -827,10 +816,11 @@ fn detect_roi_generic<D: DenseDetector>(
 
     // Clamp the requested ROI to image bounds; matches the multiscale
     // ROI-carving behaviour. A degenerate post-clamp ROI has no interior.
-    let ux0 = (roi.x0() as i32).clamp(0, base_w);
-    let uy0 = (roi.y0() as i32).clamp(0, base_h);
-    let ux1 = (roi.x1() as i32).clamp(0, base_w);
-    let uy1 = (roi.y1() as i32).clamp(0, base_h);
+    // The clamp comes before the cast: a bound may exceed `i32::MAX`.
+    let clamp_x = |x: usize| x.min(base.width()) as i32;
+    let clamp_y = |y: usize| y.min(base.height()) as i32;
+    let (ux0, ux1) = (clamp_x(roi.x0()), clamp_x(roi.x1()));
+    let (uy0, uy1) = (clamp_y(roi.y0()), clamp_y(roi.y1()));
     if ux1 <= ux0 || uy1 <= uy0 {
         return Frame::default();
     }

@@ -64,13 +64,15 @@ pub struct PyramidLevel<'a> {
 
 /// A top-down image pyramid produced by [`build_pyramid`].
 ///
-/// `levels[0]` is always the base (full resolution, `scale = 1.0`).
-/// Each subsequent level is a 2× box-filter downsample of the previous.
+/// `levels[0]` is the base (full resolution, `scale = 1.0`). Each
+/// subsequent level is a 2× box-filter downsample of the previous.
 /// The number of levels is determined by [`PyramidParams::num_levels`]
-/// and [`PyramidParams::min_size`].
+/// and [`PyramidParams::min_size`]; it is zero when the base image itself
+/// is smaller than `min_size` (see [`build_pyramid`]).
 #[non_exhaustive]
 pub struct Pyramid<'a> {
-    /// Ordered pyramid levels from base (index 0) to coarsest.
+    /// Ordered pyramid levels from base (index 0) to coarsest. Can be
+    /// empty.
     pub levels: Vec<PyramidLevel<'a>>,
 }
 
@@ -80,7 +82,8 @@ pub struct Pyramid<'a> {
 pub struct PyramidParams {
     /// Maximum number of levels (including the base).
     pub num_levels: u8,
-    /// Stop building when either dimension falls below this value.
+    /// Smallest width and height of any level, the base included: building
+    /// stops before a level would fall below it.
     pub min_size: usize,
 }
 
@@ -95,11 +98,14 @@ impl Default for PyramidParams {
 
 /// Build a top-down image pyramid using fixed 2x downsampling.
 ///
-/// The base image is always included as level 0. Each subsequent level is a
-/// 2x downsampled copy (box filter) written into `buffers`. Construction stops
-/// when:
+/// The base image is level 0. Each subsequent level is a 2x downsampled copy
+/// (box filter) written into `buffers`. Construction stops when:
 /// - either dimension would fall below `min_size`, or
 /// - `num_levels` is reached.
+///
+/// Both limits apply to the base image too: when `num_levels` is `0`, or the
+/// base image is itself smaller than `min_size` in either dimension, the
+/// returned pyramid has no levels.
 #[cfg_attr(
     feature = "tracing",
     instrument(
