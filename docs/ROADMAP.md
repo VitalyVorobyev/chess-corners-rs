@@ -1,34 +1,12 @@
 # Roadmap
 
-What is happening now, next and later. IDs such as `UQ-33` are rows of
+What is planned next and later. IDs such as `UQ-33` are rows of
 [`BACKLOG.md`](BACKLOG.md); closed ones are in
 [`BACKLOG-ARCHIVE.md`](BACKLOG-ARCHIVE.md), with the milestones `M1`–`M6` that
 led to 1.0. What shipped in each release is in the
 [changelog](../CHANGELOG.md).
 
-The released version is 2.1.1. Fixes for 1.x go to the `release/1.7` branch.
-
-## Now: 2.2.0
-
-Good results from the default configuration, and one choice to make between
-speed and small squares.
-
-- **Three levels**, `fast`, `balanced` and `thorough`, in every binding and the
-  CLI. `balanced` is the default (`API-13`).
-- **No silent empty results.** A config that can only fail or find nothing is an
-  error, and an image too small for the pyramid is searched at full resolution.
-- **Refinement on the input image**, also with `upscale`, and fewer corners lost
-  on the multiscale path (`ALGO-03`, `UQ-34`). The Radon presets refine too
-  (`UQ-22`).
-- **A faster ChESS kernel on stable Rust**: frames take a third to an eighth of
-  the time, with the same corners (`PERF-20`).
-- **One benchmark** for the speed and accuracy of the same configurations
-  (`PERF-19`).
-- **A guide to [choosing a level](../book/src/part-02-using-the-detector.md#21-choosing-a-level)**,
-  the one place that gives this advice.
-
-All of it is implemented, and the run times are published in the README, Part IX
-and the performance page (`PERF-15`). The tag is what is left.
+The released version is 2.2.0. Fixes for 1.x go to the `release/1.7` branch.
 
 ## Next: 2.3
 
