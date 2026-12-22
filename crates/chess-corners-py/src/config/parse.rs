@@ -6,7 +6,7 @@ use chess_corners::{
     ChessRing as RsChessRing, OnRefinerReject as RsOnRefinerReject,
     OrientationMethod as RsOrientationMethod, PeakFitMode as RsPeakFitMode,
 };
-use pyo3::exceptions::PyRuntimeError;
+use pyo3::exceptions::{PyOverflowError, PyRuntimeError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyString};
 
@@ -96,34 +96,82 @@ pub(crate) fn reject_unknown_keys(
     Ok(())
 }
 
-pub(crate) fn extract_int(
+/// An integer type a config key converts to, with its range.
+pub(crate) trait ConfigInt: TryFrom<i128> {
+    const MIN: i128;
+    const MAX: i128;
+}
+
+macro_rules! config_int {
+    ($($t:ty),+) => {
+        $(impl ConfigInt for $t {
+            const MIN: i128 = <$t>::MIN as i128;
+            const MAX: i128 = <$t>::MAX as i128;
+        })+
+    };
+}
+config_int!(u8, u32, i32, usize);
+
+/// The integer at `key`, or `None` when the key is absent. A value of
+/// another type, or outside the range of `T`, is a `ConfigError` naming the
+/// key.
+pub(crate) fn extract_int<T: ConfigInt>(
     dict: &Bound<'_, PyDict>,
     key: &str,
     path: &str,
-) -> PyResult<Option<i64>> {
+) -> PyResult<Option<T>> {
     let Some(value) = dict.get_item(key)? else {
         return Ok(None);
     };
     if value.is_instance_of::<PyBool>() || !value.is_instance_of::<PyInt>() {
         return Err(config_error(format!("{path}.{key} must be an integer")));
     }
-    Ok(Some(value.extract::<i64>()?))
+    // An integer beyond `i128` fails to extract and is out of range too.
+    let converted = value.extract::<i128>().ok().and_then(|v| v.try_into().ok());
+    converted.map(Some).ok_or_else(|| {
+        config_error(format!(
+            "{path}.{key} must be in {}..={}, got {value}",
+            T::MIN,
+            T::MAX
+        ))
+    })
 }
 
+/// The number at `key` as `f32`, or `None` when the key is absent. A value
+/// of another type, or beyond the `f32` range, is a `ConfigError` naming
+/// the key.
 pub(crate) fn extract_float(
     dict: &Bound<'_, PyDict>,
     key: &str,
     path: &str,
-) -> PyResult<Option<f64>> {
+) -> PyResult<Option<f32>> {
     let Some(value) = dict.get_item(key)? else {
         return Ok(None);
     };
+    let path = format!("{path}.{key}");
     if value.is_instance_of::<PyBool>()
         || !(value.is_instance_of::<PyFloat>() || value.is_instance_of::<PyInt>())
     {
-        return Err(config_error(format!("{path}.{key} must be a number")));
+        return Err(config_error(format!("{path} must be a number")));
     }
-    Ok(Some(value.extract::<f64>()?))
+    to_f32(&value, &path).map(Some)
+}
+
+/// Convert a Python number to `f32`; `path` names the field in errors.
+pub(crate) fn to_f32(value: &Bound<'_, PyAny>, path: &str) -> PyResult<f32> {
+    let out_of_range = || config_error(format!("{path} is out of range: {value}"));
+    let wide = value.extract::<f64>().map_err(|e| {
+        if e.is_instance_of::<PyOverflowError>(value.py()) {
+            out_of_range()
+        } else {
+            config_error(format!("{path} must be a number"))
+        }
+    })?;
+    let narrow = wide as f32;
+    if wide.is_finite() && !narrow.is_finite() {
+        return Err(out_of_range());
+    }
+    Ok(narrow)
 }
 
 pub(crate) fn extract_string(

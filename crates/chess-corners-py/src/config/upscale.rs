@@ -156,7 +156,7 @@ impl UpscaleConfig {
             if let Some(v) = extract_int(&dict, "fixed", "upscale")? {
                 return Ok(Self {
                     kind: UpscaleKind::Fixed,
-                    factor: v as u32,
+                    factor: v,
                 });
             }
             return Err(config_error("upscale.fixed must be an integer factor"));

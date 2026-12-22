@@ -68,7 +68,7 @@ impl Uncertainty {
         }
         if dict.len() == 1 {
             if let Some(sigma) = extract_float(&dict, "known", path)? {
-                return Ok(RsNoiseLevel::Known(sigma as f32));
+                return Ok(RsNoiseLevel::Known(sigma));
             }
         }
         Err(config_error(format!(

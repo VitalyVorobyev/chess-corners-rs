@@ -6,6 +6,7 @@ rejection of unknown keys, and JSON / dict equivalence.
 from __future__ import annotations
 
 import json
+import sys
 
 import pytest
 
@@ -289,3 +290,78 @@ def test_old_per_strategy_refiner_keys_are_rejected():
         chess_corners.ChessConfig.from_dict({"refiner": {"saddle_point": {}}})
     with pytest.raises(chess_corners.ConfigError):
         chess_corners.RadonConfig.from_dict({"refiner": "peak_fit"})
+
+
+_INT_RANGES = [
+    # (class name, dict around the value, key, lowest, highest)
+    ("MultiscaleConfig", "pyramid", "levels", 0, 2**8 - 1),
+    ("MultiscaleConfig", "pyramid", "min_size", 0, sys.maxsize * 2 + 1),
+    ("MultiscaleConfig", "pyramid", "refinement_radius", 0, 2**32 - 1),
+    ("UpscaleConfig", None, "fixed", 0, 2**32 - 1),
+    ("DetectionParams", None, "nms_radius", 0, 2**32 - 1),
+    ("DetectionParams", None, "min_cluster_size", 0, 2**32 - 1),
+    ("RadonConfig", None, "ray_radius", 0, 2**32 - 1),
+    ("RadonConfig", None, "image_upsample", 0, 2**32 - 1),
+    ("RadonConfig", None, "response_blur_radius", 0, 2**32 - 1),
+    ("CenterOfMassConfig", None, "radius", -(2**31), 2**31 - 1),
+    ("SaddlePointConfig", None, "radius", -(2**31), 2**31 - 1),
+]
+
+
+@pytest.mark.parametrize("cls,outer,key,lowest,highest", _INT_RANGES)
+def test_out_of_range_integers_raise_and_name_the_key(cls, outer, key, lowest, highest):
+    """An integer the Rust field cannot hold is an error, never wrapped."""
+    cls = getattr(chess_corners, cls)
+
+    def data(value):
+        return {outer: {key: value}} if outer else {key: value}
+
+    for bad in (lowest - 1, highest + 1, 10**60, -(10**60)):
+        with pytest.raises(chess_corners.ConfigError, match=rf"\.{key} must be in {lowest}\.\."):
+            cls.from_dict(data(bad))
+        with pytest.raises(chess_corners.ConfigError, match=key):
+            cls.from_json(json.dumps(data(bad)))
+    for good in (lowest, highest):
+        out = cls.from_dict(data(good)).to_dict()
+        assert (out[outer] if outer else out)[key] == good
+
+
+@pytest.mark.parametrize(
+    "data,key",
+    [
+        ({"threshold": 1e39}, "threshold"),
+        ({"threshold": 10**400}, "threshold"),
+        ({"merge_radius": -1e39}, "merge_radius"),
+        ({"refiner": {"saddle_point": {"max_offset": 1e39}}}, "max_offset"),
+        ({"uncertainty": {"propagated": {"noise": {"known": 1e39}}}}, "known"),
+    ],
+)
+def test_numbers_beyond_float32_raise_and_name_the_key(data, key):
+    with pytest.raises(chess_corners.ConfigError, match=rf"{key} is out of range"):
+        chess_corners.DetectorConfig.from_dict(data)
+
+
+@pytest.mark.parametrize(
+    "data,message",
+    [
+        ({"threshold": -1.0}, "threshold must be"),
+        ({"threshold": float("nan")}, "threshold must be"),
+        ({"strategy": {"radon": {}}}, "fraction in .* ChESS"),
+        ({"multiscale": {"pyramid": {"levels": 0}}}, "levels must be >= 1"),
+        ({"merge_radius": -1.0}, "merge_radius"),
+        ({"detection": {"nms_radius": 0}}, "min_cluster_size"),
+        ({"strategy": {"chess": {"center_of_mass": {"radius": -1}}}}, "center_of_mass"),
+        ({"refiner": {"saddle_point": {"radius": 0}}}, "saddle_point radius"),
+        ({"upscale": {"fixed": 7}}, "upscale factor 7"),
+    ],
+)
+def test_detector_rejects_invalid_config(data, message):
+    """A value of the right type but no meaning is a ConfigError when the
+    detector is built, and leaves a live detector's config alone."""
+    cfg = chess_corners.DetectorConfig.from_dict(data)
+    with pytest.raises(chess_corners.ConfigError, match=message):
+        chess_corners.Detector(cfg)
+    detector = chess_corners.Detector()
+    with pytest.raises(chess_corners.ConfigError, match=message):
+        detector.apply_config(cfg)
+    assert detector.config().to_dict() == chess_corners.DetectorConfig().to_dict()

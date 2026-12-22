@@ -256,13 +256,14 @@ pub struct Detector {
 #[pymethods]
 impl Detector {
     /// Build a detector. `cfg` may be `None` (use defaults) or a
-    /// typed [`DetectorConfig`].
+    /// typed [`DetectorConfig`]. Raises `ConfigError` (a `ValueError`) if
+    /// the config is invalid.
     #[new]
     #[pyo3(signature = (cfg=None))]
     fn new(py: Python<'_>, cfg: Option<&Bound<'_, PyAny>>) -> PyResult<Self> {
         let cfg = resolve_config(py, cfg)?;
         let inner = chess_corners_rs::Detector::new(cfg)
-            .map_err(|e| PyValueError::new_err(e.to_string()))?;
+            .map_err(|e| ConfigError::new_err(e.to_string()))?;
         Ok(Self { inner })
     }
 
@@ -300,13 +301,13 @@ impl Detector {
     ///
     /// Equivalent to `Detector(cfg)` but reuses the existing pyramid and
     /// upscale scratch buffers (they are resized lazily on the next
-    /// [`Self::detect`] call). Validates the upscale factor; raises
-    /// `ValueError` if the config is invalid.
+    /// [`Self::detect`] call). Raises `ConfigError` (a `ValueError`) if the
+    /// config is invalid; the detector then keeps its current one.
     fn apply_config(&mut self, py: Python<'_>, cfg: &Bound<'_, PyAny>) -> PyResult<()> {
         let cfg = resolve_config(py, Some(cfg))?;
         self.inner
             .set_config(cfg)
-            .map_err(|e| PyValueError::new_err(e.to_string()))
+            .map_err(|e| ConfigError::new_err(e.to_string()))
     }
 
     /// Return the intermediate dense ChESS response map for an image.
