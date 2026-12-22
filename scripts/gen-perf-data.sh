@@ -18,6 +18,8 @@
 #      metadata into data.json, preserving the editorial prose. Per-config
 #      total_ms / throughput are re-derived from the per-stage p50s there.
 #
+# FEATURES defaults to `image`, the crate's default features.
+#
 # Usage:
 #   bash scripts/gen-perf-data.sh
 #   REPEATS=200 WARMUP=20 FEATURES=simd bash scripts/gen-perf-data.sh
@@ -33,7 +35,7 @@ cd "$ROOT"
 
 REPEATS="${REPEATS:-60}"
 WARMUP="${WARMUP:-8}"
-FEATURES="${FEATURES:-simd}"
+FEATURES="${FEATURES:-image}"
 RAW="$(mktemp -d)"
 trap 'rm -rf "$RAW"' EXIT
 

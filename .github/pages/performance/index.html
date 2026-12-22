@@ -307,7 +307,8 @@ function renderLevels(t) {
     head + "</tr></thead><tbody>" + rows + '</tbody></table></div><p class="desc" style="margin:14px 0 0">' +
     "Time of one detect call, orientation fit included: median of " + t.repetitions + " calls, version " + t.crate_version +
     " on " + t.cpu + ", threads: " + t.threads + ", crate features: " + (t.features.join(", ") || "none") + ", " + t.generated +
-    '. <a href="../book/part-02-using-the-detector.html#21-choosing-a-level">Which level to use</a></p></div>';
+    '. small.png is a ChArUco board with squares of about 41 px, below the 80 px fast() needs on such boards. ' +
+    '<a href="../book/part-02-using-the-detector.html#21-choosing-a-level">Which level to use</a></p></div>';
 }
 
 function render(data) {

@@ -27,8 +27,8 @@ speed and small squares.
 - **A guide to [choosing a level](../book/src/part-02-using-the-detector.md#21-choosing-a-level)**,
   the one place that gives this advice.
 
-All of it is implemented. Before the tag, the run times in the README, Part IX
-and the performance page have to be measured on an idle machine (`PERF-15`).
+All of it is implemented, and the run times are published in the README, Part IX
+and the performance page (`PERF-15`). The tag is what is left.
 
 ## Next: 2.3
 

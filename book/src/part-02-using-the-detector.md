@@ -15,9 +15,9 @@ squares may be in the image:
 
 | Level | Looks for corners at | Smallest chessboard square | Smallest ChArUco square | Run time | False corners |
 |-------|----------------------|---------------------------:|------------------------:|----------|--------------:|
-| `fast()` | half resolution | 14 px | 80 px | close to `balanced()` | 190 |
+| `fast()` | half resolution | 14 px | 80 px | 10–30% less than `balanced()` | 190 |
 | `balanced()` (default) | full resolution | 7 px | 40 px | the reference | 2100 |
-| `thorough()` | double resolution | 5 px | 20 px | several times `balanced()` | 5200 |
+| `thorough()` | double resolution | 5 px | 20 px | 3–7 times `balanced()` | 5200 |
 
 Every level then refines the position of each corner on the image itself.
 Start with `balanced()`. Take `thorough()` when your squares are too small for
@@ -82,7 +82,7 @@ to 20 px, and chessboard squares below 8 px that are also badly blurred. For
 6 px squares at a blur of σ 2.5 px, on the hardest pose, it finds 84% of the
 corners and `thorough()` 10%. It has three costs:
 
-- It takes several times as long as `thorough()`.
+- It takes 3 to 6 times as long as `thorough()`.
 - It reports false corners: 3800 per megapixel on the same texture, and along
   the edges of large blurred squares (0.4 per real corner at 48 px and
   σ 1.5 px).
