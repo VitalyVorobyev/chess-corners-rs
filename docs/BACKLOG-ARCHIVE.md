@@ -2,7 +2,8 @@
 
 Closed rows of [`BACKLOG.md`](BACKLOG.md), status `done` or `wontfix`, word for
 word and under their original section headings. IDs are never reused: check both
-files before you take a new one. When a row closes, move it here unchanged.
+files before you take a new one. When a row closes, add its outcome and move it
+here.
 
 The planning records that the rows refer to are at the
 [end](#planning-records): the milestones `M1`–`M6` and the `UQ-*` program.
@@ -114,6 +115,7 @@ The planning records that the rows refer to are at the
 | DOCS-01 | P1 | done | M1 | — | Restructure `docs/` into a KB (ROADMAP + BACKLOG + algorithm index + design docs). |
 | DOCS-05 | P3 | done | — | — | Regenerated the refiner benchmark plots under `book/src/img/bench/` without the RadonPeak series; fresh data confirms the chapter's refiner claims. |
 | DOCS-06 | P3 | done | — | — | Book Part IX §9.4 says CenterOfMass has the lowest mean error up to σ = 8; `cv2.cornerSubPix` is lower at every σ ≤ 8 in `opencv_subpix_sweep.json` (0.046–0.086 px). Qualify the claim as "among the built-in refiners" (Codex review, #81). | Outcome: §7.3/§7.4/§7.6, Part V §5.4/§5.6 and README now say "among the built-in refiners"; verified against the regenerated sweep incl. `cv2.cornerSubPix`.
+| DOCS-07 | P3 | done | — | — | AGENTS.md §6 ("default settings must reproduce existing behavior unless the user opts in") conflicts with CLAUDE.md's rule to drop strictly dominated alternatives; #83 made re-centred SaddlePoint the default by decision. Reconcile: a default may change when the old behaviour is dominated, with a CHANGELOG note (Codex review, #83). Outcome: AGENTS.md §4, §6 and §12 now let a default change its output, given measurements, a CHANGELOG entry and a one-line way back. |
 
 ## UQ — accuracy-aware detection  ·  post-1.0  ·  [roadmap](ROADMAP.md#post-10-program-accuracy-aware-detection-uq-)
 
@@ -172,6 +174,7 @@ The planning records that the rows refer to are at the
 | RADON-01 | P3 | done | — | Removed the no-op `RadonRefiner` config across Rust/Py/WASM/CLI; Radon subpixel stays its Gaussian peak fit. |
 | RADON-02 | P3 | done | RADON-01 | Removed `RefinerKind::RadonPeak`, `RadonPeakConfig`, `refine/radon_peak.rs`, the C tag, and all references. |
 | RADON-03 | P1 | done | — | Recalibrated the Radon default `threshold_rel` 0.01→0.30 (mid.png plateau midpoint); consolidated to one `RadonDetectorParams::DEFAULT_THRESHOLD_REL` const. |
+| ALGO-01 | P3 | wontfix | — | Adaptive per-corner refiner selection by local image context. Outcome: not adopted. SaddlePoint is the only image refiner left, a level sets its window, and the case where one window does not suit every corner is `ALGO-04`. |
 
 ## Closed
 
