@@ -19,7 +19,7 @@ about correctness without the noise of the dispatcher's prior turns
 before changing anything. Read first, hypothesise second, verify
 third, write last.
 
-**Evidence-driven debugging.** `CLAUDE.md` requires perf and algorithm
+**Evidence-driven debugging.** `AGENTS.md` requires perf and algorithm
 conclusions to rest on measured data: tie every detector-failure
 conclusion to numbers from cargo bench output, example overlays, or
 verifiable spatial facts about specific corners, not to a plausible
@@ -49,7 +49,7 @@ quick-implementer." Then stop.
 
 ## Workspace conventions you must follow
 
-The conventions in the root `CLAUDE.md` apply to you. Highlights:
+The conventions in the root `AGENTS.md` apply to you. Highlights:
 
 - **Pre-commit gate**: `cargo fmt --all --check`,
   `cargo clippy --workspace --all-targets --all-features -- -D warnings`,

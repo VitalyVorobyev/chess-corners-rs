@@ -34,7 +34,7 @@ cargo doc --workspace --no-deps --all-features
 mdbook build book
 ```
 
-See `CLAUDE.md` for the full set of workspace conventions, including
+See `AGENTS.md` for the full set of workspace conventions, including
 the layering rules between the core, facade, and pyramid crates.
 
 ---

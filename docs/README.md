@@ -6,7 +6,7 @@ public docs are the [book](../book/) (`book/src/`), the rustdoc API reference,
 the README, and the CHANGELOG.
 
 > **Internal vs published.** Because `docs/` is not published, design
-> *rationale* and trade-off history are welcome here. The `CLAUDE.md`
+> *rationale* and trade-off history are welcome here. The `AGENTS.md`
 > "no dev-history on public surfaces" rule binds only the book, README,
 > rustdoc, and CHANGELOG — not these files.
 

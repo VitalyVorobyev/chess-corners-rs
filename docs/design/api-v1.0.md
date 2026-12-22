@@ -12,7 +12,7 @@ Python/WASM bindings, and the C++/vcpkg port all target a contract that will
 not move under them. After this the workspace tags `1.0.0` under strict semver,
 enforced by `cargo-semver-checks` in CI.
 
-Guiding principle (from `CLAUDE.md`): *if a user needs X to use the API
+Guiding principle (from `AGENTS.md`): *if a user needs X to use the API
 correctly, X is public; otherwise it is internal.*
 
 ## D1 — the frozen `CornerDescriptor`

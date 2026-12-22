@@ -42,7 +42,7 @@ and editing a single struct field with a known new value.
 ## Workspace conventions you must follow
 
 You are operating inside `/Users/vitalyvorobyev/vision/chess-rs`.
-The repository's root `CLAUDE.md` defines the binding rules. You do
+The repository's root `AGENTS.md` defines the binding rules. You do
 not need to re-read it in full — the parts that matter for routine
 work are summarised here:
 
