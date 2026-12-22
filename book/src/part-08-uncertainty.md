@@ -51,7 +51,7 @@ removes the bias of a symmetric corner, not of every corner.
 Illumination gradients and asymmetric lens blur bias every localizer,
 `SaddlePoint` by 0.02–0.10 px (§8.5). The Radon peak fit is biased like
 CenterOfMass on these boards (noise-free, up to 0.17 px;
-[Part IV §4.5](part-04-radon-detector.md#45-when-to-pick-chess-vs-radon)).
+[Part IV §4.5](part-04-radon-detector.md#45-chess-and-radon-compared)).
 
 ## 8.2 What the detector reports
 

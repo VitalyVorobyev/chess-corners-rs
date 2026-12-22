@@ -2,8 +2,8 @@
 
 **Status:** Implemented (M2). **Workstream:** `PERF-*` (ROADMAP milestone **M2**,
 which *leads* the program). **Method:** the four-stage cadence —
-**benches → flamegraph → rayon+SIMD → accuracy guard** — with a **≤2% p95 drift**
-budget on the accuracy/latency guards.
+**benches → flamegraph → rayon+SIMD → accuracy guard**. What is enforced, and
+what only reported, is under [Gates](#gates).
 
 Optimizing while pre-1.0 lets us reshape hot paths freely before the API and the
 published performance page freeze around them. The output (baselines + a CI
@@ -28,7 +28,7 @@ bench gate) also feeds the site's performance page
   `chess-corners/tests/common/levels.rs`.
 - **CI gate (`PERF-08`):** `tools/perf/{gate.py,gated-benches.json}` +
   `.github/workflows/bench-gate.yml` — same-runner PR-head-vs-merge-base `critcmp`
-  over curated low-variance ids, fail on >2% median drift. Baseline snapshot
+  over curated low-variance ids, reports >2% median drift (advisory, see *Gates*). Baseline snapshot
   (`tools/perf/baseline-metrics.json`, `PERF-09`) is a reference, distinct from
   the live head-vs-base check.
 
@@ -137,10 +137,17 @@ dominates that cost. **Verdict: keep as-is;** adding `*_into` buffer-returning
 variants is a low-value follow-up (`PERF-13`), taken only if a flamegraph later
 flags those allocations.
 
-## Accuracy/perf guard (≤2% p95 drift)
+## Gates
 
-Every optimization must pass `level_contract.rs` (recall, localization error and
-false corners per level) and `determinism.rs`, and a p95 latency guard: regressions beyond 2% p95 fail.
+- **Accuracy — blocking.** `cargo test` runs `level_contract.rs` (recall,
+  localization error and false corners per level) and `determinism.rs`. The
+  bounds are absolute, with the margins stated in the test.
+- **Speed — advisory.** `bench-gate.yml` compares the Criterion **median** of
+  each gated bench between the PR head and its merge-base on one runner and
+  reports those more than 2% slower. The step is `continue-on-error`: shared
+  runners vary by up to 13% on identical code, so it never blocks a PR
+  ([`tools/perf/README.md`](../../tools/perf/README.md)).
+- **p95 latency — not measured.** No bench or test looks at the tail.
 
 ---
 

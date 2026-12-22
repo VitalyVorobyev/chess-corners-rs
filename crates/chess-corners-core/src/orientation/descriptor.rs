@@ -35,9 +35,9 @@ const FULL_DISK_MAX_FULL_IMAGE_CORNERS: usize = 80;
 ///
 /// Orientation and polarity follow the conventions documented on
 /// [`CornerDescriptor`]. When `method` is
-/// `Some(`[`OrientationMethod::DiskFit`]`)` and the candidate count exceeds
-/// an internal cap, only the strongest candidates run the full-disk
-/// estimator; the rest fall back to ring-fit transparently.
+/// `Some(`[`OrientationMethod::DiskFit`]`)` and there are more than 80
+/// corners, only the 80 with the highest strength run the full-disk
+/// estimator; the rest get the ring fit.
 ///
 /// Returns one descriptor per input corner, in input order. Every
 /// descriptor's `position_covariance` is `None`: converting a corner's

@@ -6,9 +6,7 @@ ChESS (Chess-board Extraction by Subtraction and Summation,
 for chessboard X-junctions. Given an 8-bit grayscale image, it produces
 a dense response map; positive values mark chessboard-like corners,
 while edges, blobs, and flat regions should have lower response on the
-ideal checkerboard model. The benchmark chapter reports single-digit
-millisecond timings for the measured camera-sized test images with the
-`simd` or `rayon` features enabled.
+ideal checkerboard model.
 
 For a self-contained overview of the algorithm, see the
 [chess-corners atlas page](https://vitavision.dev/atlas/chess-corners) on

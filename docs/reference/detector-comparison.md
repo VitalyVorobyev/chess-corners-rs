@@ -12,20 +12,8 @@ Both paths return `CornerDescriptor` values in input-image coordinates,
 so downstream code can usually switch strategies without changing its
 output handling.
 
-## Short Guide
-
-| Situation | Start with |
-|-----------|------------|
-| Normal high-contrast printed board | `DetectorConfig::balanced()` |
-| Small cells near the ChESS ring support | `DetectorConfig::thorough()` or `radon()` |
-| Synthetic blur + low-contrast fixture used in this repo | `DetectorConfig::radon()` |
-| Large clean frame with tight latency budget | `DetectorConfig::fast()` |
-| Offline calibration where detector cost is less important | Compare both on the target images |
-
-The important qualification is that these are starting points. The repo
-has tests and benchmarks for specific synthetic fixtures; it does not
-claim that one detector dominates on every camera, lens, board material,
-or lighting setup.
+[Choosing a level](../../book/src/part-02-using-the-detector.md#21-choosing-a-level)
+in the book says which detector and preset to use.
 
 ## Why Both Exist
 
@@ -33,9 +21,9 @@ ChESS samples a fixed ring around every candidate pixel. It is cheap and
 selective when the ring lands on a well-resolved chessboard corner. The
 same fixed support can become a poor match when:
 
-- the cell size is close to the ring diameter,
-- blur flattens the alternating bright/dark pattern around the ring,
-- low contrast pushes the response toward the noise floor.
+- the cells are smaller than about 7 px,
+- a ChArUco marker's border falls inside the ring,
+- blur flattens the alternating bright/dark pattern around the ring.
 
 Radon uses four ray sums through each candidate:
 
@@ -70,9 +58,6 @@ The contract is relative: Radon must recover substantially more corners
 than the default ChESS path on that fixture, and it must recover at
 least 60% of the expected interior grid intersections. On a clean
 high-contrast fixture, both paths must recover most corners.
-
-For measured wall time and broader synthetic sweeps, see
-[Part IX of the book](../../book/src/part-09-benchmarks.md).
 
 ## X-Corner Response (Evaluated, Not Adopted)
 
@@ -123,8 +108,6 @@ let corners = detector.detect(&img)?;
 
 `DetectorConfig::radon_multiscale()` combines the Radon response with
 the same coarse-to-fine pyramid machinery as `DetectorConfig::fast()`.
-This can reduce cost on some larger frames because the detector can seed
-at a coarser level and refine in the input image.
 
 The two Radon fields most callers tune first are:
 
@@ -132,9 +115,9 @@ The two Radon fields most callers tune first are:
   before building SATs. Values above `2` are clamped by the core.
 - `ray_radius`: half-length of each ray in working-resolution pixels.
 
-Thresholds are detector-specific in scale. ChESS presets use an
-absolute threshold by default; Radon presets use a relative threshold
-because the squared ray-range response has a different magnitude.
+`threshold` is an absolute response floor for ChESS and a fraction of the
+frame's maximum for Radon, because the squared ray-range response has no
+portable scale.
 
 ## Core API
 

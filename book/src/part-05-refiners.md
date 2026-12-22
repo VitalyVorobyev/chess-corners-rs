@@ -212,7 +212,7 @@ The measurement-driven comparison lives in Part IX. In short:
 - `SaddlePoint` has the lowest mean error of the built-in refiners on
   clean and blurred synthetic frames and on real calibration images, and
   is the default choice for calibration-grade work on either detector
-  ([Part IV §4.5](part-04-radon-detector.md#45-when-to-pick-chess-vs-radon)
+  ([Part IV §4.5](part-04-radon-detector.md#45-chess-and-radon-compared)
   compares it with the Radon peak fit).
 - With no image refiner, ChESS's center of mass and Radon's peak fit
   cost almost nothing beyond detection.

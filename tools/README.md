@@ -11,12 +11,14 @@ that drive the CLI need it built first (`cargo build -p chess-corners --release`
 
 | Path | Purpose |
 |------|---------|
-| `book/` | Part IX benchmark plots and fixture panels (`opencv_subpix_sweep.py`, `synth_examples.py`, `plot_benchmark.py`); see the book's §9.12. |
+| `book/` | Part IX benchmark plots and fixture panels (`opencv_subpix_sweep.py`, `synth_examples.py`, `plot_benchmark.py`); see the book's §9.11. |
 | `render_book_overlays.py` (+ `plot_output.py`) | `book/src/img/{small,mid,large}_chess.png` detector overlays. |
 | `render_orientation_overlays.py` | Part VI orientation figures. |
 | `render_radon_saddle_overlay.py` | Part IV Radon figure. |
 | `render_uncertainty_overlays.py` | Part VIII uncertainty figures. |
-| `render_readme_perf.py`, `render_readme_warp_overlays.py` | README timing table and warp overlay. |
+| `render_level_overlays.py` | Part II figure of what each level finds. |
+| `render_level_timings.py` | Writes a `levels_report` JSON to the run-time tables of the README, Part IX and the performance page. |
+| `render_readme_warp_overlays.py` | README warp overlay. |
 | `synthimages.py` | Synthetic chessboard dataset with ground truth (below). |
 | `detect.py` | Single-image overlay of the CLI's corners, optionally next to OpenCV Harris / `findChessboardCornersSB` (below). |
 | `perf/` | Criterion bench-regression gate and committed baseline; see `perf/README.md`. |

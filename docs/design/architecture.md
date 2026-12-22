@@ -93,7 +93,7 @@ does not converge). The facade lowers it once (`core_image_refiner` in
 `RefineStatus` (`Accepted`, `Rejected`, `OutOfBounds`, or
 `IllConditioned`), and `noise_covariance_per_unit_variance() ->
 Option<PositionCovariance>` — the first-order position covariance per
-unit image-noise variance (px² per gray-level²), set by every non-ML
+unit image-noise variance (px² per gray-level²), set by every
 refiner on accepted corners when it reports a covariance
 (`Refiner::with_covariance(true)`, set under `Uncertainty::Propagated`). `Corner` carries it through
 merging; the facade turns it into `CornerDescriptor::position_covariance`

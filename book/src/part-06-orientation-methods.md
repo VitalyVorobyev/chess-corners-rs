@@ -123,7 +123,11 @@ where \\(d_0(p), d_1(p)\\) are the signed perpendicular distances from
 the line pair \\((\theta_0, \theta_1)\\) and width \\(w\\) that best
 reconstruct the disk's pixel intensities.
 
-The pipeline runs in seven steps:
+The disk fit runs on at most 80 corners per image. When a frame has more, the
+80 with the highest detector response get it and every other corner gets
+`RingFit`. This keeps the cost bounded on frames full of weak candidates.
+
+For each of those corners the pipeline runs in seven steps:
 
 1. **Lazy-disk gate.** If the ring fit's relative residual
    `rms / max(amp, 1)` is below `0.04` and its axes are near-orthogonal
@@ -192,11 +196,12 @@ The pipeline runs in seven steps:
 
 ## 6.5 Choosing a method
 
-`DiskFit` costs more per corner than `RingFit` in the orientation
-benchmark (~131 µs vs ~15 µs for the measured case), but the lazy gate
-short-circuits clean orthogonal inputs. Switch to `DiskFit` when working
-with images that have known projective warp; otherwise leave the
-default in place.
+`RingFit` costs 1 to 3 µs per corner. `DiskFit` costs the same where its lazy
+gate passes, and 100 to 200 µs where the full disk fit runs, so up to about
+15 ms per frame. Switch to `DiskFit` for boards seen under strong perspective;
+otherwise leave the default in place. On frames with more than 80 corners,
+false ones included, raise `threshold` so that the board's corners are among
+the 80 strongest (§6.4).
 
 A third option is to compute no orientation at all. The fit — `RingFit`
 or `DiskFit` — is the dominant per-corner cost, so if your pipeline

@@ -15,14 +15,14 @@
       "min_abs_det": 0.0001
     }
   },
-  "threshold": 0.5,
+  "threshold": 30.0,
   "detection": {
     "nms_radius": 3,
     "min_cluster_size": 1
   },
   "multiscale": {
     "pyramid": {
-      "levels": 3,
+      "levels": 2,
       "min_size": 96,
       "refinement_radius": 4
     }
