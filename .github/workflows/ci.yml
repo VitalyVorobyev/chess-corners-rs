@@ -294,6 +294,17 @@ jobs:
           source .venv/bin/activate
           pytest crates/chess-corners-py/python_tests -q
 
+      # The suite above runs where NumPy is already installed. An empty
+      # environment shows whether the wheel declares everything it needs.
+      - name: Install the wheel into an empty environment and run the README example
+        run: |
+          .venv/bin/maturin build --release -m crates/chess-corners-py/Cargo.toml --out wheel-dist
+          python -m venv wheel-env
+          wheel-env/bin/python -m pip install wheel-dist/*.whl
+          awk '/^```python$/{f=1;next} f&&/^```$/{exit} f' crates/chess-corners-py/README.md > readme_example.py
+          test -s readme_example.py
+          wheel-env/bin/python readme_example.py
+
   wasm-check:
     name: WASM test compile-check
     runs-on: ubuntu-latest
