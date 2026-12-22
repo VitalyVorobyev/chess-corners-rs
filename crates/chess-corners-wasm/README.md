@@ -236,8 +236,8 @@ import init, { DetectorConfig, ChessDetector, default_detector_config_json } fro
 
 await init();
 const json = JSON.parse(default_detector_config_json()); // plain object, snake_case keys
-json.threshold = 40;
 json.strategy = { radon: { ray_radius: 4 } };            // externally tagged enum
+json.threshold = 0.28;                                    // Radon: fraction of the frame maximum
 json.refiner = { saddle_point: { radius: 2 } };           // or null for none
 const cfg = DetectorConfig.fromJson(JSON.stringify(json)); // throws Error on bad JSON
 const detector = ChessDetector.withConfig(cfg);
@@ -245,7 +245,8 @@ const roundTrip = JSON.parse(cfg.toJson());
 ```
 
 Every key is optional; omitted fields take their defaults, so `'{}'` is the
-default config. An unknown key at any level throws an `Error` that names it
+default config (with its ChESS `threshold` of 30, so set one for Radon).
+An unknown key at any level throws an `Error` that names it
 (``unknown field `noise_sigma`, ...``). In a bundler the schema file can be imported from
 `@vitavision/chess-corners/schemas/detector_config.json`; the package has
 no `exports` map, so any deep import path works.
