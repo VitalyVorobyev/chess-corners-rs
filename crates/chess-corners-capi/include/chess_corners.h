@@ -40,8 +40,8 @@ typedef enum cc_status {
   CC_ERR_UPSCALE,
   /**
    * The configuration was invalid (e.g. an enum tag was out of range, a
-   * Radon threshold was above `1`, `refiner_radius` was set without a
-   * refiner, or a known noise σ was negative or not finite).
+   * Radon threshold was above `1`, `refiner_radius` was above `255`, or a
+   * known noise σ was negative or not finite).
    */
   CC_ERR_INVALID_CONFIG,
   /**
@@ -137,8 +137,7 @@ typedef struct cc_config {
   uint32_t min_cluster_size;
   /**
    * One of the `CC_IMAGE_REFINER_*` constants. Applies to either
-   * strategy. Before selecting `CC_IMAGE_REFINER_NONE` in a preset that
-   * sets `refiner_radius`, set that field to `0`.
+   * strategy.
    */
   cc_image_refiner_t refiner;
   /**
@@ -223,20 +222,20 @@ typedef struct cc_config {
    */
   cc_on_refiner_reject_t on_refiner_reject;
   /**
-   * Number of pyramid levels, the full-resolution image included, when
-   * `multiscale` is non-zero: `2` to `255`, or `0` for the strategy's
+   * Number of pyramid levels, the full-resolution image included. It has no
+   * effect until `multiscale` is non-zero. Then it is `2` to `255`, or `0` for the strategy's
    * preset (three for ChESS, two for Radon). Each level halves the
    * resolution, and detection starts on the smallest; levels whose shorter
-   * side would fall below 128 px are left out. `1`, a larger value, and any
-   * non-zero value while `multiscale` is `0` are `CC_ERR_INVALID_CONFIG`.
+   * side would fall below 128 px are left out. `1` and values above `255`
+   * are `CC_ERR_INVALID_CONFIG`.
    */
   uint32_t pyramid_levels;
   /**
-   * Half-size of the saddle-point refiner's window in pixels when `refiner`
-   * is `CC_IMAGE_REFINER_SADDLE_POINT`: `1` to `255`, or `0` for the
-   * refiner's default (`2`). The window is `2·refiner_radius + 1` pixels
-   * wide. A larger value, and any non-zero value while `refiner` is
-   * `CC_IMAGE_REFINER_NONE`, are `CC_ERR_INVALID_CONFIG`.
+   * Half-size of the saddle-point refiner's window in pixels. It has no
+   * effect while `refiner` is `CC_IMAGE_REFINER_NONE`. Otherwise it is `1`
+   * to `255`, or `0` for the refiner's default (`2`), and a larger value is
+   * `CC_ERR_INVALID_CONFIG`. The window is `2·refiner_radius + 1` pixels
+   * wide.
    */
   uint32_t refiner_radius;
 } cc_config;

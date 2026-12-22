@@ -36,9 +36,10 @@ int main() {
 
         // The other levels trade speed for the smallest square they find.
         // Without an image refiner each detector keeps its own localizer.
+        chess_corners::Config unrefined;
+        unrefined.refiner = CC_IMAGE_REFINER_NONE;
         for (const chess_corners::Config& config :
-             {chess_corners::Config::fast(), chess_corners::Config::thorough(),
-              chess_corners::Config().without_refiner()}) {
+             {chess_corners::Config::fast(), chess_corners::Config::thorough(), unrefined}) {
             if (chess_corners::detect(image, width, height, config).size() < 49) {
                 return 1;
             }

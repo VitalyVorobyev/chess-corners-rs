@@ -38,13 +38,13 @@ use crate::{
 /// Convert a flat [`cc_config`] into a facade [`DetectorConfig`].
 ///
 /// The flat config carries every `DetectorConfig` knob except the ones
-/// [`cc_config`] documents as fixed. Strategy-specific fields that do not
-/// apply to the active strategy (`chess_ring` under Radon; the Radon geometry
-/// under ChESS) are ignored.
+/// [`cc_config`] documents as fixed. Fields that do not apply are ignored:
+/// those of the other strategy (`chess_ring` under Radon; the Radon geometry
+/// under ChESS), `pyramid_levels` without `multiscale`, and `refiner_radius`
+/// without a refiner.
 ///
-/// Returns [`cc_status::CC_ERR_INVALID_CONFIG`] on an unknown enum tag, a
-/// `pyramid_levels` or `refiner_radius` out of range or set for a stage that
-/// is off, and [`cc_status::CC_ERR_UPSCALE`] on an invalid `upscale_factor`.
+/// Returns [`cc_status::CC_ERR_INVALID_CONFIG`] on an unknown enum tag or
+/// a `pyramid_levels` out of range, and [`cc_status::CC_ERR_UPSCALE`] on an invalid `upscale_factor`.
 /// The other values are checked by `Detector::new` (see [`map_error`]).
 pub(crate) fn to_detector_config(cfg: &cc_config) -> Result<DetectorConfig, cc_status> {
     let orientation_method: Option<OrientationMethod> = match cfg.orientation_method {
@@ -54,12 +54,14 @@ pub(crate) fn to_detector_config(cfg: &cc_config) -> Result<DetectorConfig, cc_s
         _ => return Err(cc_status::CC_ERR_INVALID_CONFIG),
     };
 
-    let refiner = match (cfg.refiner, u8::try_from(cfg.refiner_radius)) {
-        (CC_IMAGE_REFINER_NONE, Ok(0)) => None,
-        (CC_IMAGE_REFINER_SADDLE_POINT, Ok(0)) => Some(ImageRefiner::saddle_point()),
-        (CC_IMAGE_REFINER_SADDLE_POINT, Ok(radius)) => {
+    let refiner = match cfg.refiner {
+        CC_IMAGE_REFINER_NONE => None,
+        CC_IMAGE_REFINER_SADDLE_POINT => {
             let mut saddle_point = SaddlePointConfig::default();
-            saddle_point.radius = i32::from(radius);
+            if cfg.refiner_radius != 0 {
+                saddle_point.radius = i32::try_from(cfg.refiner_radius)
+                    .map_err(|_| cc_status::CC_ERR_INVALID_CONFIG)?;
+            }
             Some(ImageRefiner::SaddlePoint(saddle_point))
         }
         _ => return Err(cc_status::CC_ERR_INVALID_CONFIG),
@@ -132,7 +134,7 @@ pub(crate) fn to_detector_config(cfg: &cc_config) -> Result<DetectorConfig, cc_s
         cfg.pyramid_levels,
         preset_pyramid(&base.strategy),
     ) {
-        (false, 0, _) => MultiscaleConfig::SingleScale,
+        (false, _, _) => MultiscaleConfig::SingleScale,
         (true, 0, preset) => preset,
         (
             true,

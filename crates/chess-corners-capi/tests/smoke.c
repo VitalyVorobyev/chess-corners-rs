@@ -246,16 +246,33 @@ int main(void) {
         return 13;
     }
 
-    /* A value for a stage that is off is rejected, not ignored. */
+    /* Switching a stage off is enough: its other settings are ignored. */
     cc_config no_refiner = cc_config_balanced();
     no_refiner.refiner = CC_IMAGE_REFINER_NONE;
     cc_config no_pyramid = cc_config_fast();
     no_pyramid.multiscale = 0;
-    if (cc_detect_u8(img, w, h, &no_refiner, &ignored) != CC_ERR_INVALID_CONFIG ||
-        cc_detect_u8(img, w, h, &no_pyramid, &ignored) != CC_ERR_INVALID_CONFIG) {
-        fprintf(stderr, "a setting of a disabled stage was not rejected\n");
+    const cc_config switched_off[2] = {no_refiner, no_pyramid};
+    for (size_t i = 0; i < 2; ++i) {
+        cc_result off_out = {NULL, 0, 0, 0.0f};
+        const cc_status off_st = cc_detect_u8(img, w, h, &switched_off[i], &off_out);
+        const size_t found = off_out.len;
+        cc_result_free(&off_out);
+        if (off_st != CC_OK || found < 49) {
+            fprintf(stderr, "a preset with a stage switched off found %zu corners\n", found);
+            free(img);
+            return 14;
+        }
+    }
+    /* Out of range for a stage that is on. */
+    cc_config wide = cc_config_balanced();
+    wide.refiner_radius = 256;
+    cc_config flat = cc_config_fast();
+    flat.pyramid_levels = 1;
+    if (cc_detect_u8(img, w, h, &wide, &ignored) != CC_ERR_INVALID_CONFIG ||
+        cc_detect_u8(img, w, h, &flat, &ignored) != CC_ERR_INVALID_CONFIG) {
+        fprintf(stderr, "an out-of-range setting was not rejected\n");
         free(img);
-        return 14;
+        return 15;
     }
 
     free(img);

@@ -246,8 +246,7 @@ pub struct cc_config {
     /// at most the `(2·nms_radius + 1)² − 1` the window holds.
     pub min_cluster_size: u32,
     /// One of the `CC_IMAGE_REFINER_*` constants. Applies to either
-    /// strategy. Before selecting `CC_IMAGE_REFINER_NONE` in a preset that
-    /// sets `refiner_radius`, set that field to `0`.
+    /// strategy.
     pub refiner: cc_image_refiner_t,
     /// One of the `CC_ORIENTATION_*` constants.
     pub orientation_method: cc_orientation_method_t,
@@ -304,18 +303,18 @@ pub struct cc_config {
     /// `cc_config_thorough()` and a zero-initialised config select
     /// `CC_ON_REFINER_REJECT_DROP`.
     pub on_refiner_reject: cc_on_refiner_reject_t,
-    /// Number of pyramid levels, the full-resolution image included, when
-    /// `multiscale` is non-zero: `2` to `255`, or `0` for the strategy's
+    /// Number of pyramid levels, the full-resolution image included. It has no
+    /// effect until `multiscale` is non-zero. Then it is `2` to `255`, or `0` for the strategy's
     /// preset (three for ChESS, two for Radon). Each level halves the
     /// resolution, and detection starts on the smallest; levels whose shorter
-    /// side would fall below 128 px are left out. `1`, a larger value, and any
-    /// non-zero value while `multiscale` is `0` are `CC_ERR_INVALID_CONFIG`.
+    /// side would fall below 128 px are left out. `1` and values above `255`
+    /// are `CC_ERR_INVALID_CONFIG`.
     pub pyramid_levels: u32,
-    /// Half-size of the saddle-point refiner's window in pixels when `refiner`
-    /// is `CC_IMAGE_REFINER_SADDLE_POINT`: `1` to `255`, or `0` for the
-    /// refiner's default (`2`). The window is `2·refiner_radius + 1` pixels
-    /// wide. A larger value, and any non-zero value while `refiner` is
-    /// `CC_IMAGE_REFINER_NONE`, are `CC_ERR_INVALID_CONFIG`.
+    /// Half-size of the saddle-point refiner's window in pixels. It has no
+    /// effect while `refiner` is `CC_IMAGE_REFINER_NONE`. Otherwise it is `1`
+    /// to `255`, or `0` for the refiner's default (`2`), and a larger value is
+    /// `CC_ERR_INVALID_CONFIG`. The window is `2·refiner_radius + 1` pixels
+    /// wide.
     pub refiner_radius: u32,
 }
 
@@ -339,8 +338,8 @@ pub enum cc_status {
     /// The upscale configuration was invalid.
     CC_ERR_UPSCALE,
     /// The configuration was invalid (e.g. an enum tag was out of range, a
-    /// Radon threshold was above `1`, `refiner_radius` was set without a
-    /// refiner, or a known noise σ was negative or not finite).
+    /// Radon threshold was above `1`, `refiner_radius` was above `255`, or a
+    /// known noise σ was negative or not finite).
     CC_ERR_INVALID_CONFIG,
     /// A panic was trapped at the FFI boundary.
     CC_ERR_PANIC,
@@ -719,15 +718,15 @@ mod tests {
 
     /// Every combination of the `multiscale` switch and `pyramid_levels`.
     #[test]
-    fn pyramid_levels_need_the_multiscale_switch() {
+    fn pyramid_levels_apply_when_multiscale_is_on() {
         let pyramid = |levels| Ok(MultiscaleConfig::pyramid(levels, 128, 3));
         let invalid = Err(cc_status::CC_ERR_INVALID_CONFIG);
         for (base, preset_levels) in [(cc_config_chess(), 3), (cc_config_radon(), 2)] {
             for (multiscale, pyramid_levels, expected) in [
                 (0, 0, Ok(MultiscaleConfig::SingleScale)),
-                (0, 1, invalid),
-                (0, 2, invalid),
-                (0, 256, invalid),
+                (0, 1, Ok(MultiscaleConfig::SingleScale)),
+                (0, 2, Ok(MultiscaleConfig::SingleScale)),
+                (0, u32::MAX, Ok(MultiscaleConfig::SingleScale)),
                 (1, 0, pyramid(preset_levels)),
                 (1, 1, invalid),
                 (1, 2, pyramid(2)),
@@ -758,7 +757,7 @@ mod tests {
 
     /// Every combination of the `refiner` tag and `refiner_radius`.
     #[test]
-    fn refiner_radius_needs_a_refiner() {
+    fn refiner_radius_applies_with_a_refiner() {
         use chess_corners::{ImageRefiner, SaddlePointConfig};
 
         let saddle_point = |radius| {
@@ -770,8 +769,8 @@ mod tests {
         for base in [cc_config_chess(), cc_config_radon()] {
             for (refiner, refiner_radius, expected) in [
                 (CC_IMAGE_REFINER_NONE, 0, Ok(None)),
-                (CC_IMAGE_REFINER_NONE, 2, invalid),
-                (CC_IMAGE_REFINER_NONE, 256, invalid),
+                (CC_IMAGE_REFINER_NONE, 2, Ok(None)),
+                (CC_IMAGE_REFINER_NONE, u32::MAX, Ok(None)),
                 (CC_IMAGE_REFINER_SADDLE_POINT, 0, saddle_point(2)),
                 (CC_IMAGE_REFINER_SADDLE_POINT, 1, saddle_point(1)),
                 (CC_IMAGE_REFINER_SADDLE_POINT, 2, saddle_point(2)),
@@ -786,7 +785,9 @@ mod tests {
                     refiner_radius,
                     ..base
                 };
-                let got = convert::to_detector_config(&cfg);
+                // The conversion plus the check `cc_detect_u8` makes.
+                let got = convert::to_detector_config(&cfg)
+                    .and_then(|c| c.validate().map(|()| c).map_err(|e| convert::map_error(&e)));
                 assert_eq!(
                     got.map(|c| c.refiner),
                     expected,

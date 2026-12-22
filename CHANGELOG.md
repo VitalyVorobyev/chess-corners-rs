@@ -19,10 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   better positions.
 - C and C++: `cc_config` has the new fields `pyramid_levels` and
   `refiner_radius` at its end, and `cc_abi_version()` is 10. `0` keeps the
-  previous meaning of both. A value for a stage that is off is rejected with
-  `CC_ERR_INVALID_CONFIG`, so turning off the refiner of `cc_config_default()`
-  takes `refiner = CC_IMAGE_REFINER_NONE` and `refiner_radius = 0`; C++ has
-  `Config::without_refiner()` for that.
+  previous meaning of both, and each is ignored while its stage is off.
 - `DetectorConfig::validate` checks a config without building a detector, and
   `ChessError` has a variant for each value it rejects.
 - `chess-corners-core`: `FrameMap` maps positions between an image and a scaled

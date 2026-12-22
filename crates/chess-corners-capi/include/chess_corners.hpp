@@ -163,9 +163,9 @@ private:
 /// Start from a preset (`Config::fast()`, `Config::radon()`, ...) and tweak the
 /// public members. The default-constructed `Config` is `Config::balanced()`.
 ///
-/// `multiscale` switches coarse-to-fine detection on, and `pyramid_levels` is
-/// its number of levels: `2` to `255`, or `0` for the strategy's preset (three
-/// for ChESS, two for Radon).
+/// `multiscale` switches coarse-to-fine detection on. `pyramid_levels` has no
+/// effect until then; it is the number of levels, `2` to `255`, or `0` for the
+/// strategy's preset (three for ChESS, two for Radon).
 ///
 /// `chess_ring` applies to the ChESS strategy only; `ray_radius`,
 /// `image_upsample`, `response_blur_radius`, and `peak_fit` apply to the
@@ -175,11 +175,8 @@ private:
 /// `refiner` is one of the `CC_IMAGE_REFINER_*` tags, for either strategy:
 /// `CC_IMAGE_REFINER_NONE` keeps the detector's own localizer (ChESS center of
 /// mass, Radon peak fit). `refiner_radius` is the half-size of the
-/// saddle-point window in pixels: `1` to `255`, or `0` for its default (`2`).
-///
-/// A non-zero `pyramid_levels` without `multiscale`, or a non-zero
-/// `refiner_radius` without a refiner, makes detection throw
-/// `CC_ERR_INVALID_CONFIG`. `without_refiner()` clears both refiner members.
+/// saddle-point window in pixels, `1` to `255`, or `0` for its default (`2`);
+/// it has no effect without a refiner.
 ///
 /// `on_refiner_reject` is one of the `CC_ON_REFINER_REJECT_*` tags: what a
 /// ChESS detection does with a corner the image refiner rejects or does not
@@ -257,15 +254,6 @@ struct Config {
         c.pyramid_levels = pyramid_levels;
         c.refiner_radius = refiner_radius;
         return c;
-    }
-
-    /// This configuration with no image refiner: each detector keeps its own
-    /// localizer.
-    [[nodiscard]] Config without_refiner() const noexcept {
-        Config out = *this;
-        out.refiner = CC_IMAGE_REFINER_NONE;
-        out.refiner_radius = 0;
-        return out;
     }
 
     /// Default configuration: `balanced()`.

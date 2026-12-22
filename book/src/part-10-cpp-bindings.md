@@ -236,12 +236,10 @@ The fields group by applicability:
   and `peak_fit` (`CC_PEAK_FIT_GAUSSIAN` — the Radon default — or
   `CC_PEAK_FIT_PARABOLIC`).
 
-Fields that do not apply to the active `strategy` are ignored. A value for
-a stage that is off is not: `pyramid_levels` without `multiscale`, or
-`refiner_radius` without a `refiner`, is `CC_ERR_INVALID_CONFIG`. So to turn
-off the refiner of `cc_config_default()`, clear both of its fields (in C++,
-`Config::without_refiner()`), and to turn off the pyramid of
-`cc_config_fast()`, clear `multiscale` and `pyramid_levels`.
+Fields that do not apply are ignored: those of the other `strategy`,
+`pyramid_levels` while `multiscale` is `0`, and `refiner_radius` while
+`refiner` is `CC_IMAGE_REFINER_NONE`. So it is safe to start from any preset
+and set only what you need.
 
 **Upscaling and validation.** `upscale_factor` is `0` to disable
 upscaling (the explicit off-state), or `2`/`3`/`4` to bilinearly upscale
