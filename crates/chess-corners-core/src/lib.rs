@@ -20,7 +20,7 @@
 //!
 //! Most users should work through the `chess-corners` facade crate rather than
 //! depending on `chess-corners-core` directly. Depend on this crate only when
-//! you need raw response maps, custom refiners, or the Radon detector primitives.
+//! you need raw response maps, control over each stage, or the Radon detector primitives.
 //!
 //! # Features
 //!

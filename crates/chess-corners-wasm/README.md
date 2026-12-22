@@ -141,16 +141,13 @@ ctx.putImageData(out, 0, 0);
 Every detector knob is reachable through a typed `DetectorConfig` tree.
 Construct one with a preset and tweak only the fields you need:
 
-| Preset | Detector |
-|--------|----------|
-| `DetectorConfig.fast()` | ChESS seeded at half resolution, for chessboard squares of about 14 px and up |
-| `DetectorConfig.balanced()` | ChESS at full resolution, for 7 px and up; the default |
-| `DetectorConfig.thorough()` | ChESS at double resolution (4× the pixels), for 5 px and up |
-| `DetectorConfig.chess()` | ChESS at full resolution without an image refiner |
-| `DetectorConfig.radon()`, `DetectorConfig.radonMultiscale()` | Radon, single-scale or on a 2-level pyramid |
-
-A slower level finds smaller squares; it does not place corners more
-accurately. ChArUco boards need larger squares than plain chessboards.
+- `DetectorConfig.fast()`, `DetectorConfig.balanced()` (the default) and
+  `DetectorConfig.thorough()` are the ChESS detector at three levels.
+  [Choosing a level](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-choosing-a-level)
+  shows which one your images need.
+- `DetectorConfig.chess()` is ChESS at full resolution without an image refiner.
+- `DetectorConfig.radon()` and `DetectorConfig.radonMultiscale()` are the Radon
+  detector, single-scale and on a 2-level pyramid.
 
 ```ts
 import init, {
@@ -174,7 +171,7 @@ const cfg = DetectorConfig.balanced();
 
 // Top-level fields are simple getters / setters:
 cfg.threshold = 60.0; // ChESS: absolute floor on the raw response (default 30)
-cfg.multiscale = MultiscaleConfig.pyramid(4, 64, 3); // levels, minSize, refinementRadius
+cfg.multiscale = MultiscaleConfig.pyramid(2, 64, 3); // levels, minSize, refinementRadius
 cfg.upscale = UpscaleConfig.fixed(2);
 cfg.orientationMethod = OrientationMethod.DiskFit;
 cfg.mergeRadius = 2.5;
@@ -220,7 +217,7 @@ mutation works without a round-trip:
 cfg.strategy.chess.ring = ChessRing.Broad;
 cfg.strategy.chess.centerOfMass.radius = 3;
 cfg.detection.nmsRadius = 3;
-cfg.multiscale = MultiscaleConfig.pyramid(4, 64, 3);
+cfg.multiscale = MultiscaleConfig.pyramid(2, 64, 3);
 ```
 
 `getConfig()` returns an independent snapshot whose cells are detached

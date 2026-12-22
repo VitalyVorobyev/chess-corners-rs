@@ -386,7 +386,8 @@ typedef struct cc_result {
 #define CC_ORIENTATION_RING_FIT 0
 
 /**
- * Full-disk crossing-line estimator with a ring-fit fallback.
+ * Full-disk crossing-line estimator with a ring-fit fallback. It covers the
+ * 80 corners of an image with the highest response; the others get the ring fit.
  */
 #define CC_ORIENTATION_DISK_FIT 1
 
@@ -461,44 +462,21 @@ extern "C" {
 struct cc_config cc_config_default(void);
 
 /**
- * ChESS seeded at half resolution: the fastest level, for squares of about
- * 14 px and up.
- *
- * It finds at least 99% of the corners of synthetic chessboards with squares
- * of 14 px or more, sharp or under Gaussian blur of σ 1.5 px. ChArUco boards
- * need larger squares: on real ones it finds 98%, 82%, 5% and 3% of the
- * corners at squares of 87, 43, 22 and 11 px, so use `cc_config_balanced()`
- * for ChArUco squares below about 80 px. The position error is about
- * 0.014 px RMS per axis on sharp images and 0.025 px under that blur. The
- * detector scans a quarter of the pixels, plus a small window around each
- * corner.
+ * ChESS seeded at half resolution: the fastest level, for chessboard squares
+ * of about 14 px and up. ChArUco boards need larger squares: see
+ * <https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-choosing-a-level>
  */
 struct cc_config cc_config_fast(void);
 
 /**
- * ChESS at full resolution: the default level, for squares of about 7 px and
- * up.
- *
- * It finds at least 99% of the corners of synthetic chessboards with squares
- * of 7 px or more, sharp or under Gaussian blur of σ 1.5 px. ChArUco boards
- * need larger squares: on real ones it finds 99%, 100%, 82% and 3% of the
- * corners at squares of 87, 43, 22 and 11 px. The position error is about
- * 0.014 px RMS per axis on sharp images and 0.025 px under that blur. The
- * detector scans every pixel once.
+ * ChESS at full resolution: the default level, for chessboard squares of
+ * about 7 px and up.
  */
 struct cc_config cc_config_balanced(void);
 
 /**
- * ChESS at double resolution: the slowest level, for squares of about 5 px
- * and up.
- *
- * It finds at least 99% of the corners of synthetic chessboards with squares
- * of 5 px or more, sharp or under Gaussian blur of σ 1.5 px. ChArUco boards
- * need larger squares: on real ones it finds 96%, 100%, 100% and 80% of the
- * corners at squares of 87, 43, 22 and 11 px. The position error is about
- * 0.014 px RMS per axis on sharp images and 0.035 px under that blur: the
- * extra work finds smaller squares, not better positions. The detector
- * processes 4 times the pixels of `cc_config_balanced()`.
+ * ChESS at double resolution: the slowest level, for chessboard squares of
+ * about 5 px and up. It finds smaller squares, not better positions.
  */
 struct cc_config cc_config_thorough(void);
 

@@ -16,12 +16,12 @@ The benchmark fixture in [Part IX §9.1](part-09-benchmarks.md#91-the-benchmark-
 has its own knobs and regression gates.
 
 **Algorithms.** ChESS and the Duda-Frese Radon detector are two
-points in the design space. New detectors, refiners, or descriptor
-variants can be added behind the same trait surfaces
-(`CornerRefiner`, `DetectorConfig` presets, `DenseDetector` implementations) and benchmarked against the
-shipped pipelines using `crates/chess-corners/examples/bench_sweep.rs`.
-Proposals go in `docs/`, following the existing `proposal-*.md`
-templates.
+points in the design space. The detector and refiner traits
+(`DenseDetector`, `CornerRefiner`) are sealed, so a new detector, refiner or
+orientation method is added inside `chess-corners-core`, as a pull request.
+Compare it with the shipped ones using
+`crates/chess-corners/examples/bench_sweep.rs` (refiners) or `levels_report.rs`
+(whole detectors), and describe larger proposals in `docs/design/` first.
 
 Pre-PR quality gates (also enforced in CI):
 

@@ -42,7 +42,7 @@ pub fn find_corners_u8(
     find_corners_u8_with_refiner(img, w, h, params, &mut refiner)
 }
 
-/// Compute corners starting from an 8-bit grayscale image using a custom refiner.
+/// Compute corners starting from an 8-bit grayscale image using the given refiner.
 pub(crate) fn find_corners_u8_with_refiner(
     img: &[u8],
     w: usize,

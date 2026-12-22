@@ -11,10 +11,9 @@
 //!   — a dense ring-difference response with NMS and a center-of-mass
 //!   subpixel localizer. This is the default path and the faster detector.
 //! - **Radon** — a whole-image Duda-Frese accumulator that scores
-//!   corners by summing ray intensities through each pixel. It is useful
-//!   when the ChESS ring does not produce enough seeds, especially in
-//!   the small-cell, blur, and low-contrast fixtures covered by the
-//!   tests. Its peaks are placed by a 3-point fit of the response map.
+//!   corners by summing ray intensities through each pixel. It finds
+//!   corners on squares too small for the ChESS ring, at a much higher
+//!   cost. Its peaks are placed by a 3-point fit of the response map.
 //!
 //! An optional image refiner ([`ImageRefiner`], set on
 //! [`DetectorConfig::refiner`]) refines the corners of either detector on
@@ -24,13 +23,13 @@
 //! orientation fit, and the multiscale / upscale scratch buffers
 //! behind a single `detect` call. It returns subpixel
 //! [`CornerDescriptor`] values in full-resolution input coordinates.
-//! In most applications you start from one of three speed/accuracy levels,
+//! In most applications you start from one of three levels,
 //! [`DetectorConfig::fast`], [`DetectorConfig::balanced`] (the default) or
 //! [`DetectorConfig::thorough`], optionally tweak its fields, build a
-//! [`Detector`], and call [`Detector::detect`]. A slower level finds smaller
-//! squares; it does not place corners more accurately.
-//! [`DetectorConfig::radon`] and [`DetectorConfig::radon_multiscale`] select
-//! the Radon detector.
+//! [`Detector`], and call [`Detector::detect`]. [Choosing a
+//! level](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-choosing-a-level)
+//! says which one an image needs. [`DetectorConfig::radon`] and
+//! [`DetectorConfig::radon_multiscale`] select the Radon detector.
 //!
 //! Building a [`Detector`] once and calling [`Detector::detect`] in a
 //! loop reuses the pyramid, response, and upscale scratch buffers
@@ -97,10 +96,8 @@
 //!
 //! ## Radon strategy
 //!
-//! Switch to the whole-image Radon detector when ChESS misses corners on
-//! the images you care about. The strategy lives inside
-//! [`DetectorConfig::strategy`]; pick a Radon preset to get sensible
-//! defaults:
+//! The strategy lives inside [`DetectorConfig::strategy`]; pick a Radon
+//! preset to get sensible defaults:
 //!
 //! ```
 //! use chess_corners::{Detector, DetectorConfig};

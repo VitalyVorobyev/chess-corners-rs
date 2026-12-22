@@ -29,19 +29,19 @@ single configuration type:
 
 - **ChESS response detector** — a ring-based kernel from
   [Bennett & Lasenby (2014)](https://arxiv.org/abs/1301.5491). This is
-  the default and the faster detector in the measured clean-image
-  benchmark. Covered in [Part III](part-03-chess-detector.md); atlas
+  the default and the faster detector. Covered in [Part III](part-03-chess-detector.md); atlas
   overview at
   [vitavision.dev/atlas/chess-corners](https://vitavision.dev/atlas/chess-corners).
 - **Radon response detector** — a ray-based kernel from Duda &
-  Frese (2018). Added for cases where the ChESS ring does not produce
-  enough seeds, especially the small-cell, blur, and low-contrast
-  fixtures in this repository. Covered in
+  Frese (2018). It finds corners on squares too small for the ChESS ring,
+  at a much higher cost. Covered in
   [Part IV](part-04-radon-detector.md); atlas overview at
   [vitavision.dev/atlas/duda-radon-corners](https://vitavision.dev/atlas/duda-radon-corners).
 
 Both produce the same `CornerDescriptor` output, and both feed the
 same [multiscale pipeline](part-07-multiscale-and-pyramids.md).
+[Choosing a level](part-02-using-the-detector.md#21-choosing-a-level) says which
+configuration to start from.
 
 Each detector brings its peaks under a pixel with its own localizer on
 its response map: the ChESS center of mass, the Radon peak fit. An
@@ -143,6 +143,8 @@ positions you use.
 
 ## 1.5 Where to go next
 
+- To choose a configuration for your images:
+  [Part II §2.1](part-02-using-the-detector.md#21-choosing-a-level).
 - To run the detector on an image: [Part II](part-02-using-the-detector.md).
 - To understand the ChESS response: [Part III](part-03-chess-detector.md).
 - To understand the Radon response: [Part IV](part-04-radon-detector.md).

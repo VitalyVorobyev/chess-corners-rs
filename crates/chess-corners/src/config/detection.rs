@@ -107,13 +107,15 @@ impl Default for DetectionStrategy {
 ///
 /// - [`fast`](DetectorConfig::fast), [`balanced`](DetectorConfig::balanced)
 ///   (the default) and [`thorough`](DetectorConfig::thorough) are the ChESS
-///   detector at three speed/accuracy levels. A slower level finds smaller
-///   squares; it does not place corners more accurately.
+///   detector at three levels. [Choosing a level][guide] says which one an
+///   image needs.
 /// - [`chess`](DetectorConfig::chess) is the ChESS detector with its own
 ///   subpixel localizer and nothing else.
 /// - [`radon`](DetectorConfig::radon) and
 ///   [`radon_multiscale`](DetectorConfig::radon_multiscale) are the Radon
 ///   detector.
+///
+/// [guide]: https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-choosing-a-level
 ///
 /// The detector translates the config into the low-level [`ChessParams`] /
 /// [`RadonDetectorParams`] consumed by `chess-corners-core` at the detection
@@ -238,27 +240,19 @@ fn saddle_point(radius: i32) -> ImageRefiner {
 }
 
 impl DetectorConfig {
-    /// ChESS seeded at half resolution: the fastest level, for squares of
-    /// about 14 px and up.
+    /// ChESS seeded at half resolution: the fastest level, for chessboard
+    /// squares of about 14 px and up.
     ///
     /// Corners are found on a half-resolution copy of the image and refined at
     /// full resolution in a small window around each one, by the saddle-point
     /// refiner (radius 3).
     ///
-    /// - **Finds:** at least 99% of the corners of a synthetic chessboard with
-    ///   squares of 14 px or more, sharp or blurred (Gaussian σ 1.5 px), at
-    ///   every tested pose. ChArUco boards need larger squares, because the
-    ///   marker border falls inside the detector's sampling ring: on real ones
-    ///   it finds 98%, 82%, 5% and 3% of the corners at squares of 87, 43, 22
-    ///   and 11 px. For ChArUco squares below about 80 px use
-    ///   [`Self::balanced`].
-    /// - **Position error:** about 0.014 px RMS per axis on sharp synthetic
-    ///   boards and 0.025 px under that blur, as [`Self::balanced`].
-    /// - **Cost:** the detector scans a quarter of the pixels, plus the
-    ///   windows. An image whose shorter side is below 256 px has no room for
-    ///   the half-resolution level and is searched at full resolution. On busy
-    ///   texture without a board it reports about a tenth of the false corners
-    ///   of [`Self::balanced`].
+    /// An image whose shorter side is below 256 px has no room for the
+    /// half-resolution level and is searched at full resolution.
+    ///
+    /// [Choosing a level](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-choosing-a-level)
+    /// gives the limits for ChArUco boards, which need larger squares, and the
+    /// accuracy and false corners of each level.
     ///
     /// ```
     /// use chess_corners::{Detector, DetectorConfig};
@@ -274,21 +268,14 @@ impl DetectorConfig {
         }
     }
 
-    /// ChESS at full resolution: the default level, for squares of about 7 px
-    /// and up.
+    /// ChESS at full resolution: the default level, for chessboard squares of
+    /// about 7 px and up.
     ///
     /// Corners are found on the image as it is and refined by the saddle-point
     /// refiner (radius 3).
     ///
-    /// - **Finds:** at least 99% of the corners of a synthetic chessboard with
-    ///   squares of 7 px or more, sharp or blurred (Gaussian σ 1.5 px), at
-    ///   every tested pose. ChArUco boards need larger squares, because the
-    ///   marker border falls inside the detector's sampling ring: on real ones
-    ///   it finds 99%, 100%, 82% and 3% of the corners at squares of 87, 43,
-    ///   22 and 11 px.
-    /// - **Position error:** about 0.014 px RMS per axis on sharp synthetic
-    ///   boards and 0.025 px under that blur.
-    /// - **Cost:** the detector scans every pixel once.
+    /// [Choosing a level](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-choosing-a-level)
+    /// compares it with [`Self::fast`] and [`Self::thorough`].
     pub fn balanced() -> Self {
         Self {
             refiner: Some(saddle_point(3)),
@@ -296,8 +283,8 @@ impl DetectorConfig {
         }
     }
 
-    /// ChESS at double resolution: the slowest level, for squares of about
-    /// 5 px and up.
+    /// ChESS at double resolution: the slowest level, for chessboard squares of
+    /// about 5 px and up.
     ///
     /// Corners are found on a copy of the image upscaled 2× and refined on the
     /// image itself by the saddle-point refiner (radius 2, so that its window
@@ -305,18 +292,9 @@ impl DetectorConfig {
     /// center-of-mass position ([`OnRefinerReject::KeepCenterOfMass`]) and has
     /// no position covariance.
     ///
-    /// - **Finds:** at least 99% of the corners of a synthetic chessboard with
-    ///   squares of 5 px or more, sharp or blurred (Gaussian σ 1.5 px), at
-    ///   every tested pose. ChArUco boards need larger squares, because the
-    ///   marker border falls inside the detector's sampling ring: on real ones
-    ///   it finds 96%, 100%, 100% and 80% of the corners at squares of 87, 43,
-    ///   22 and 11 px.
-    /// - **Position error:** about 0.014 px RMS per axis on sharp synthetic
-    ///   boards and 0.035 px under that blur. On squares the other levels
-    ///   find, it is no more accurate than they are.
-    /// - **Cost:** the detector processes 4× the pixels of
-    ///   [`Self::balanced`], and on busy texture without a board it reports
-    ///   about 2.5 times the false corners.
+    /// The detector processes 4× the pixels of [`Self::balanced`]. It finds
+    /// smaller squares, not better positions; see
+    /// [Choosing a level](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-choosing-a-level).
     pub fn thorough() -> Self {
         Self {
             upscale: UpscaleConfig::Fixed(2),
@@ -361,11 +339,10 @@ impl DetectorConfig {
 
     /// Whole-image Radon detector preset, with the saddle-point refiner at its
     /// default radius (2). A corner the refiner does not converge on keeps its
-    /// peak-fit position, so the refiner loses no corner. The position error on
-    /// synthetic chessboards with squares of 8 px or more is about 0.014 px RMS
-    /// per axis, and 0.031 px under Gaussian blur of σ 1.5 px.
-    /// Single-scale; use [`Self::radon_multiscale`] for coarse-to-fine
-    /// Radon detection on larger frames.
+    /// peak-fit position, so the refiner loses no corner. See
+    /// [Choosing a level](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-choosing-a-level)
+    /// for when it finds more than the ChESS levels, and
+    /// [`Self::radon_multiscale`] for a faster variant.
     pub fn radon() -> Self {
         Self {
             strategy: DetectionStrategy::Radon(RadonConfig::default()),
@@ -379,10 +356,9 @@ impl DetectorConfig {
         }
     }
 
-    /// Two-level coarse-to-fine Radon preset. Measure against
-    /// [`Self::radon`] on your target frame sizes; this preset trades more
-    /// configuration machinery for less full-resolution detector work on
-    /// large frames.
+    /// Two-level coarse-to-fine Radon preset. It takes a fraction of the time
+    /// of [`Self::radon`] and finds the same corners on chessboard squares of
+    /// about 8 px and up.
     ///
     /// It seeds at half resolution and no lower: a Radon peak on the coarse
     /// level can sit up to its ray length off the corner, and that ray covers

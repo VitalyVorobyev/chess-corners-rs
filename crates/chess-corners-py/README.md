@@ -62,16 +62,13 @@ inside a `DetectionStrategy` variant. Top-level fields are
 
 Start from a preset:
 
-| Preset | Detector |
-|--------|----------|
-| `DetectorConfig.fast()` | ChESS seeded at half resolution, for chessboard squares of about 14 px and up |
-| `DetectorConfig.balanced()` | ChESS at full resolution, for 7 px and up; the default |
-| `DetectorConfig.thorough()` | ChESS at double resolution (4× the pixels), for 5 px and up |
-| `DetectorConfig.chess()` | ChESS at full resolution without an image refiner |
-| `DetectorConfig.radon()`, `DetectorConfig.radon_multiscale()` | Radon, single-scale or on a 2-level pyramid |
-
-A slower level finds smaller squares; it does not place corners more
-accurately. ChArUco boards need larger squares than plain chessboards.
+- `DetectorConfig.fast()`, `DetectorConfig.balanced()` (the default) and
+  `DetectorConfig.thorough()` are the ChESS detector at three levels.
+  [Choosing a level](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-choosing-a-level)
+  shows which one your images need.
+- `DetectorConfig.chess()` is ChESS at full resolution without an image refiner.
+- `DetectorConfig.radon()` and `DetectorConfig.radon_multiscale()` are the Radon
+  detector, single-scale and on a 2-level pyramid.
 
 ```python
 cfg = chess_corners.DetectorConfig.balanced()
@@ -80,7 +77,7 @@ cfg.merge_radius = 3.0
 
 # Enable the coarse-to-fine pyramid (both detectors honour this):
 cfg.multiscale = chess_corners.MultiscaleConfig.pyramid(
-    levels=3, min_size=128, refinement_radius=3,
+    levels=2, min_size=128, refinement_radius=3,
 )
 
 # Detector-specific knobs live inside the strategy. Nested getters
@@ -205,7 +202,7 @@ The same algorithm config schema is used by Rust, Python, docs, and the CLI:
   "detection": { "nms_radius": 3, "min_cluster_size": 1 },
   "multiscale": {
     "pyramid": {
-      "levels": 3,
+      "levels": 2,
       "min_size": 96,
       "refinement_radius": 4
     }

@@ -2,10 +2,9 @@
 
 The ChESS detector of Part III samples a ring of 16 pixels around each
 candidate and computes a single response value per pixel. It assumes
-enough image support to fill the ring cleanly. Under strong blur,
-severe defocus, low contrast, or cell sizes smaller than about twice
-the ring radius, that support breaks down and the ring response stops
-being selective.
+enough image support to fill the ring cleanly. When the cells are
+smaller than about 7 px, or a ChArUco marker reaches into the ring, that
+support breaks down and the ring response no longer peaks at the corner.
 
 The Radon response detector is an alternative based on Duda & Frese
 (2018), *"Accurate Detection and Localization of Checkerboard Corners
@@ -192,12 +191,12 @@ board rotation; the saddle-point fit on the pixels measures lower there
 | `nms_radius` (`detection`)      | 4       | Matches `ray_radius` — local maxima should be at least one ray length apart. Shared with ChESS; lives on `DetectorConfig.detection`. |
 | `min_cluster_size` (`detection`)| 2       | Requires at least one supporting positive neighbor inside the NMS window. Shared with ChESS; lives on `DetectorConfig.detection`. |
 | `peak_fit`              | Gaussian | Log-space 3-point fit used by the paper-style pipeline; parabolic fit is also available.              |
-| `refiner` (top-level)   | `None`   | The paper's pipeline stops at the peak fit; `ImageRefiner::SaddlePoint` is an opt-in refinement on the image (§4.5). |
+| `refiner` (top-level)   | `SaddlePoint`, radius 2 | More accurate than the peak fit, where the paper's pipeline stops (§4.5). |
 
-## 4.5 When to pick ChESS vs Radon
+## 4.5 ChESS and Radon compared
 
-Both detectors run on the same input and produce `CornerDescriptor`
-values. The practical differences:
+[Choosing a level](part-02-using-the-detector.md#21-choosing-a-level) says when to use
+which. The differences behind that advice:
 
 | Property                          | ChESS (Part III)                 | Radon (this chapter)                      |
 |-----------------------------------|-----------------------------------|-------------------------------------------|
@@ -242,13 +241,6 @@ the saddle-point fit, so under strong local shading it is the more
 accurate of the two ([Part VIII §8.5](part-08-uncertainty.md#85-where-it-does-not-hold)).
 On that set the Radon detector found about 70% of the corners, missing
 the most blurred ones that ChESS found.
-
-ChESS is faster on the measured clean test images. The Radon detector
-is useful when the ChESS ring response does not seed enough corners,
-especially in the synthetic small-cell, blur, and low-contrast cases
-covered by the tests and Part IX. Treat those measurements as
-guidance and validate on your own image distribution when the tradeoff
-matters.
 
 The two detectors are not meant to be stacked. They are peers, and
 the `DetectorConfig.strategy` enum picks one.
@@ -326,7 +318,7 @@ the ChESS pipeline; see [Part VI: Orientation methods](part-06-orientation-metho
 `DetectorConfig::radon_multiscale()` enables the coarse-to-fine 2×
 pyramid the ChESS pipeline uses (see
 [Part VII](part-07-multiscale-and-pyramids.md)), driven by the Radon
-response kernel, with two levels instead of three. A Radon peak on the
+response kernel, with two levels. A Radon peak on the
 coarse level can sit up to a ray length off the corner, and each level
 doubles the input pixels that ray covers: at quarter resolution the
 offset outgrows the refinement window, and boards whose cells carry fine
@@ -353,20 +345,9 @@ let mut detector = Detector::new(cfg)?;
 let corners = detector.detect(&gray_image)?;
 ```
 
-When to try `radon_multiscale` before single-scale `radon`:
-
-- **Large frames** (≥ 1280 × 960) where full-resolution Radon response
-  cost dominates the frame budget.
-- **Blurry or low-contrast imagery** across a large field of view where
-  the ChESS preset does not emit enough seeds.
-- **Tight latency budgets** on large sensors where single-scale
-  `radon` is too slow and the ChESS levels miss corners.
-
-For small frames or when per-frame latency is not a concern,
-single-scale `radon` is simpler and worth measuring against the
-multiscale preset. The coarse-to-fine pass only finds corners the
-coarse level seeds, so check its recall against single-scale `radon`
-before adding levels.
+The coarse-to-fine pass only finds corners the coarse level seeds: on
+synthetic boards it matches single-scale `radon` from squares of 8 px, and
+loses corners on smaller ones.
 
 ### Tuning
 
@@ -378,8 +359,8 @@ every field in §4.4's defaults table. The most common tweaks:
 - Small cells (3–4 physical pixels): keep `image_upsample = 2`;
   reduce `ray_radius` to 2–3, and keep the peak fit
   (`without_refiner()`) rather than the saddle-point refinement (§4.5).
-- Very clean data: try `response_blur_radius = 0` and a higher relative
-  threshold (for example 0.05) to cut weak peaks.
+- Very clean data: try `response_blur_radius = 0` and a `threshold` above the
+  default 0.28 to cut weak peaks.
 - Noise-heavy scenes: try `response_blur_radius = 2` and verify the
   result count and residuals.
 

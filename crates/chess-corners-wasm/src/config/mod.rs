@@ -171,14 +171,14 @@ impl From<RsPeakFitMode> for PeakFitMode {
 /// Two-axis orientation-fit method. Mirrors [`chess_corners::OrientationMethod`].
 ///
 /// `RingFit` *(default, = 0)* — fits the parametric two-axis chessboard
-/// intensity model to the 16-sample ring via Gauss-Newton, with calibrated
-/// per-axis 1σ uncertainties. Suitable for the full range of standard
+/// intensity model to the 16-sample ring via Gauss-Newton. Suitable for the full range of standard
 /// chessboard images.
 ///
 /// `DiskFit` *(= 1)* — full-disk crossing-line estimator. Samples all image
 /// pixels in a disk around the corner center and fits two possibly
 /// non-orthogonal axes. Use when corners are imaged under strong projective
-/// warp. Falls back to `RingFit` on clean orthogonal corners.
+/// warp. Falls back to `RingFit` on clean orthogonal corners, and for all but
+/// the 80 corners of an image with the highest response.
 #[wasm_bindgen]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OrientationMethod {
