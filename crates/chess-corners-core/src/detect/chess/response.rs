@@ -30,6 +30,11 @@ type F32s = Simd<f32, LANES>;
 #[cfg(feature = "tracing")]
 use tracing::instrument;
 
+/// Least number of pixels in one parallel job: the kernel spends tens of
+/// microseconds on it, so that it outweighs scheduling the job.
+#[cfg(feature = "rayon")]
+const PIXELS_PER_JOB: usize = 40_000;
+
 /// Rectangular region of interest with half-open coordinate semantics
 /// `[x0, x1) × [y0, y1)`.
 ///
@@ -75,12 +80,6 @@ impl Roi {
     pub fn y1(&self) -> usize {
         self.y1
     }
-}
-
-#[inline]
-fn ring_from_params(params: &ChessParams) -> (RingOffsets, &'static [(i32, i32); 16]) {
-    let ring = params.ring();
-    (ring, ring.offsets())
 }
 
 /// Half-open pixel ranges `(x0, y0, x1, y1)` whose full ring of radius `r`
@@ -148,23 +147,17 @@ fn ring_interior(w: usize, h: usize, r: usize) -> Option<(usize, usize, usize, u
 /// hold one ring (`w` or `h` at most twice the ring radius, zero included)
 /// gives an all-zero map.
 ///
-/// - Without any features, `chess_response_u8` uses a straightforward
-///   nested `for y { for x { ... } }` scalar loop and relies on the
-///   compiler’s auto‑vectorization in release builds.
-/// - With the `rayon` feature, the work is split into independent row
-///   slices and processed in parallel using `rayon::par_chunks_mut`.
-/// - With the `simd` feature, the inner loop over `x` is rewritten to
-///   operate on `LANES` pixels at a time using portable SIMD vectors
-///   (currently 16 lanes of `u8`). The ring samples and the 5‑pixel
-///   local-mean cross are gathered into SIMD registers, `SR`/`DR`/`μₙ`/`μₗ`
-///   are accumulated in vector lanes, and the final response is stored a
-///   full vector at a time.
-/// - With both `rayon` and `simd` enabled, each row is processed in
-///   parallel *and* each row uses the SIMD‑accelerated inner loop.
+/// Each row is evaluated in blocks of up to 128 pixels, straight along the
+/// 16 ring rows and the 5 cross rows: the integer sums in 16-bit arithmetic
+/// first, then the final expression in `f32`. The loops are plain safe Rust
+/// that the compiler auto-vectorizes for the target's baseline instruction
+/// set, on stable toolchains too.
 ///
-/// All feature combinations produce the same output values (within a
-/// small tolerance for floating‑point rounding), and differ only in
-/// performance characteristics.
+/// - With the `rayon` feature, the rows are processed in parallel.
+/// - With the `simd` feature (nightly), the row kernel uses explicit
+///   16-lane portable SIMD vectors instead.
+///
+/// Every feature combination returns the same values, bit for bit.
 ///
 /// # Panics
 ///
@@ -181,22 +174,39 @@ pub fn chess_response_u8(img: &[u8], w: usize, h: usize, params: &ChessParams) -
         img.len(),
         w * h,
     );
-    // rayon path compiled only when feature is enabled
-    #[cfg(feature = "rayon")]
-    {
-        compute_response_parallel(img, w, h, params)
-    }
-    #[cfg(not(feature = "rayon"))]
-    {
-        compute_response_sequential(img, w, h, params)
-    }
+    let mut map = ResponseMap::default();
+    chess_response_u8_into(img, w, h, params, &mut map);
+    map
 }
 
-/// Always uses the scalar implementation (no rayon, no SIMD); the
-/// golden reference for the SIMD-equivalence tests.
-#[cfg(all(test, feature = "simd"))]
-fn chess_response_u8_scalar(img: &[u8], w: usize, h: usize, params: &ChessParams) -> ResponseMap {
-    compute_response_sequential_scalar(img, w, h, params)
+/// [`chess_response_u8`] written into `map`, whose allocation is reused.
+/// The previous size and contents of `map` do not matter.
+pub(crate) fn chess_response_u8_into(
+    img: &[u8],
+    w: usize,
+    h: usize,
+    params: &ChessParams,
+    map: &mut ResponseMap,
+) {
+    let source = ResponseSource::new(img, w, h, params);
+    source.prepare(map, w, h);
+    // `max(1)`: an empty map has no rows, and the chunk size must not be 0.
+    let row_len = w.max(1);
+    #[cfg(feature = "rayon")]
+    {
+        let min_rows = PIXELS_PER_JOB.div_ceil(row_len);
+        if h >= 2 * min_rows && rayon::current_num_threads() > 1 {
+            map.data
+                .par_chunks_mut(row_len)
+                .with_min_len(min_rows)
+                .enumerate()
+                .for_each(|(y, row)| source.write_row(0, y, row));
+            return;
+        }
+    }
+    for (y, row) in map.data.chunks_mut(row_len).enumerate() {
+        source.write_row(0, y, row);
+    }
 }
 
 /// Compute the ChESS response only inside a rectangular ROI of the image.
@@ -207,10 +217,9 @@ fn chess_response_u8_scalar(img: &[u8], w: usize, h: usize, params: &ChessParams
 ///
 /// Pixels where the ChESS ring would go out of bounds (w.r.t. the *full*
 /// image) are left at 0.0, and will be ignored by the detector because they
-/// lie inside the border margin. Internally this reuses the same scalar,
-/// SIMD, and optional `rayon` row kernels as [`chess_response_u8`], so ROI
-/// refinement benefits from the same feature combinations as the full-frame
-/// response path.
+/// lie inside the border margin. The rows go through the same kernel as in
+/// [`chess_response_u8`], one after the other, so the values equal the
+/// full-frame response bit for bit.
 ///
 /// # Panics
 ///
@@ -237,241 +246,96 @@ pub fn chess_response_u8_patch(
         img.len(),
         img_w * img_h,
     );
-    let Roi { x0, y0, x1, y1 } = roi;
+    let mut map = ResponseMap::default();
+    chess_response_u8_patch_into(img, img_w, img_h, params, roi, &mut map);
+    map
+}
 
+/// [`chess_response_u8_patch`] written into `map`, whose allocation is
+/// reused. The previous size and contents of `map` do not matter.
+pub(crate) fn chess_response_u8_patch_into(
+    img: &[u8],
+    img_w: usize,
+    img_h: usize,
+    params: &ChessParams,
+    roi: Roi,
+    map: &mut ResponseMap,
+) {
     // Clamp ROI to the image bounds
-    let x0 = x0.min(img_w);
-    let y0 = y0.min(img_h);
-    let x1 = x1.min(img_w);
-    let y1 = y1.min(img_h);
+    let (x0, x1) = (roi.x0.min(img_w), roi.x1.min(img_w));
+    let (y0, y1) = (roi.y0.min(img_h), roi.y1.min(img_h));
+    let (patch_w, patch_h) = if x0 < x1 && y0 < y1 {
+        (x1 - x0, y1 - y0)
+    } else {
+        (0, 0)
+    };
 
-    if x1 <= x0 || y1 <= y0 {
-        return ResponseMap {
-            w: 0,
-            h: 0,
-            data: Vec::new(),
-            chess_ring: None,
+    let source = ResponseSource::new(img, img_w, img_h, params);
+    source.prepare(map, patch_w, patch_h);
+    for (py, row) in map.data.chunks_mut(patch_w.max(1)).enumerate() {
+        source.write_row(x0, y0 + py, row);
+    }
+}
+
+/// An image with the ring its ChESS response samples: evaluates any run of
+/// response pixels along an image row.
+struct ResponseSource<'a> {
+    img: &'a [u8],
+    w: usize,
+    ring: RingOffsets,
+    /// Half-open pixel ranges `(x0, y0, x1, y1)` where the ring fits in the
+    /// image; empty when it fits nowhere.
+    interior: (usize, usize, usize, usize),
+}
+
+impl<'a> ResponseSource<'a> {
+    fn new(img: &'a [u8], w: usize, h: usize, params: &ChessParams) -> Self {
+        let ring = params.ring();
+        Self {
+            img,
+            w,
+            ring,
+            interior: ring_interior(w, h, ring.radius() as usize).unwrap_or_default(),
+        }
+    }
+
+    /// Give `map` the size `w × h`, keeping its allocation when it is large
+    /// enough. The pixel values are unspecified until [`Self::write_row`] has
+    /// written every row.
+    fn prepare(&self, map: &mut ResponseMap, w: usize, h: usize) {
+        let len = w * h;
+        if map.data.capacity() < len {
+            // Fresh zeroed pages are cheaper than growing, which would copy
+            // the old values.
+            map.data = vec![0.0; len];
+        } else {
+            map.data.resize(len, 0.0);
+        }
+        (map.w, map.h) = (w, h);
+        map.chess_ring = Some(self.ring);
+    }
+
+    /// Write the response of the image pixels `(x.., y)` to every element of
+    /// `row`: 0 where the ring does not fit in the image.
+    fn write_row(&self, x: usize, y: usize, row: &mut [f32]) {
+        let (x0, y0, x1, y1) = self.interior;
+        let (start, end) = if (y0..y1).contains(&y) {
+            let clamp = |bound: usize| bound.clamp(x, x + row.len()) - x;
+            (clamp(x0), clamp(x1))
+        } else {
+            (0, 0)
         };
-    }
-
-    let patch_w = x1 - x0;
-    let patch_h = y1 - y0;
-    let (ring_kind, ring) = ring_from_params(params);
-    let mut map = ResponseMap {
-        w: patch_w,
-        h: patch_h,
-        data: vec![0.0f32; patch_w * patch_h],
-        chess_ring: Some(ring_kind),
-    };
-
-    // Safe region for ring centers in *global* image coordinates
-    let Some((gx0, gy0, gx1, gy1)) = ring_interior(img_w, img_h, ring_kind.radius() as usize)
-    else {
-        return map;
-    };
-
-    for py in 0..patch_h {
-        let gy = y0 + py;
-        if gy < gy0 || gy >= gy1 {
-            continue;
-        }
-
-        // Global x-range where the ring is valid on this row.
-        let row_gx0 = x0.max(gx0);
-        let row_gx1 = x1.min(gx1);
-        if row_gx0 >= row_gx1 {
-            continue;
-        }
-
-        let row = &mut map.data[py * patch_w..(py + 1) * patch_w];
-        let rel_start = row_gx0 - x0;
-        let rel_end = row_gx1 - x0;
-        let dst_row = &mut row[rel_start..rel_end];
-
-        #[cfg(feature = "simd")]
-        {
-            compute_row_range_simd(img, img_w, gy as i32, ring, dst_row, row_gx0, row_gx1);
-        }
-
-        #[cfg(not(feature = "simd"))]
-        {
-            compute_row_range_scalar(img, img_w, gy as i32, ring, dst_row, row_gx0, row_gx1);
+        row[..start].fill(0.0);
+        row[end..].fill(0.0);
+        if start < end {
+            let ring = self.ring.offsets();
+            #[cfg(feature = "simd")]
+            let kernel = compute_row_range_simd;
+            #[cfg(not(feature = "simd"))]
+            let kernel = compute_row_range;
+            kernel(self.img, self.w, y, ring, &mut row[start..end], x + start);
         }
     }
-
-    map
-}
-
-#[cfg(not(feature = "rayon"))]
-fn compute_response_sequential(
-    img: &[u8],
-    w: usize,
-    h: usize,
-    params: &ChessParams,
-) -> ResponseMap {
-    let (ring_kind, ring) = ring_from_params(params);
-    let mut map = ResponseMap {
-        w,
-        h,
-        data: vec![0.0f32; w * h],
-        chess_ring: Some(ring_kind),
-    };
-
-    // only evaluate where full ring fits
-    let Some((x0, y0, x1, y1)) = ring_interior(w, h, ring_kind.radius() as usize) else {
-        return map;
-    };
-
-    for y in y0..y1 {
-        let row = &mut map.data[y * w..(y + 1) * w];
-        let dst_row = &mut row[x0..x1];
-
-        #[cfg(feature = "simd")]
-        {
-            compute_row_range_simd(img, w, y as i32, ring, dst_row, x0, x1);
-        }
-
-        #[cfg(not(feature = "simd"))]
-        {
-            compute_row_range_scalar(img, w, y as i32, ring, dst_row, x0, x1);
-        }
-    }
-
-    map
-}
-
-#[cfg(all(test, feature = "simd"))]
-fn compute_response_sequential_scalar(
-    img: &[u8],
-    w: usize,
-    h: usize,
-    params: &ChessParams,
-) -> ResponseMap {
-    let (ring_kind, ring) = ring_from_params(params);
-    let mut map = ResponseMap {
-        w,
-        h,
-        data: vec![0.0f32; w * h],
-        chess_ring: Some(ring_kind),
-    };
-
-    // only evaluate where full ring fits
-    let Some((x0, y0, x1, y1)) = ring_interior(w, h, ring_kind.radius() as usize) else {
-        return map;
-    };
-
-    for y in y0..y1 {
-        let row = &mut map.data[y * w..(y + 1) * w];
-        let dst_row = &mut row[x0..x1];
-        compute_row_range_scalar(img, w, y as i32, ring, dst_row, x0, x1);
-    }
-
-    map
-}
-
-#[cfg(feature = "rayon")]
-fn compute_response_parallel(img: &[u8], w: usize, h: usize, params: &ChessParams) -> ResponseMap {
-    let (ring_kind, ring) = ring_from_params(params);
-    let mut map = ResponseMap {
-        w,
-        h,
-        data: vec![0.0f32; w * h],
-        chess_ring: Some(ring_kind),
-    };
-
-    // only evaluate where full ring fits
-    let Some((x0, y0, x1, y1)) = ring_interior(w, h, ring_kind.radius() as usize) else {
-        return map;
-    };
-
-    // Parallelize over rows. We keep the exact same logic and write
-    // each row's slice independently.
-    let rows = map.data.par_chunks_mut(w).enumerate();
-    rows.for_each(|(y, row)| {
-        if !(y0..y1).contains(&y) {
-            return;
-        }
-        let y_i = y as i32;
-
-        let dst_row = &mut row[x0..x1];
-
-        #[cfg(feature = "simd")]
-        {
-            compute_row_range_simd(img, w, y_i, ring, dst_row, x0, x1);
-        }
-
-        #[cfg(not(feature = "simd"))]
-        {
-            compute_row_range_scalar(img, w, y_i, ring, dst_row, x0, x1);
-        }
-    });
-
-    map
-}
-
-// Fallback stub: when the `rayon` feature is off, `chess_response_u8` takes
-// the sequential branch directly and never calls `compute_response_parallel`.
-// The stub keeps the name defined so no `#[cfg]` guards are needed at call
-// sites that are themselves already gated on `#[cfg(feature = "rayon")]`.
-#[cfg(not(feature = "rayon"))]
-#[cfg_attr(not(feature = "rayon"), allow(dead_code))]
-fn compute_response_parallel(img: &[u8], w: usize, h: usize, params: &ChessParams) -> ResponseMap {
-    compute_response_sequential(img, w, h, params)
-}
-
-/// Low-level ChESS response at a single pixel center.
-///
-/// This is the scalar reference implementation used by both the sequential
-/// and SIMD paths:
-///
-/// - gathers 16 ring samples around `(x, y)` using the offsets defined in
-///   [`crate::ring`],
-/// - computes `SR`, `DR`, the ring mean `μₙ`, and the 5‑pixel local mean
-///   `μₗ`, and
-/// - returns `R = SR - DR - 16 * |μₙ - μₗ|` as a `f32`.
-///
-/// Callers are responsible for ensuring that `(x, y)` is far enough from the
-/// image border so that all ring and 5‑pixel cross accesses are in‑bounds.
-#[inline(always)]
-fn chess_response_at_u8(img: &[u8], w: usize, x: i32, y: i32, ring: &[(i32, i32); 16]) -> f32 {
-    // gather ring samples into i32
-    let mut s = [0i32; 16];
-    for k in 0..16 {
-        let (dx, dy) = ring[k];
-        let xx = (x + dx) as usize;
-        let yy = (y + dy) as usize;
-        s[k] = img[yy * w + xx] as i32;
-    }
-
-    // SR
-    let mut sr = 0i32;
-    for k in 0..4 {
-        let a = s[k] + s[k + 8];
-        let b = s[k + 4] + s[k + 12];
-        sr += (a - b).abs();
-    }
-
-    // DR
-    let mut dr = 0i32;
-    for k in 0..8 {
-        dr += (s[k] - s[k + 8]).abs();
-    }
-
-    // neighbor mean
-    let sum_ring: i32 = s.iter().sum();
-    let mu_n = sum_ring as f32 / 16.0;
-
-    // local mean (5 px cross)
-    let c = img[(y as usize) * w + (x as usize)] as f32;
-    let n = img[((y - 1) as usize) * w + (x as usize)] as f32;
-    let s0 = img[((y + 1) as usize) * w + (x as usize)] as f32;
-    let e = img[(y as usize) * w + ((x + 1) as usize)] as f32;
-    let w0 = img[(y as usize) * w + ((x - 1) as usize)] as f32;
-    let mu_l = (c + n + s0 + e + w0) / 5.0;
-
-    let mr = (mu_n - mu_l).abs();
-
-    (sr as f32) - (dr as f32) - 16.0 * mr
 }
 
 /// The 5-pixel cross of the ChESS local mean `μₗ`.
@@ -549,22 +413,76 @@ impl ResponseStencil {
     }
 }
 
-// The scalar row kernel is the production path when SIMD is off; in a
-// SIMD build the dense paths use `compute_row_range_simd`, so the scalar
-// kernel survives only as the golden reference behind the
-// `#[cfg(all(test, feature = "simd"))]` scalar response above.
-#[cfg(any(not(feature = "simd"), test))]
-fn compute_row_range_scalar(
+/// Pixels per block of [`compute_row_range`]: its scratch stays in L1, and a
+/// full-width row pays the per-block setup rarely enough.
+const BLOCK: usize = 128;
+
+/// Index in a `w`-wide image of the pixel at `offset` from `(x, y)`, which
+/// must lie inside the image.
+#[inline]
+fn offset_index(w: usize, x: usize, y: usize, (dx, dy): (i32, i32)) -> usize {
+    (y as isize + dy as isize) as usize * w + (x as isize + dx as isize) as usize
+}
+
+/// Write the ChESS response of the pixels `(x_start.., y)` to `dst_row`. The
+/// ring and the cross of every such pixel must lie inside the image.
+///
+/// `R = SR − DR − 16·|μₙ − μₗ|` is `SR − DR`, the ring sum and the cross sum
+/// (all exact in `i16`: at most 2040, 4080 and 1275 in magnitude) combined in
+/// `f32`. The compiler vectorizes the loops over `i` because
+/// - every slice of a block has the length `n`, visibly (`[..n]` on separate
+///   bindings, not on an array of slices), so no bounds check stays inside;
+/// - a loop reads four or five rows and writes local arrays, which cannot
+///   overlap the image;
+/// - no `f32` appears in the integer loops, which would halve their lanes.
+fn compute_row_range(
     img: &[u8],
     w: usize,
-    y: i32,
+    y: usize,
     ring: &[(i32, i32); 16],
     dst_row: &mut [f32],
     x_start: usize,
-    x_end: usize,
 ) {
-    for (offset, x) in (x_start..x_end).enumerate() {
-        dst_row[offset] = chess_response_at_u8(img, w, x as i32, y, ring);
+    let ring = ring.map(|offset| offset_index(w, x_start, y, offset));
+    let cross = CROSS.map(|offset| offset_index(w, x_start, y, offset));
+    let mut contrast = [0i16; BLOCK]; // SR − DR
+    let mut ring_sum = [0i16; BLOCK];
+    let mut cross_sum = [0i16; BLOCK];
+
+    for (block, dst) in dst_row.chunks_mut(BLOCK).enumerate() {
+        let n = dst.len();
+        let row = |start: usize| &img[start + block * BLOCK..][..n];
+        let contrast = &mut contrast[..n];
+        let ring_sum = &mut ring_sum[..n];
+        let cross_sum = &mut cross_sum[..n];
+        contrast.fill(0);
+        ring_sum.fill(0);
+
+        // Four ring samples a quarter turn apart hold one term of SR and two
+        // of DR.
+        for k in 0..4 {
+            let (a, b) = (row(ring[k]), row(ring[k + 4]));
+            let (c, d) = (row(ring[k + 8]), row(ring[k + 12]));
+            for i in 0..n {
+                let [a, b, c, d] = [a[i], b[i], c[i], d[i]].map(i16::from);
+                let (ac, bd) = (a + c, b + d);
+                contrast[i] += (ac - bd).abs() - (a - c).abs() - (b - d).abs();
+                ring_sum[i] += ac + bd;
+            }
+        }
+
+        let (c, n0, s0) = (row(cross[0]), row(cross[1]), row(cross[2]));
+        let (e, w0) = (row(cross[3]), row(cross[4]));
+        for i in 0..n {
+            let [c, n0, s0, e, w0] = [c[i], n0[i], s0[i], e[i], w0[i]].map(i16::from);
+            cross_sum[i] = c + n0 + s0 + e + w0;
+        }
+
+        for i in 0..n {
+            let mu_n = f32::from(ring_sum[i]) / 16.0;
+            let mu_l = f32::from(cross_sum[i]) / 5.0;
+            dst[i] = f32::from(contrast[i]) - 16.0 * (mu_n - mu_l).abs();
+        }
     }
 }
 
@@ -572,21 +490,15 @@ fn compute_row_range_scalar(
 fn compute_row_range_simd(
     img: &[u8],
     w: usize,
-    y: i32,
+    y: usize,
     ring: &[(i32, i32); 16],
     dst_row: &mut [f32],
     x_start: usize,
-    x_end: usize,
 ) {
-    let y_usize = y as usize;
+    let x_end = x_start + dst_row.len();
 
-    // Precompute row bases for each ring sample to avoid recomputing (y+dy)*w.
-    let mut ring_bases: [isize; 16] = [0; 16];
-    for k in 0..16 {
-        let (dx, dy) = ring[k];
-        let yy = (y + dy) as usize;
-        ring_bases[k] = (yy * w) as isize + dx as isize;
-    }
+    // Index of each ring sample's pixel for the center (0, y).
+    let ring_bases = ring.map(|(dx, dy)| (y as isize + dy as isize) * w as isize + dx as isize);
 
     let mut x = x_start;
 
@@ -628,9 +540,8 @@ fn compute_row_range_simd(
         // Center/north/south lie at the lane columns; east/west are the
         // same rows shifted by +/-1 column. Every term is therefore a
         // contiguous LANES-wide run, so the cross reduces to five slice
-        // loads (the same bytes the scalar path read per lane) with no
-        // per-lane gather.
-        let row_c = y_usize * w + x;
+        // loads with no per-lane gather.
+        let row_c = y * w + x;
         let c_v = U8s::from_slice(&img[row_c..row_c + LANES]).cast::<i16>();
         let n_v = U8s::from_slice(&img[row_c - w..row_c - w + LANES]).cast::<i16>();
         let s_v = U8s::from_slice(&img[row_c + w..row_c + w + LANES]).cast::<i16>();
@@ -639,7 +550,7 @@ fn compute_row_range_simd(
 
         // Sum of the five 0..=255 samples fits in i16 (<= 1275) and is
         // exact in f32, so casting the integer sum and dividing by 5.0
-        // reproduces the scalar `(c + n + s0 + e + w0) / 5.0` bit-for-bit.
+        // reproduces `compute_row_range` bit-for-bit.
         let local_sum = c_v + n_v + s_v + e_v + w_v;
 
         let mu_n = sum_ring_v.cast::<f32>() / F32s::splat(16.0);
@@ -647,7 +558,7 @@ fn compute_row_range_simd(
         let mr = (mu_n - mu_l).abs();
 
         // R = SR - DR - 16*MR, lane-wise in the same operation order as the
-        // scalar path (plain mul/sub, no fused multiply-add), stored to the
+        // portable kernel (plain mul/sub, no fused multiply-add), stored to the
         // contiguous output run.
         let resp = sr_v.cast::<f32>() - dr_v.cast::<f32>() - F32s::splat(16.0) * mr;
         let px = x - x_start;
@@ -656,13 +567,8 @@ fn compute_row_range_simd(
         x += LANES;
     }
 
-    // Tail: scalar for remaining pixels
-    while x < x_end {
-        let px = x - x_start;
-        let resp = chess_response_at_u8(img, w, x as i32, y, ring);
-        dst_row[px] = resp;
-        x += 1;
-    }
+    // Tail: fewer than LANES pixels
+    compute_row_range(img, w, y, ring, &mut dst_row[x - x_start..], x);
 }
 
 #[cfg(test)]
@@ -716,11 +622,6 @@ mod tests {
                 let map = chess_response_u8(&img, w, h, &params);
                 assert_eq!((map.width(), map.height()), (w, h));
                 assert_eq!(map.data(), vec![0.0; w * h], "{w}x{h}, r={r}");
-                #[cfg(feature = "simd")]
-                assert_eq!(
-                    chess_response_u8_scalar(&img, w, h, &params).data(),
-                    map.data()
-                );
                 if let Some(roi) = Roi::new(0, 0, w, h) {
                     let patch = chess_response_u8_patch(&img, w, h, &params, roi);
                     assert_eq!((patch.width(), patch.height()), (w, h));
@@ -787,39 +688,160 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "simd")]
+    /// The response at one pixel, straight from the definition: the
+    /// reference every row kernel must match bit for bit.
+    fn reference_response_at(img: &[u8], w: usize, x: i32, y: i32, ring: &[(i32, i32); 16]) -> f32 {
+        let px = |(dx, dy): (i32, i32)| img[(y + dy) as usize * w + (x + dx) as usize];
+        let s = ring.map(|offset| i32::from(px(offset)));
+
+        let mut sr = 0i32;
+        for k in 0..4 {
+            let a = s[k] + s[k + 8];
+            let b = s[k + 4] + s[k + 12];
+            sr += (a - b).abs();
+        }
+        let mut dr = 0i32;
+        for k in 0..8 {
+            dr += (s[k] - s[k + 8]).abs();
+        }
+        let mu_n = s.iter().sum::<i32>() as f32 / 16.0;
+        let [c, n, s0, e, w0] = CROSS.map(|offset| f32::from(px(offset)));
+        let mu_l = (c + n + s0 + e + w0) / 5.0;
+        let mr = (mu_n - mu_l).abs();
+
+        (sr as f32) - (dr as f32) - 16.0 * mr
+    }
+
+    /// Bits of the reference response over the image pixels
+    /// `[x0, x1) × [y0, y1)`: 0 where the ring does not fit in the image.
+    fn reference_bits(
+        img: &[u8],
+        (w, h): (usize, usize),
+        params: &ChessParams,
+        (x0, y0, x1, y1): (usize, usize, usize, usize),
+    ) -> Vec<u32> {
+        let r = params.ring_radius() as usize;
+        let ring = params.ring().offsets();
+        let mut bits = Vec::with_capacity((x1 - x0) * (y1 - y0));
+        for y in y0..y1 {
+            for x in x0..x1 {
+                let inside = x >= r && y >= r && x + r < w && y + r < h;
+                let value = if inside {
+                    reference_response_at(img, w, x as i32, y as i32, ring)
+                } else {
+                    0.0
+                };
+                bits.push(value.to_bits());
+            }
+        }
+        bits
+    }
+
+    fn bits(map: &ResponseMap) -> Vec<u32> {
+        map.data().iter().map(|v| v.to_bits()).collect()
+    }
+
+    fn both_rings() -> [ChessParams; 2] {
+        [false, true].map(|use_radius10| ChessParams {
+            use_radius10,
+            ..ChessParams::default()
+        })
+    }
+
+    /// Noise over the whole range, the two extreme values at random, and
+    /// blocks of the two extremes.
+    fn test_images(w: usize, h: usize) -> [Vec<u8>; 3] {
+        let mut state = (w * 7919 + h) as u64 + 1;
+        let mut next = || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state >> 24) as u8
+        };
+        let noise = (0..w * h).map(|_| next()).collect();
+        let extremes = (0..w * h).map(|_| if next() < 128 { 0 } else { 255 });
+        let extremes = extremes.collect();
+        let blocks = (0..w * h).map(|i| ((i % w / 6 + i / w / 6) % 2) as u8 * 255);
+        [noise, extremes, blocks.collect()]
+    }
+
+    /// Every row length from one pixel to past two blocks, so every block
+    /// and vector remainder, through both entry points.
     #[test]
-    fn simd_matches_scalar_reasonably() {
-        let params = ChessParams::default();
-        let img = image::GrayImage::from_fn(256, 256, |x, y| image::Luma([(x ^ y) as u8]));
-        let w = img.width() as usize;
-        let h = img.height() as usize;
+    fn response_is_bit_identical_to_the_reference() {
+        for params in both_rings() {
+            let r = params.ring_radius() as usize;
+            for interior in 1..=2 * BLOCK + 19 {
+                let (w, h) = (2 * r + interior, 2 * r + 2);
+                for img in test_images(w, h) {
+                    let expected = reference_bits(&img, (w, h), &params, (0, 0, w, h));
+                    let full = chess_response_u8(&img, w, h, &params);
+                    assert_eq!(bits(&full), expected, "{w}x{h}, r={r}");
 
-        let ref_map = chess_response_u8_scalar(img.as_raw(), w, h, &params);
-        let simd_map = chess_response_u8(img.as_raw(), w, h, &params);
-
-        let eps = 1e-3_f32;
-        for (a, b) in ref_map.data().iter().zip(simd_map.data().iter()) {
-            assert!((a - b).abs() <= eps, "diff: {a} vs {b}");
+                    let rect = (interior % (r + 3), 1, w - interior % 3, h);
+                    let expected = reference_bits(&img, (w, h), &params, rect);
+                    let roi = Roi::new(rect.0, rect.1, rect.2, rect.3).unwrap();
+                    let patch = chess_response_u8_patch(&img, w, h, &params, roi);
+                    assert_eq!(bits(&patch), expected, "{w}x{h}, r={r}, {rect:?}");
+                }
+            }
         }
     }
 
-    #[cfg(all(feature = "simd", feature = "rayon"))]
+    /// Every ring of the two extreme values, against a dark and a bright
+    /// cross: the extremes of each 16-bit sum.
     #[test]
-    fn simd_parallel_matches_scalar() {
+    fn extreme_rings_are_bit_identical_to_the_reference() {
+        for params in both_rings() {
+            let r = params.ring_radius() as usize;
+            let side = 2 * r + 1;
+            let ring = params.ring().offsets();
+            for center in [0u8, 255] {
+                let mut img = vec![center; side * side];
+                for mask in 0..1u32 << 16 {
+                    for (k, &offset) in ring.iter().enumerate() {
+                        img[offset_index(side, r, r, offset)] = (mask >> k & 1) as u8 * 255;
+                    }
+                    let mut actual = [f32::NAN];
+                    compute_row_range(&img, side, r, ring, &mut actual, r);
+                    let expected = reference_response_at(&img, side, r as i32, r as i32, ring);
+                    assert_eq!(actual[0].to_bits(), expected.to_bits(), "ring {mask:#018b}");
+                }
+            }
+        }
+    }
+
+    /// A map written before, larger or smaller and full of garbage, gives
+    /// the same response as a new one and keeps its allocation when it can.
+    #[test]
+    fn reused_maps_hold_no_stale_values() {
         let params = ChessParams::default();
-        let img = image::GrayImage::from_fn(192, 192, |x, y| {
-            image::Luma([(x.wrapping_mul(7) ^ y) as u8])
-        });
-        let w = img.width() as usize;
-        let h = img.height() as usize;
+        let mut map = ResponseMap::default();
+        for (w, h) in [(70, 40), (31, 17), (9, 60), (70, 40), (0, 0), (90, 50)] {
+            let [img, ..] = test_images(w, h);
+            map.data.fill(f32::NAN);
+            let (capacity, before) = (map.data.capacity(), map.data.as_ptr());
+            chess_response_u8_into(&img, w, h, &params, &mut map);
+            assert_eq!((map.width(), map.height()), (w, h));
+            assert_eq!(
+                bits(&map),
+                reference_bits(&img, (w, h), &params, (0, 0, w, h))
+            );
+            if w * h <= capacity {
+                assert_eq!(map.data.as_ptr(), before);
+            }
 
-        let ref_map = chess_response_u8_scalar(img.as_raw(), w, h, &params);
-        let simd_map = chess_response_u8(img.as_raw(), w, h, &params);
-
-        let eps = 1e-3_f32;
-        for (a, b) in ref_map.data().iter().zip(simd_map.data().iter()) {
-            assert!((a - b).abs() <= eps, "diff: {a} vs {b}");
+            let Some(roi) = Roi::new(2, 1, w.max(3), h.max(2)) else {
+                unreachable!()
+            };
+            map.data.fill(f32::NAN);
+            chess_response_u8_patch_into(&img, w, h, &params, roi, &mut map);
+            let expected = if w * h == 0 {
+                Vec::new()
+            } else {
+                reference_bits(&img, (w, h), &params, (2, 1, w, h))
+            };
+            assert_eq!(bits(&map), expected, "patch of {w}x{h}");
         }
     }
 }

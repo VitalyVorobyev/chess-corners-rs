@@ -172,8 +172,9 @@
 //!   refinement of large corner sets, and the multiscale per-seed
 //!   refinement. Combine with `par_pyramid` to parallelize pyramid
 //!   downsampling as well.
-//! - `simd` – enables portable-SIMD accelerated inner loops for the
-//!   response kernel (requires a nightly compiler). Combine with
+//! - `simd` – explicit portable-SIMD response kernels (requires a nightly
+//!   compiler). Without it the compiler already vectorizes the ChESS
+//!   response, so measure before switching toolchains for it. Combine with
 //!   `par_pyramid` to SIMD-accelerate pyramid downsampling.
 //! - `par_pyramid` – opt-in gate for SIMD/`rayon` acceleration inside
 //!   the pyramid builder.
