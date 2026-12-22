@@ -272,11 +272,10 @@ Caveats and notes:
   optimization mostly preserves their wall time rather than
   improving it.
 
-The accuracy guard test
-(`crates/chess-corners/tests/perf_accuracy_guard.rs`) locks down
-recall, precision, and p95 subpixel error per detector mode so
-optimization patches that change correctness fail at `cargo test`
-rather than silently drifting in production.
+The test `crates/chess-corners/tests/level_contract.rs` bounds recall,
+RMS subpixel error and false corners on boards with exactly known
+corners, for ChESS at half, full and double resolution and for the
+Radon presets, so a change that costs accuracy fails at `cargo test`.
 
 ## 9.9 Comparison with OpenCV
 
@@ -423,14 +422,18 @@ python tools/book/plot_benchmark.py
 cargo test --release -p chess-corners --test refiner_benchmark \
     -- --nocapture --test-threads=1
 
-# Recall / precision / p95-error guard against optimization regressions
-cargo test --release -p chess-corners --test perf_accuracy_guard \
-    --all-features
+# Recall, RMS error and false-corner bounds per configuration
+cargo test -p chess-corners --test level_contract -- --nocapture
+
+# Run time, recall, false corners and localization error of the same
+# configurations, as one JSON document
+cargo run --release -p chess-corners --example levels_report -- --out levels.json
 
 # Criterion benchmarks (default features = scalar reference); the
 # *_pipeline benches time the whole detector on the three test images
 cargo bench -p chess-corners        --bench radon_pipeline
 cargo bench -p chess-corners        --bench chess_pipeline
+cargo bench -p chess-corners        --bench levels
 cargo bench -p chess-corners-core   --bench refiners
 cargo bench -p chess-corners-core   --bench radon_response
 
