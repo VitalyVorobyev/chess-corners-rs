@@ -52,12 +52,6 @@ def build_chess_config() -> chess_corners.DetectorConfig:
     return cfg
 
 
-def _strongest_corner(corners: np.ndarray) -> np.ndarray | None:
-    if corners.shape[0] == 0:
-        return None
-    return corners[int(np.argmax(corners[:, 2]))]
-
-
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
@@ -79,17 +73,18 @@ def main() -> int:
     print(f"image shape: height={image.shape[0]}, width={image.shape[1]}")
     print("effective config:")
     print(cfg.pretty())
-    print(f"detected corners: {corners.shape[0]}")
+    print(f"detected corners: {len(corners)}")
 
-    strongest = _strongest_corner(corners)
-    if strongest is not None:
-        print(
-            "strongest corner: "
-            f"x={strongest[0]:.3f}, y={strongest[1]:.3f}, "
-            f"response={strongest[2]:.3f}, "
-            f"axis0=({strongest[3]:.4f}+/-{strongest[4]:.4f}), "
-            f"axis1=({strongest[5]:.4f}+/-{strongest[6]:.4f})"
-        )
+    if len(corners) > 0:
+        i = int(np.argmax(corners.response))
+        x, y = corners.xy[i]
+        print(f"strongest corner: x={x:.3f}, y={y:.3f}, response={corners.response[i]:.3f}")
+        # Both are None when the config skips the orientation fit.
+        if corners.angles is not None and corners.fit_std_errors is not None:
+            for axis, (angle, error) in enumerate(
+                zip(corners.angles[i], corners.fit_std_errors[i])
+            ):
+                print(f"  axis{axis}: {angle:.4f} rad (fit standard error {error:.4f})")
 
     return 0
 
