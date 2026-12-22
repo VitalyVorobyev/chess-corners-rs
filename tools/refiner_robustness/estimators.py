@@ -34,7 +34,7 @@ _DETS: dict = {}
 def _det(name: str):
     if name not in _DETS:
         if name == "Radon":
-            cfg = cc.DetectorConfig.radon().without_orientation().with_uncertainty(cc.Uncertainty.propagated())
+            cfg = cc.DetectorConfig.radon().without_refiner().without_orientation().with_uncertainty(cc.Uncertainty.propagated())
         else:
             cfg = cc.DetectorConfig.chess().without_orientation().with_uncertainty(cc.Uncertainty.propagated())
             cfg.refiner = {"CoM": None, "SaddlePoint": cc.ImageRefiner.saddle_point()}[name]

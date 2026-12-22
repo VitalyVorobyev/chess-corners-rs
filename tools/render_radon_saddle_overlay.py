@@ -154,7 +154,7 @@ def fig_saddle(out: Path) -> None:
     keep = ratio >= MIN_RATIO
 
     # The kept peaks are the Radon detector's corners.
-    det = cc.Detector(cc.DetectorConfig.radon().without_orientation())
+    det = cc.Detector(cc.DetectorConfig.radon().without_refiner().without_orientation())
     found = np.asarray(det.detect(img).xy).reshape(-1, 2)
     for p in xy[keep]:
         assert np.linalg.norm(found - p, axis=1).min() < 0.75, p
