@@ -3,9 +3,21 @@ name: cpp
 on:
   push:
     branches: [ main ]
-    tags: [ '*' ]
   pull_request:
     branches: [ main ]
+    # Documentation only. The READMEs under crates/ ship with the crates and still run.
+    paths-ignore:
+      - "docs/**"
+      - "book/**"
+      - ".github/pages/**"
+      - ".claude/**"
+      - "*.md"
+
+# A new push to a pull request supersedes its running checks; every commit of main
+# finishes.
+concurrency:
+  group: cpp-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   cpp-bindings:
