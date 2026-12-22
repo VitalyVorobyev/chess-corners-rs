@@ -24,7 +24,11 @@ speed and small squares.
   the time, with the same corners (`PERF-20`).
 - **One benchmark** for the speed and accuracy of the same configurations
   (`PERF-19`).
-- **A guide to choosing a level.** Still open; everything above is implemented.
+- **A guide to [choosing a level](../book/src/part-02-using-the-detector.md#21-choosing-a-level)**,
+  the one place that gives this advice.
+
+All of it is implemented. Before the tag, the run times in the README, Part IX
+and the performance page have to be measured on an idle machine (`PERF-15`).
 
 ## Next: 2.3
 
