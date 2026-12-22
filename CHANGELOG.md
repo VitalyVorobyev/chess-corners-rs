@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Detailed notes for prior releases live under `docs/changelog/`.
 
+- [2.2.1](docs/changelog/2.2.1.md) — 2026-12-22
 - [2.2.0](docs/changelog/2.2.0.md) — 2026-12-22
 - [2.1.1](docs/changelog/2.1.1.md) — 2026-12-07
 - [2.1.0](docs/changelog/2.1.0.md) — 2026-10-29
