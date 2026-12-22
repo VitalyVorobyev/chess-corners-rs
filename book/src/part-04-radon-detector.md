@@ -173,8 +173,8 @@ no iteration. Implementation: `radon::fit_peak_frac` in
    that re-centres a quadratic fit on the corner
    ([Part VIII](part-08-uncertainty.md)) — each peak seeds it on the
    input image. A corner whose refinement does not converge keeps its
-   peak-fit position and covariance; no peak is dropped. With no image
-   refiner (the default) the pipeline stops at step 6.
+   peak-fit position and covariance; no peak is dropped. The Radon presets
+   set this refiner; without one the pipeline stops at step 6.
 
 The peak fit locates a maximum of a blurred, supersampled response
 map, so on synthetic boards its error grows with lens blur and with
@@ -236,7 +236,7 @@ On a real stereo calibration set with an accurate ChArUco target the
 refinement also lowers the error: 0.038 px per axis at each corner
 against 0.056 px for the peak fit, the same as ChESS with `SaddlePoint`
 ([Part IX §9.6](part-09-benchmarks.md#96-accuracy-on-real-calibration-images)).
-Select `ImageRefiner::SaddlePoint` for calibration. The peak fit keeps
+The Radon presets therefore refine with it. The peak fit keeps
 one advantage: it is barely moved by illumination gradients, which bias
 the saddle-point fit, so under strong local shading it is the more
 accurate of the two ([Part VIII §8.5](part-08-uncertainty.md#85-where-it-does-not-hold)).
@@ -308,15 +308,16 @@ let corners = detector.detect(&gray_image)?;
 The facade runs the Radon detector, refines its peaks with the image
 refiner when `DetectorConfig::refiner` sets one (§4.4), feeds them into
 `describe_corners` (the shared descriptor stage from Part III §3.4), and
-returns `CornerDescriptor` values in the input pixel frame. To refine
-the peaks with the saddle-point fit:
+returns `CornerDescriptor` values in the input pixel frame. The presets
+refine with the saddle-point fit; to keep the peak-fit positions:
 
 ```rust
-use chess_corners::{DetectorConfig, ImageRefiner};
+use chess_corners::DetectorConfig;
 
-let cfg = DetectorConfig::radon().with_refiner(ImageRefiner::saddle_point());
+let cfg = DetectorConfig::radon().without_refiner();
 ```
- The
+
+The
 orientation method that fills `axes` and their `fit_std_error` is shared with
 the ChESS pipeline; see [Part VI: Orientation methods](part-06-orientation-methods.md).
 
@@ -359,7 +360,7 @@ When to try `radon_multiscale` before single-scale `radon`:
 - **Blurry or low-contrast imagery** across a large field of view where
   the ChESS preset does not emit enough seeds.
 - **Tight latency budgets** on large sensors where single-scale
-  `radon` is too slow and the ChESS multiscale preset misses corners.
+  `radon` is too slow and the ChESS levels miss corners.
 
 For small frames or when per-frame latency is not a concern,
 single-scale `radon` is simpler and worth measuring against the
@@ -375,8 +376,8 @@ every field in §4.4's defaults table. The most common tweaks:
 
 - Heavy blur or low contrast: try `ray_radius` in the 5–6 working-pixel range.
 - Small cells (3–4 physical pixels): keep `image_upsample = 2`;
-  reduce `ray_radius` to 2–3, and keep the default peak fit rather than
-  the saddle-point refinement (§4.5).
+  reduce `ray_radius` to 2–3, and keep the peak fit
+  (`without_refiner()`) rather than the saddle-point refinement (§4.5).
 - Very clean data: try `response_blur_radius = 0` and a higher relative
   threshold (for example 0.05) to cut weak peaks.
 - Noise-heavy scenes: try `response_blur_radius = 2` and verify the

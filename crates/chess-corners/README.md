@@ -32,7 +32,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // ChESS reads `threshold` as an absolute floor on the raw response
     // (default 30); raise it to suppress more textured-region noise.
-    let cfg = DetectorConfig::chess_multiscale()
+    let cfg = DetectorConfig::balanced()
         .with_threshold(60.0);
 
     let mut detector = Detector::new(cfg)?;
@@ -48,15 +48,20 @@ re-allocate.
 
 ## Presets
 
-| Preset                                 | Detector | Scale           |
-|----------------------------------------|----------|-----------------|
-| `DetectorConfig::chess()`              | ChESS    | Single-scale    |
-| `DetectorConfig::chess_multiscale()`   | ChESS    | 3-level pyramid |
-| `DetectorConfig::radon()`              | Radon    | Single-scale    |
-| `DetectorConfig::radon_multiscale()`   | Radon    | 2-level pyramid |
+| Preset | Detector | Chessboard squares from |
+|--------|----------|-------------------------|
+| `DetectorConfig::fast()` | ChESS, seeded at half resolution | about 14 px |
+| `DetectorConfig::balanced()` (the default) | ChESS at full resolution | about 7 px |
+| `DetectorConfig::thorough()` | ChESS at double resolution, 4× the pixels | about 5 px |
+| `DetectorConfig::chess()` | ChESS at full resolution, no image refiner | |
+| `DetectorConfig::radon()` | Radon at full resolution | |
+| `DetectorConfig::radon_multiscale()` | Radon, 2-level pyramid | |
 
-Use `chess()` and `chess_multiscale()` for single-scale and multiscale
-ChESS detection respectively.
+The square size is the smallest at which the level finds at least 99% of the
+corners of synthetic chessboards, sharp or blurred. ChArUco boards need larger
+squares. A slower level finds smaller squares; it does not place corners more
+accurately. Every preset but `chess()` refines the corners with the
+saddle-point fit.
 
 ## Public config shape
 
@@ -147,10 +152,10 @@ every descriptor's `axes` comes back `None`.
 
 Each detector places its corners with its own localizer on its response
 map: ChESS with the center of mass (`ChessConfig::center_of_mass`),
-Radon with the 3-point peak fit (`RadonConfig::peak_fit`). By default
-that position is final. An image refiner (`DetectorConfig::refiner`)
-refines the corners of either detector on the image; each variant
-carries its tuning struct:
+Radon with the 3-point peak fit (`RadonConfig::peak_fit`). An image
+refiner (`DetectorConfig::refiner`) refines the corners of either detector
+on the image. Every preset but `chess()` sets the saddle-point one, and
+`without_refiner()` removes it. Each variant carries its tuning struct:
 
 ```rust
 use chess_corners::{DetectorConfig, ImageRefiner, SaddlePointConfig};
@@ -160,7 +165,7 @@ use chess_corners::{DetectorConfig, ImageRefiner, SaddlePointConfig};
 let mut saddle = SaddlePointConfig::default();
 saddle.max_offset = 2.0;
 let cfg = DetectorConfig::chess().with_refiner(ImageRefiner::SaddlePoint(saddle));
-let cfg = DetectorConfig::radon().with_refiner(ImageRefiner::saddle_point());
+let cfg = DetectorConfig::radon().without_refiner(); // the peak fit alone
 ```
 
 On ChESS the image refiner replaces the center of mass, starts from the
@@ -175,7 +180,9 @@ peak fit where it does not converge.
 The CLI config holds application fields (`image`, `output_json`,
 `output_png`, `log_level`) at the top level and a `DetectorConfig`
 under `detector`. An unknown key at either level is an error that
-names it. The CLI reads PNG, JPEG, TIFF, BMP, WebP and GIF
+names it. Without a `detector` block, `--level fast|balanced|thorough`
+selects the configuration (the default is `balanced`); with one, `--level` is
+an error. The other flags override single settings. The CLI reads PNG, JPEG, TIFF, BMP, WebP and GIF
 input images.
 
 See:

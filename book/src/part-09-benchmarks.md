@@ -213,9 +213,7 @@ Observations:
   portable SIMD. It is the largest ChESS speedup in the table above.
 - Add `rayon` for images ≥ 1080p; on the small image in this benchmark,
   thread overhead can cancel the benefit.
-- Multiscale is the faster preset in this table. Use single-scale when
-  you specifically want to compare against the full-resolution detector
-  path.
+- Multiscale is faster in this table; single-scale finds smaller squares.
 
 ### 9.8.1 Whole-image Radon detector
 
@@ -340,9 +338,9 @@ When a frame returns fewer corners than expected:
 ### Real-time loop, 30+ fps
 
 ```rust
-use chess_corners::{Detector, DetectorConfig, ImageRefiner};
+use chess_corners::{Detector, DetectorConfig};
 
-let cfg = DetectorConfig::chess_multiscale().with_refiner(ImageRefiner::saddle_point());
+let cfg = DetectorConfig::fast(); // squares of about 14 px and up
 
 let mut detector = Detector::new(cfg)?;
 
@@ -353,21 +351,19 @@ loop {
 }
 ```
 
-`Detector` reuses pyramid scratch buffers across frames; with
-`simd + rayon` this stays under 2 ms on 1080p.
+`Detector` reuses pyramid scratch buffers across frames.
 
 ### Offline calibration, maximum accuracy
 
 For still calibration frames, `SaddlePoint` has the lowest mean error
 among the built-in refiners on clean, blurred and noisy data alike
-(§9.2–§9.4), and on real calibration images (§9.6).
+(§9.2–§9.4), and on real calibration images (§9.6). The default config
+uses it.
 
 ```rust
-use chess_corners::{Detector, DetectorConfig, ImageRefiner};
+use chess_corners::{Detector, DetectorConfig};
 
-let cfg = DetectorConfig::chess_multiscale()
-    .with_refiner(ImageRefiner::saddle_point())
-    .with_merge_radius(2.0);
+let cfg = DetectorConfig::balanced();
 
 let mut detector = Detector::new(cfg)?;
 let corners = detector.detect(&image)?;
@@ -378,7 +374,7 @@ let corners = detector.detect(&image)?;
 ```rust
 use chess_corners::{DetectorConfig, Detector};
 
-let cfg = DetectorConfig::radon();  // Radon detector with paper defaults
+let cfg = DetectorConfig::radon();
 let mut detector = Detector::new(cfg)?;
 let corners = detector.detect(&image)?;
 ```

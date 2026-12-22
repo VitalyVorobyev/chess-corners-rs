@@ -286,13 +286,14 @@ pub enum MultiscaleConfig {
 The top-level `DetectorConfig.merge_radius` (in input-image pixels)
 controls duplicate suppression after refinement.
 
-`DetectorConfig::chess_multiscale()` constructs the preset
-`MultiscaleConfig::pyramid_default()` — equivalent to
-`MultiscaleConfig::pyramid(3, 128, 3)` — which is a reasonable
-starting point:
+`DetectorConfig::fast()` uses `MultiscaleConfig::pyramid(2, 128, 3)`:
 
-- 3 pyramid levels with minimum size 128,
-- ROI radius 3 at the coarse level (scaled up at the base; with 3 levels this is ≈12 px at full resolution).
+- 2 pyramid levels with minimum size 128,
+- ROI radius 3 at the coarse level (scaled up at the base; with 2 levels this is ≈6 px at full resolution).
+
+`MultiscaleConfig::pyramid_default()` has 3 levels. Its coarsest level is
+cheaper to scan, but it seeds from a quarter of the resolution and so
+needs larger squares.
 
 ### 7.2.2 Multiscale workflow under `Detector::detect`
 
@@ -481,21 +482,21 @@ Guidelines:
 
 Some example presets:
 
-- **Default multiscale** (good starting point, ChESS):
+- **Multiscale ChESS** (squares of about 14 px and up):
 
-  - `DetectorConfig::chess_multiscale()` — `MultiscaleConfig::pyramid_default()`:
-    3 levels, `min_size = 128`, `refinement_radius = 3`, `merge_radius = 3.0`.
+  - `DetectorConfig::fast()` — 2 levels, `min_size = 128`,
+    `refinement_radius = 3`, `merge_radius = 3.0`.
 
   ```rust
   use chess_corners::DetectorConfig;
-  let cfg = DetectorConfig::chess_multiscale();
+  let cfg = DetectorConfig::fast();
   ```
 
 - **Custom pyramid depth**:
 
   ```rust
   use chess_corners::{DetectorConfig, MultiscaleConfig};
-  let cfg = DetectorConfig::chess_multiscale()
+  let cfg = DetectorConfig::fast()
       .with_multiscale(MultiscaleConfig::pyramid(4, 64, 4));
   ```
 
@@ -505,9 +506,9 @@ Some example presets:
     Radon response kernel.
   - See [Part IV §4.7](part-04-radon-detector.md#47-coarse-to-fine-radon).
 
-- **Fast single-scale** (ChESS, sharp calibration boards):
+- **Single-scale ChESS** (squares of about 7 px and up):
 
-  - `DetectorConfig::chess()` — no pyramid, minimal memory.
+  - `DetectorConfig::balanced()` — no pyramid, minimal memory; the default.
 
 - **Robust small-board detection**:
 

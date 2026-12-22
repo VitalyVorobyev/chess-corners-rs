@@ -193,7 +193,7 @@ The default tier is to be decided on downstream evidence (`UQ-08`, `UQ-38`).
   with blurred corners). It fixes strong synthetic shading (±15%: σ̂₀²
   1.7–2.6 → 0.4–0.5), the only synthetic condition `Propagated` misses.
 - **Radon default localizer (`UQ-22`):** decided on the real sets with
-  Radon + SaddlePoint included.
+  Radon + SaddlePoint included: the Radon presets refine with SaddlePoint.
 
 ## 9. Surface and semver
 

@@ -33,14 +33,14 @@ noise ([Part VIII](part-08-uncertainty.md) explains it in full). The
 two response-map localizers — the center of mass and the Radon peak
 fit — land beside the true corner (`+`) or scatter widely; the
 saddle-point fit on the image lands on it. The response-map localizers
-are cheap and need nothing but the map the detector already computed,
-so they are the default; the image refiner is what to add when
-accuracy matters more than a fraction of a microsecond per corner.
+are cheap and need nothing but the map the detector already computed;
+the image refiner adds a fraction of a microsecond per corner. Every
+preset but `DetectorConfig::chess()` sets it.
 
 | | Response-map localizer (strategy config) | Image refiner (`DetectorConfig::refiner`) |
 |---|---|---|
-| ChESS | center of mass (`ChessConfig::center_of_mass`) | `None` (default) · `SaddlePoint(SaddlePointConfig)` |
-| Radon | peak fit (`RadonConfig::peak_fit`) | `None` (default) · `SaddlePoint(SaddlePointConfig)` |
+| ChESS | center of mass (`ChessConfig::center_of_mass`) | `None` · `SaddlePoint(SaddlePointConfig)` |
+| Radon | peak fit (`RadonConfig::peak_fit`) | `None` · `SaddlePoint(SaddlePointConfig)` |
 
 Every combination is valid: an image refiner reads only the image, so
 there is no refiner that needs a response map the active detector does
@@ -67,12 +67,14 @@ its final position ([Part VIII](part-08-uncertainty.md)).
 ```rust
 use chess_corners::{DetectorConfig, ImageRefiner};
 
-// ChESS with its center of mass (the default).
+// ChESS with its center of mass.
 let cfg = DetectorConfig::chess();
 // ChESS with saddle-point refinement in place of the center of mass.
 let cfg = DetectorConfig::chess().with_refiner(ImageRefiner::saddle_point());
 // Radon peak fit, refined by the saddle point where it converges.
-let cfg = DetectorConfig::radon().with_refiner(ImageRefiner::saddle_point());
+let cfg = DetectorConfig::radon();
+// Radon peak fit alone.
+let cfg = DetectorConfig::radon().without_refiner();
 // Tune the ChESS center of mass itself.
 let cfg = DetectorConfig::chess().with_chess(|c| c.center_of_mass.radius = 3);
 ```
@@ -80,7 +82,8 @@ let cfg = DetectorConfig::chess().with_chess(|c| c.center_of_mass.radius = 3);
 The image refiner survives a strategy switch (`with_chess` /
 `with_radon` leave it alone), so the same refinement can be compared
 across detectors with a one-line change. In JSON it is the top-level
-`"refiner"` key: `null` (or absent) or `{"saddle_point": {...}}`.
+`"refiner"` key: `null` for none, or `{"saddle_point": {...}}`; an absent
+key is the default, a saddle point with radius 3.
 
 ## 5.2 The refiner trait
 
@@ -192,7 +195,7 @@ rejects:
 |------------------|-------------------------------------------------|
 | Input            | Image                                           |
 | Config           | `ImageRefiner::SaddlePoint(SaddlePointConfig)`  |
-| Default `radius` | 2 (5×5 patch)                                   |
+| Default `radius` | 2 (5×5 patch); `fast()` and `balanced()` set 3  |
 | Typical cost     | ~0.2 µs per corner; ~0.6 µs with the covariance |
 | Strengths        | Lowest error of the geometric refiners, sharp or blurred, synthetic or real |
 | Weaknesses       | Biased by illumination gradients and asymmetric lens blur (0.02–0.10 px); on ~5 px cells with strong shear and blur, the window holds neighbouring corners and the re-centred position can be worse than a single fit |

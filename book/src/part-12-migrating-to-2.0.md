@@ -133,20 +133,25 @@ image refinement is one optional stage that works with either detector:
 
 | | Detector's own localizer (strategy config) | Image refiner (`DetectorConfig::refiner`) |
 |---|---|---|
-| ChESS | center of mass, `ChessConfig::center_of_mass` | `None` (default) or `ImageRefiner::SaddlePoint(_)` |
-| Radon | peak fit, `RadonConfig::peak_fit` | `None` (default) or `ImageRefiner::SaddlePoint(_)` |
+| ChESS | center of mass, `ChessConfig::center_of_mass` | `None` or `ImageRefiner::SaddlePoint(_)` |
+| Radon | peak fit, `RadonConfig::peak_fit` | `None` or `ImageRefiner::SaddlePoint(_)` |
 
 `ChessRefiner`, `RadonRefiner`, `ChessConfig::refiner` and
 `RadonConfig::refiner` are removed. The mapping:
 
 | 1.x | 2.0 |
 |---|---|
-| `ChessRefiner::CenterOfMass(cfg)` (the ChESS default) | `refiner: None` (the default); tune with `ChessConfig::center_of_mass = cfg` |
-| `RadonRefiner::PeakFit` (the Radon default) | `refiner: None` (the default) |
+| `ChessRefiner::CenterOfMass(cfg)` (the ChESS default) | `refiner: None`; tune with `ChessConfig::center_of_mass = cfg` |
+| `RadonRefiner::PeakFit` (the Radon default) | `refiner: None` |
 | `ChessRefiner::SaddlePoint(cfg)` | `refiner: Some(ImageRefiner::SaddlePoint(cfg))` |
 | `RadonRefiner::SaddlePoint(cfg)` | `refiner: Some(ImageRefiner::SaddlePoint(cfg))` |
 | `ChessRefiner::Forstner(_)` | removed, see §12.4 |
 | `ChessRefiner::Ml` | removed, see §12.5 |
+
+In 2.0 and 2.1 `None` is the default of every preset. From 2.2 only
+`DetectorConfig::chess()` has no refiner: the Radon presets and
+`DetectorConfig::default()` set the saddle point, and `without_refiner()`
+removes it.
 
 What a refiner does is unchanged: on ChESS it replaces the center of
 mass, starts from the integer peak and drops a corner it rejects; on
@@ -170,7 +175,7 @@ let cfg = DetectorConfig::chess().with_refiner(ImageRefiner::saddle_point());
 let cfg = DetectorConfig::radon().with_refiner(ImageRefiner::saddle_point());
 let cfg = DetectorConfig::chess().with_refiner(ImageRefiner::SaddlePoint(sp));
 let cfg = DetectorConfig::chess().with_chess(|c| c.center_of_mass = com);
-let cfg = DetectorConfig::radon().without_refiner(); // also the default
+let cfg = DetectorConfig::radon().without_refiner();
 ```
 
 `sp` is a `SaddlePointConfig` and `com` a `CenterOfMassConfig`, both

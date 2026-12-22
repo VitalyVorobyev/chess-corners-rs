@@ -47,14 +47,22 @@ Inside `RadonConfig`:
 | `response_blur_radius` | Half-size of the box blur applied to the response map. `0` disables blurring.                  |
 | `peak_fit`             | `PeakFitMode::Parabolic` or `Gaussian` for the 3-point subpixel peak fit on the response map — the Radon localizer. An image refiner starts from it and keeps it where it does not converge. |
 
-Four presets cover the common cases:
+Presets cover the common cases:
 
-| Preset                                    | Detector | Scale          |
-|-------------------------------------------|----------|----------------|
-| `DetectorConfig::chess()`                 | ChESS    | Single-scale   |
-| `DetectorConfig::chess_multiscale()`      | ChESS    | 3-level pyramid|
-| `DetectorConfig::radon()`                 | Radon    | Single-scale   |
-| `DetectorConfig::radon_multiscale()`      | Radon    | 2-level pyramid|
+| Preset | Detector | Chessboard squares from |
+|--------|----------|-------------------------|
+| `DetectorConfig::fast()` | ChESS, seeded at half resolution | about 14 px |
+| `DetectorConfig::balanced()` (the default) | ChESS at full resolution | about 7 px |
+| `DetectorConfig::thorough()` | ChESS at double resolution, 4× the pixels | about 5 px |
+| `DetectorConfig::chess()` | ChESS at full resolution, no image refiner | |
+| `DetectorConfig::radon()` | Radon at full resolution | |
+| `DetectorConfig::radon_multiscale()` | Radon, 2-level pyramid | |
+
+The square size is the smallest at which the level finds at least 99% of the
+corners of synthetic chessboards, sharp or blurred. ChArUco boards need larger
+squares. A slower level finds smaller squares; it does not place corners more
+accurately. Every preset but `chess()` refines the corners with the
+saddle-point fit.
 
 Three guarantees follow from this shape:
 
@@ -91,7 +99,7 @@ use image::io::Reader as ImageReader;
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let img = ImageReader::open("board.png")?.decode()?.to_luma8();
 
-    let cfg = DetectorConfig::chess();  // ChESS detector, defaults
+    let cfg = DetectorConfig::default();  // the balanced() preset
     let mut detector = Detector::new(cfg)?;
     let corners = detector.detect(&img)?;
 
@@ -108,14 +116,14 @@ per-corner intensity-fit metadata (Part I §1.4).
 ```rust
 use chess_corners::{Detector, DetectorConfig};
 
-let cfg = DetectorConfig::radon();           // Radon detector, paper defaults
+let cfg = DetectorConfig::radon();           // Radon detector
 let mut detector = Detector::new(cfg)?;
 let corners = detector.detect(&img)?;
 ```
 
 `DetectorConfig::radon()` builds a `DetectionStrategy::Radon(RadonConfig)`
-with the paper's published defaults. The output type is the same
-`Vec<CornerDescriptor>`.
+with the paper's published defaults and refines its peaks with the
+saddle-point fit. The output type is the same `Vec<CornerDescriptor>`.
 
 To switch an existing ChESS config with `with_radon`, set the threshold
 too: `cfg.with_radon(|_| {}).with_threshold(0.28)`. The ChESS value is an
@@ -129,17 +137,17 @@ the repository tests. For throughput, ChESS is faster in the measured
 fixtures; see
 [Part IV §4.5](part-04-radon-detector.md#45-when-to-pick-chess-vs-radon).
 
-### 2.2.3 Adding an image refiner
+### 2.2.3 Choosing the image refiner
 
 Each detector places its corners with its own localizer (ChESS center
 of mass, Radon peak fit). An image refiner refines them on the image,
-for either detector:
+for either detector. Every preset but `chess()` sets the saddle-point one:
 
 ```rust
 use chess_corners::{DetectorConfig, ImageRefiner};
 
-let cfg = DetectorConfig::chess_multiscale().with_refiner(ImageRefiner::saddle_point());
-let cfg = DetectorConfig::radon().with_refiner(ImageRefiner::saddle_point());
+let cfg = DetectorConfig::chess().with_refiner(ImageRefiner::saddle_point());
+let cfg = DetectorConfig::radon().without_refiner();
 ```
 
 Each refiner variant carries its tuning struct inline:
@@ -249,11 +257,8 @@ import chess_corners
 
 img = np.zeros((128, 128), dtype=np.uint8)
 
-cfg = chess_corners.DetectorConfig.chess_multiscale()
+cfg = chess_corners.DetectorConfig.balanced()
 cfg.threshold = 60.0  # ChESS: absolute floor on the raw response (default 30)
-
-# Refine the corners on the image (either detector):
-cfg.refiner = chess_corners.ImageRefiner.saddle_point()
 
 detector = chess_corners.Detector(cfg)
 det = detector.detect(img)
@@ -276,8 +281,9 @@ When the orientation fit is skipped (`cfg.without_orientation()`),
 
 The Python `DetectorConfig` mirrors the Rust type field-for-field and
 supports `to_dict()`, `from_dict()`, `to_json()`, `from_json()`,
-`pretty()`, and `print()`. The factory methods are `chess()`,
-`chess_multiscale()`, `radon()`, and `radon_multiscale()`.
+`pretty()`, and `print()`. The factory methods are the presets of §2.1:
+`fast()`, `balanced()`, `thorough()`, `chess()`, `radon()`, and
+`radon_multiscale()`.
 
 `cfg.threshold` is a plain `float` — assign it directly. The tagged
 enum classes follow a common idiom: `MultiscaleConfig.single_scale()` /
@@ -307,9 +313,7 @@ The Radon strategy is selected the same way; the image refiner is
 top-level and survives the switch:
 
 ```python
-cfg = chess_corners.DetectorConfig.radon().with_refiner(
-    chess_corners.ImageRefiner.saddle_point()
-)
+cfg = chess_corners.DetectorConfig.radon().without_refiner()
 ```
 
 ## 2.4 JavaScript / WebAssembly
@@ -337,7 +341,7 @@ import init, {
 await init();
 
 // Build a typed configuration tree.
-const cfg = DetectorConfig.chessMultiscale();
+const cfg = DetectorConfig.balanced();
 cfg.threshold = 60.0; // ChESS: absolute floor on the raw response (default 30)
 cfg.multiscale = MultiscaleConfig.pyramid(3, 128, 3); // levels, minSize, refinementRadius
 
@@ -393,7 +397,9 @@ The CLI:
 The config file holds the run's I/O settings at the top level and the
 `DetectorConfig` under `detector`, in the same schema as the Rust,
 Python and JavaScript APIs. Every key except `image` is optional; an
-omitted `detector` is the default config. An unknown key at either
+omitted `detector` is the default config, `balanced()`, and so is every key
+omitted inside it. In particular an omitted `refiner` is the saddle-point
+refiner with radius 3, and `null` is none. An unknown key at either
 level is an error that names it.
 
 ```json
@@ -435,11 +441,15 @@ is the ChESS default `30`, so a Radon config must set it), and
 `orientation_method` may be `null` to skip the orientation fit — in
 which case each corner record in the output JSON carries `axes: null`.
 
-Per-flag overrides (applied on top of the JSON):
+`--level fast|balanced|thorough` selects the detector configuration of a
+file that has no `detector` block. With a `detector` block it is an error,
+because each of the two names a whole configuration.
+
+Per-flag overrides (applied on top of the JSON or the level):
 
 - `--threshold <v>` (ChESS: absolute response floor; Radon: fraction of the per-frame max)
 - `--chess-ring canonical|broad`
-- `--refiner none|saddle_point`
+- `--refiner none|saddle_point` (`saddle_point` with its default radius, 2)
 - `--pyramid-levels <n>` (1 = single-scale)
 - `--upscale-factor 0|2|3|4`
 
