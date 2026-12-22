@@ -6,7 +6,7 @@ This repository contains **three published crates**:
 * **`chess-corners-core`** — a *low-level*, performance-oriented core crate (almost internal; minimal deps; sharper edges).
 * **`box-image-pyramid`** — a small standalone crate for fixed 2x grayscale pyramid construction with reusable buffers.
 
-The remaining crates — **`chess-corners-py`**, **`chess-corners-wasm`**, **`chess-corners-capi`**, and **`chess-corners-testutil`** — are **not** published to crates.io (`publish = false`) and carry no crates.io semver contract. `-py` and `-wasm` ship as a Python wheel and an npm package; `-capi` is the C-ABI marshalling layer (a `cbindgen`-generated header + static/dynamic lib) distributed to C/C++ consumers via CMake / vcpkg; `-testutil` is a dev-only, zero-dependency crate of shared test fixtures consumed via other crates' `[dev-dependencies]`.
+The remaining crates — **`chess-corners-py`**, **`chess-corners-wasm`**, **`chess-corners-capi`**, and **`chess-corners-testutil`** — are **not** published to crates.io (`publish = false`) and carry no crates.io semver contract. `-py` and `-wasm` ship as a Python wheel and an npm package; `-capi` is the C-ABI marshalling layer (a `cbindgen`-generated header + static/dynamic lib) distributed to C/C++ consumers via CMake / vcpkg; `-testutil` is a dev-only, zero-dependency crate of shared test fixtures consumed via other crates' `[dev-dependencies]`. **`xtask`** holds repository chores such as regenerating the config schema.
 
 The codebase prioritizes:
 
@@ -18,8 +18,8 @@ The codebase prioritizes:
 These rules apply to automated agents (Codex, Claude Code, etc.).
 
 **Before large work, read the knowledge base** under
-[`docs/`](docs/README.md): `docs/ROADMAP.md` (milestones and release status),
-`docs/BACKLOG.md` (task registry), and the per-workstream RFCs plus the
+[`docs/`](docs/README.md): `docs/ROADMAP.md` (now, next and later),
+`docs/BACKLOG.md` (open tasks), and the per-workstream RFCs plus the
 algorithm index in `docs/design/`. Route verbose / mechanical /
 long-running work to subagents per
 [`docs/process/subagent-workflow.md`](docs/process/subagent-workflow.md).
@@ -47,11 +47,12 @@ long-running work to subagents per
 
   * fewer stability guarantees; prefer `pub(crate)` where possible
   * minimal dependencies
-  * truly-internal items that benches, tests, and the facade still need
-    across the crate boundary live under `chess_corners_core::unstable`,
-    which carries **no semver guarantee**. `ChessParams` and
-    `RefinerKind` live there (the facade re-exports them at
-    `chess_corners::low_level`).
+  * everything public is exported from the crate root and covered by
+    semver, including the low-level stage API (`ChessParams`,
+    `RadonDetectorParams`, `RefinerKind`). There is no unstable
+    namespace: keep internals `pub(crate)`.
+  * the facade lowers its `DetectorConfig` onto these types; it does not
+    re-export them.
 * The `DenseDetector` and `CornerRefiner` traits are **sealed** — they
   are not external extension points. Add a detector or refiner in-crate
   (a new variant), never via a downstream `impl`.
@@ -71,23 +72,28 @@ camera calibration — those are downstream concerns. The pipeline:
 2. **Detection** — threshold → non-maximum suppression → cluster filter
    (Radon adds a 3-point Gaussian peak fit).
 3. **Refinement** — each detector's own localizer (ChESS center of
-   mass, Radon peak fit), optionally replaced/refined by one
-   detector-independent image refiner, `DetectorConfig::refiner`:
-   SaddlePoint (core's `RefinerKind`; see §6).
+   mass, Radon peak fit), then one detector-independent image refiner on
+   the input image, `DetectorConfig::refiner`: SaddlePoint in every preset
+   but `DetectorConfig::chess()`, or `None` (see §6).
 4. **Orientation** — two-axis grid-direction fit per corner (`RingFit`
-   default, or `DiskFit`) with calibrated per-axis uncertainty.
-5. **Descriptors** — the output `CornerDescriptor { x, y, response, axes }`.
+   default, `DiskFit`, or none) with a per-axis `fit_std_error`, a
+   fit-quality score.
+5. **Descriptors** — the output
+   `CornerDescriptor { x, y, response, axes, position_covariance }`; the
+   covariance is opt-in (`DetectorConfig::uncertainty`).
 
 An optional coarse-to-fine **multiscale pyramid** and an optional
 integer **upscale** stage wrap the per-scale pipeline; both detectors
-run under the same orchestrator. See
+run under the same orchestrator. Users choose between three
+speed/accuracy levels, `DetectorConfig::fast()`, `balanced()` and
+`thorough()`; `DetectorConfig::default()` is `balanced()`. See
 `docs/design/algorithms-index.md` for the full stage map.
 
 ### Goals
 
 * Fast and reliable subpixel chessboard-corner detection.
 * A single clear corner-strength score (`response`) plus a two-axis
-  orientation estimate with meaningful uncertainty.
+  orientation estimate with a fit-quality score.
 * Clear separation between candidate generation, refinement, and
   orientation / descriptor estimation.
 
@@ -114,6 +120,8 @@ Before opening a PR, run the full gate sequence (CLAUDE.md is canonical):
 * `cargo doc --workspace --no-deps --all-features` (broken intra-doc
   links and missing docs on public items are blocking)
 * `mdbook build book`
+* `cargo run -p xtask -- emit-schemas --check` (the committed config schema
+  matches the Rust types)
 
 When the bindings change, also:
 
@@ -121,6 +129,7 @@ When the bindings change, also:
   (run inside the `.venv`, see *Python workflow*) then
   `pytest crates/chess-corners-py/python_tests`
 * WASM: `wasm-pack build crates/chess-corners-wasm --target web`
+* C: `cargo run -p chess-corners-capi --bin generate-ffi-header --features generate-header -- --check`
 
 Minimal builds are still worth a spot check (`cargo test -p
 chess-corners-core`, `cargo test -p chess-corners`). If benches exist
@@ -167,9 +176,12 @@ when practical, not only the source tree import.
 
 * `chess-corners` is the compatibility boundary. Keep its public API stable.
 * `box-image-pyramid` should remain a small, stable API for the fixed 2x grayscale pyramid use case.
-* If behavior changes, keep the existing default and expose the new behavior
-  as an opt-in config value or feature flag (a real need, not a speculative
-  knob — see CLAUDE.md KISS/YAGNI).
+* A default may change its output when measurements show that the new one is
+  better. Such a change needs an entry in `CHANGELOG.md` that says what
+  changes, and a way back in one line. For example, `DetectorConfig::chess()`
+  is the default of 2.1.
+* If the new behavior is a trade-off and not an improvement, make it a config
+  value (a real need, not a speculative knob — see CLAUDE.md KISS/YAGNI).
 
 ---
 
@@ -196,7 +208,7 @@ Each detector keeps the localizer that works on its own response map
 `ChessConfig::center_of_mass`; Radon peak fit: `peak_fit`). Image
 refiners are selected via core's `RefinerKind` (facade:
 `DetectorConfig::refiner: Option<ImageRefiner>`, lowered in one place in
-`multiscale.rs`) and dispatched through the `CornerRefiner` trait in
+`crates/chess-corners/src/multiscale.rs`) and dispatched through the `CornerRefiner` trait in
 `chess-corners-core`. As of the v1.0 surface,
 **`CornerRefiner` is sealed**: downstream crates cannot add their own
 refiners. "Pluggable" therefore means *choose among the built-ins* — a
@@ -205,14 +217,14 @@ new refiner is added as an in-crate variant, not via a downstream `impl`.
 **Trait shape:**
 
 * Input: image / response view + initial point + params (+ optional context like orientation)
-* Output: refined point + score + status (accepted/rejected/out-of-bounds/ill-conditioned)
+* Output: `RefineResult`: refined point + score + status (accepted/rejected/out-of-bounds/ill-conditioned)
 
 The built-in refiners:
 
 * **CenterOfMass** (the ChESS localizer; response-map centroid)
-* **SaddlePoint** (image refiner; quadratic Hessian fit)
+* **SaddlePoint** (image refiner; quadratic Hessian fit; the default, with radius 3)
 
-**Rule:** default settings must reproduce existing behavior unless the user opts in.
+**Rule:** a change to a default refiner or its parameters follows §4, *Compatibility*.
 
 Each refiner must:
 
@@ -235,7 +247,7 @@ Minimum expectations:
   * low-contrast patches
   * noisy/blurred patches
   * partial data / missing neighbors
-* Regression tests to ensure default pipeline output is unchanged (within tolerance).
+* Regression tests that catch unintended changes to the default pipeline's output (`crates/chess-corners/tests/snapshot_regression.rs`, `level_contract.rs`).
 
 If you change thresholds/scoring:
 
@@ -289,6 +301,7 @@ Because multiple crates are published:
 * `chess-corners-core` may evolve faster, but breaking changes still require semver discipline.
 * `box-image-pyramid` is also a published crate; keep its API narrow and semver-clean because other projects may depend on it directly.
 * If `chess-corners` re-exports `core` types, consider whether that couples versions tightly.
+* `cargo-semver-checks` does not cover the C ABI: a layout change to `cc_config` or `cc_corner` bumps `cc_abi_version`.
 
 ---
 
@@ -309,5 +322,5 @@ Suggested commit prefixes:
 When trade-offs conflict (speed vs accuracy, stability vs cleanup):
 
 * Preserve correctness + backwards compatibility first.
-* Make new behavior opt-in rather than changing a default.
+* Change a default only as §4, *Compatibility*, allows.
 * Add tests and (if needed) a benchmark to justify the change.
