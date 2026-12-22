@@ -2,7 +2,7 @@
 
 **Status:** Implemented (M3/M6, 2026-06). **Workstream:** `API-*` (ROADMAP
 milestone **M3**), with the M6 `DEBT-*` coherence pass. **Supersedes:** the
-`0.10→0.11` audit. Per-task status lives in [`../BACKLOG.md`](../BACKLOG.md)
+`0.10→0.11` audit. Per-task status lives in [`../BACKLOG-ARCHIVE.md`](../BACKLOG-ARCHIVE.md)
 `API-*`; this doc keeps the design rationale and the resolved decisions.
 
 ## Goal
@@ -12,7 +12,7 @@ Python/WASM bindings, and the C++/vcpkg port all target a contract that will
 not move under them. After this the workspace tags `1.0.0` under strict semver,
 enforced by `cargo-semver-checks` in CI.
 
-Guiding principle (from `CLAUDE.md`): *if a user needs X to use the API
+Guiding principle (from `AGENTS.md`): *if a user needs X to use the API
 correctly, X is public; otherwise it is internal.*
 
 ## D1 — the frozen `CornerDescriptor`
@@ -104,4 +104,4 @@ lives in `chess-corners-core` (see `DEBT-02`).
 ---
 
 See [`algorithms-index.md`](algorithms-index.md) for the stages behind these
-types and [`../BACKLOG.md`](../BACKLOG.md) for the `API-*` task list.
+types and [`../BACKLOG-ARCHIVE.md`](../BACKLOG-ARCHIVE.md) for the `API-*` task list.

@@ -112,7 +112,7 @@ Dispatch here when at least one of the following is true:
 - **Domain depth matters more than throughput.** Anything that should
   be cross-checked against the
   [calibration-target-detector](../../.claude/agents/calibration-target-detector.md)
-  knowledge base or the measured-data rule in the root `CLAUDE.md`.
+  knowledge base or the measured-data rule in the root `AGENTS.md`.
 
 In short: if you cannot write the prompt without including phrases
 like "figure out", "diagnose", "decide whether", or "redesign",
@@ -131,6 +131,23 @@ that's a `deep-implementer` task.
   three Bash invocations is not worth a subagent dispatch; the
   context cost of writing the prompt approaches the cost of just
   doing it.
+
+### Benchmark and algorithm-tuning work
+
+Orientation-fit studies, refiner comparisons and large parameter sweeps follow
+this pattern:
+
+1. A coding subagent implements the scaffolding or variants and returns a short
+   summary.
+2. A reviewer subagent (`algo-review`, `calibration-review` or
+   `perf-architect`, depending on the surface) audits the implementation
+   independently.
+3. A long-running subagent, often in the background, runs the sweeps and renders
+   the artifacts (`REPORT.md`, plots, `metrics.json`).
+4. Decision gates go back to the user with the data; the user picks the next
+   variant.
+
+`tools/orientation_bench/README.md` describes the current bench surface.
 
 ## Briefing checklist
 
@@ -160,7 +177,26 @@ conversation. Every prompt should contain:
 
 ## Context hygiene
 
-Three rules that keep the main conversation lean:
+The main agent's context window is the scarcest resource in any non-trivial
+session. Rules that keep it lean:
+
+- **Delegate verbose output.** Anything that prints more than about 200 lines
+  and needs only a verdict back (build verification, `maturin develop`, a full
+  `cargo test`, a parameter sweep) goes to a subagent that returns the verdict.
+  Do not read a raw `metrics.json` or a build log in the main conversation.
+- **Background for long work that blocks nothing** (a 10–15 minute sweep, a
+  `wasm-pack` build): use `run_in_background: true` and go on with other work;
+  a notification says when it is done. **Foreground for results the next step
+  needs**, such as numbers that decide what to optimize next.
+- **Several agents in one message run in parallel.** Three independent tasks
+  are one message with three `Agent` calls. Serialize only on a real
+  dependency.
+- **Worktree isolation when agents could touch the same files**
+  (`isolation: "worktree"`). Agents working on different files do not need it:
+  `cargo` serializes on the target lock, which costs seconds, not correctness.
+- **Do not duplicate a subagent's work.** While it audits a bench or rewrites a
+  file, do not read the same data or open the same file. Wait for its summary,
+  then verify lightly: run the gates and spot-check the diff.
 
 - **Don't re-read in main what a subagent already read.** If you
   dispatched the bench-matrix run, the JSON outputs are summarised in

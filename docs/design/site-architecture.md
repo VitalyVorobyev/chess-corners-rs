@@ -2,7 +2,7 @@
 
 **Status:** Implemented (M4). **Workstream:** `SITE-*` (ROADMAP milestone **M4**,
 depends on **M3** so the demo/docs target a frozen API). Per-task status lives in
-[`../BACKLOG.md`](../BACKLOG.md) `SITE-*`.
+[`../BACKLOG-ARCHIVE.md`](../BACKLOG-ARCHIVE.md) `SITE-*`.
 
 ## Information architecture (as shipped)
 
@@ -57,4 +57,4 @@ builds and assembles `public/`:
 
 ---
 
-Task list: [`../BACKLOG.md`](../BACKLOG.md) `SITE-*`.
+Task list: [`../BACKLOG-ARCHIVE.md`](../BACKLOG-ARCHIVE.md) `SITE-*`.
