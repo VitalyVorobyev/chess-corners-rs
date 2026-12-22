@@ -1,4 +1,6 @@
 //! Benchmark the optional pre-pipeline bilinear upscaling stage.
+// The stage has no other public entry point than its deprecated function.
+#![allow(deprecated)]
 
 use chess_corners::{upscale_bilinear_u8, UpscaleBuffers};
 use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion, Throughput};

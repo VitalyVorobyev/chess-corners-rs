@@ -1,12 +1,15 @@
 use box_image_pyramid::PyramidParams;
-use chess_corners_core::{ChessParams, OrientationMethod, RadonDetectorParams};
+use chess_corners_core::{ChessParams, OrientationMethod, RadonDetectorParams, SaddlePointConfig};
 use serde::{Deserialize, Serialize};
 
 use crate::multiscale::CoarseToFineParams;
 use crate::upscale::UpscaleConfig;
 use crate::ChessError;
 
-use super::{ChessConfig, ChessRing, ImageRefiner, MultiscaleConfig, RadonConfig, Uncertainty};
+use super::{
+    ChessConfig, ChessRing, ImageRefiner, MultiscaleConfig, OnRefinerReject, RadonConfig,
+    Uncertainty,
+};
 
 // ---------------------------------------------------------------------------
 // Shared detection params
@@ -45,7 +48,7 @@ pub struct DetectionParams {
 
 impl Default for DetectionParams {
     fn default() -> Self {
-        // Matches the ChESS presets; `DetectorConfig::default()` is `chess()`.
+        // Matches the ChESS presets, `DetectorConfig::default()` included.
         Self {
             nms_radius: ChessParams::DEFAULT_NMS_RADIUS,
             min_cluster_size: ChessParams::DEFAULT_MIN_CLUSTER_SIZE,
@@ -100,10 +103,19 @@ impl Default for DetectionStrategy {
 
 /// High-level detection configuration.
 ///
-/// Build one with [`DetectorConfig::chess`],
-/// [`DetectorConfig::chess_multiscale`], [`DetectorConfig::radon`], or
-/// [`DetectorConfig::radon_multiscale`] and tweak only the fields you need.
-/// The detector translates this into the low-level [`ChessParams`] /
+/// Build one with a preset and tweak only the fields you need:
+///
+/// - [`fast`](DetectorConfig::fast), [`balanced`](DetectorConfig::balanced)
+///   (the default) and [`thorough`](DetectorConfig::thorough) are the ChESS
+///   detector at three speed/accuracy levels. A slower level finds smaller
+///   squares; it does not place corners more accurately.
+/// - [`chess`](DetectorConfig::chess) is the ChESS detector with its own
+///   subpixel localizer and nothing else.
+/// - [`radon`](DetectorConfig::radon) and
+///   [`radon_multiscale`](DetectorConfig::radon_multiscale) are the Radon
+///   detector.
+///
+/// The detector translates the config into the low-level [`ChessParams`] /
 /// [`RadonDetectorParams`] consumed by `chess-corners-core` at the detection
 /// boundary.
 ///
@@ -123,7 +135,8 @@ impl Default for DetectionStrategy {
 ///   upscaling for low-resolution inputs where corners have fewer than 5 px
 ///   of ring support. `Disabled` by default.
 /// - [`refiner`](DetectorConfig::refiner) — an optional image refiner that
-///   improves on the detector's own subpixel localizer. `None` by default.
+///   improves on the detector's own subpixel localizer. Every preset but
+///   [`chess`](DetectorConfig::chess) sets the saddle-point one.
 /// - [`orientation_method`](DetectorConfig::orientation_method) — how corner
 ///   axis orientations are estimated when building descriptors.
 /// - [`uncertainty`](DetectorConfig::uncertainty) — whether each corner
@@ -138,8 +151,11 @@ impl Default for DetectionStrategy {
 ///
 /// # Deserialization
 ///
-/// An omitted key takes its default, so `{}` is the default config. An
-/// unknown key is an error that names it, at every level of the tree.
+/// An omitted key takes its value from [`DetectorConfig::default`], which is
+/// [`balanced`](DetectorConfig::balanced), so `{}` is that config. In
+/// particular an omitted `"refiner"` is the saddle-point refiner with radius 3,
+/// and `"refiner": null` is none. An unknown key is an error that names it, at
+/// every level of the tree.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
@@ -173,10 +189,11 @@ pub struct DetectorConfig {
     /// factor `k` in `{2, 3, 4}`. Output coordinates stay in input pixels,
     /// and [`refiner`](Self::refiner), when set, fits the input's own pixels.
     pub upscale: UpscaleConfig,
-    /// Image-refinement stage, or `None` (the default) to keep the
-    /// detector's own subpixel localizer: ChESS's center of mass, Radon's
-    /// peak fit. See [`ImageRefiner`] for where a refiner starts on each
-    /// detector and what it does with a corner it cannot refine.
+    /// Image-refinement stage, or `None` to keep the detector's own subpixel
+    /// localizer: ChESS's center of mass, Radon's peak fit. See
+    /// [`ImageRefiner`] for where a refiner starts on each detector and what
+    /// it does with a corner it cannot refine. The default is the saddle-point
+    /// refiner with radius 3.
     pub refiner: Option<ImageRefiner>,
     /// Orientation-fit method used when building corner descriptors, or
     /// `None` to skip the per-corner fit entirely. When `None`, every
@@ -202,14 +219,111 @@ pub struct DetectorConfig {
     pub uncertainty: Uncertainty,
 }
 
+/// [`DetectorConfig::balanced`].
 impl Default for DetectorConfig {
     fn default() -> Self {
-        Self::chess()
+        Self::balanced()
     }
 }
 
+/// The saddle-point refiner with a window of half-size `radius`.
+fn saddle_point(radius: i32) -> ImageRefiner {
+    let mut config = SaddlePointConfig::default();
+    config.radius = radius;
+    ImageRefiner::SaddlePoint(config)
+}
+
 impl DetectorConfig {
-    /// Single-scale ChESS preset.
+    /// ChESS seeded at half resolution: the fastest level, for squares of
+    /// about 14 px and up.
+    ///
+    /// Corners are found on a half-resolution copy of the image and refined at
+    /// full resolution in a small window around each one, by the saddle-point
+    /// refiner (radius 3).
+    ///
+    /// - **Finds:** at least 99% of the corners of a synthetic chessboard with
+    ///   squares of 14 px or more, sharp or blurred (Gaussian σ 1.5 px), at
+    ///   every tested pose. ChArUco boards need larger squares, because the
+    ///   marker border falls inside the detector's sampling ring: on real ones
+    ///   it finds 98%, 82%, 5% and 3% of the corners at squares of 87, 43, 22
+    ///   and 11 px.
+    /// - **Position error:** about 0.014 px RMS per axis on sharp synthetic
+    ///   boards and 0.025 px under that blur, as [`Self::balanced`].
+    /// - **Cost:** the detector scans a quarter of the pixels, plus the
+    ///   windows. An image whose shorter side is below 256 px has no room for
+    ///   the half-resolution level and is searched at full resolution. On busy
+    ///   texture without a board it reports about a tenth of the false corners
+    ///   of [`Self::balanced`].
+    ///
+    /// ```
+    /// use chess_corners::{Detector, DetectorConfig};
+    ///
+    /// let detector = Detector::new(DetectorConfig::fast())?;
+    /// # Ok::<(), chess_corners::ChessError>(())
+    /// ```
+    pub fn fast() -> Self {
+        Self {
+            multiscale: MultiscaleConfig::pyramid(2, 128, 3),
+            refiner: Some(saddle_point(3)),
+            ..Self::chess()
+        }
+    }
+
+    /// ChESS at full resolution: the default level, for squares of about 7 px
+    /// and up.
+    ///
+    /// Corners are found on the image as it is and refined by the saddle-point
+    /// refiner (radius 3).
+    ///
+    /// - **Finds:** at least 99% of the corners of a synthetic chessboard with
+    ///   squares of 7 px or more, sharp or blurred (Gaussian σ 1.5 px), at
+    ///   every tested pose. ChArUco boards need larger squares, because the
+    ///   marker border falls inside the detector's sampling ring: on real ones
+    ///   it finds 99%, 100%, 82% and 3% of the corners at squares of 87, 43,
+    ///   22 and 11 px.
+    /// - **Position error:** about 0.014 px RMS per axis on sharp synthetic
+    ///   boards and 0.025 px under that blur.
+    /// - **Cost:** the detector scans every pixel once.
+    pub fn balanced() -> Self {
+        Self {
+            refiner: Some(saddle_point(3)),
+            ..Self::chess()
+        }
+    }
+
+    /// ChESS at double resolution: the slowest level, for squares of about
+    /// 5 px and up.
+    ///
+    /// Corners are found on a copy of the image upscaled 2× and refined on the
+    /// image itself by the saddle-point refiner (radius 2, so that its window
+    /// stays inside small squares). A corner the refiner rejects keeps its
+    /// center-of-mass position ([`OnRefinerReject::KeepCenterOfMass`]) and has
+    /// no position covariance.
+    ///
+    /// - **Finds:** at least 99% of the corners of a synthetic chessboard with
+    ///   squares of 5 px or more, sharp or blurred (Gaussian σ 1.5 px), at
+    ///   every tested pose. ChArUco boards need larger squares, because the
+    ///   marker border falls inside the detector's sampling ring: on real ones
+    ///   it finds 96%, 100%, 100% and 80% of the corners at squares of 87, 43,
+    ///   22 and 11 px.
+    /// - **Position error:** about 0.014 px RMS per axis on sharp synthetic
+    ///   boards and 0.035 px under that blur. On squares the other levels
+    ///   find, it is no more accurate than they are.
+    /// - **Cost:** the detector processes 4× the pixels of
+    ///   [`Self::balanced`], and on busy texture without a board it reports
+    ///   about 2.5 times the false corners.
+    pub fn thorough() -> Self {
+        Self {
+            upscale: UpscaleConfig::Fixed(2),
+            refiner: Some(saddle_point(2)),
+            ..Self::chess()
+        }
+        .with_chess(|c| c.on_refiner_reject = OnRefinerReject::KeepCenterOfMass)
+    }
+
+    /// The ChESS detector alone: full resolution, every corner at the center
+    /// of mass of the detector response, no image refiner. [`Self::balanced`]
+    /// is this preset plus the saddle-point refiner.
     pub fn chess() -> Self {
         Self {
             strategy: DetectionStrategy::Chess(ChessConfig::default()),
@@ -226,7 +340,12 @@ impl DetectorConfig {
         }
     }
 
-    /// Three-level coarse-to-fine ChESS preset.
+    /// Three-level coarse-to-fine ChESS preset without an image refiner.
+    #[deprecated(
+        since = "2.2.0",
+        note = "use `DetectorConfig::fast()`; to keep this exact config, use \
+                `DetectorConfig::chess().with_multiscale(MultiscaleConfig::pyramid_default())`"
+    )]
     pub fn chess_multiscale() -> Self {
         Self {
             multiscale: MultiscaleConfig::pyramid_default(),
@@ -234,7 +353,11 @@ impl DetectorConfig {
         }
     }
 
-    /// Whole-image Radon detector preset.
+    /// Whole-image Radon detector preset, with the saddle-point refiner at its
+    /// default radius (2). A corner the refiner does not converge on keeps its
+    /// peak-fit position, so the refiner loses no corner. The position error on
+    /// synthetic chessboards with squares of 8 px or more is about 0.014 px RMS
+    /// per axis, and 0.031 px under Gaussian blur of σ 1.5 px.
     /// Single-scale; use [`Self::radon_multiscale`] for coarse-to-fine
     /// Radon detection on larger frames.
     pub fn radon() -> Self {
@@ -245,7 +368,7 @@ impl DetectorConfig {
                 nms_radius: RadonDetectorParams::DEFAULT_NMS_RADIUS,
                 min_cluster_size: RadonDetectorParams::DEFAULT_MIN_CLUSTER_SIZE,
             },
-            multiscale: MultiscaleConfig::SingleScale,
+            refiner: Some(ImageRefiner::saddle_point()),
             ..Self::chess()
         }
     }
@@ -255,10 +378,9 @@ impl DetectorConfig {
     /// configuration machinery for less full-resolution detector work on
     /// large frames.
     ///
-    /// It seeds at half resolution, one level less than
-    /// [`Self::chess_multiscale`]: a Radon peak on the coarse level can sit
-    /// up to its ray length off the corner, and that ray covers twice as
-    /// many input pixels per extra level. At quarter resolution the
+    /// It seeds at half resolution and no lower: a Radon peak on the coarse
+    /// level can sit up to its ray length off the corner, and that ray covers
+    /// twice as many input pixels per extra level. At quarter resolution the
     /// offset outgrows the refinement window, and boards whose cells hold
     /// fine detail (ChArUco markers) no longer show their corners at all.
     pub fn radon_multiscale() -> Self {

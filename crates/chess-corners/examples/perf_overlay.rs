@@ -202,10 +202,10 @@ fn build_specs() -> Vec<ConfigSpec> {
         }
     }
 
-    // Radon's subpixel step is its built-in Gaussian peak fit; it has no
-    // pluggable refiner, so the refiner axis is fixed.
+    // Radon is broken down with its built-in Gaussian peak fit only, so the
+    // refiner axis is fixed.
     for orientation in ORIENTATIONS {
-        let cfg = with_orientation(DetectorConfig::radon(), orientation);
+        let cfg = with_orientation(DetectorConfig::radon().without_refiner(), orientation);
         specs.push(ConfigSpec {
             id: format!("radon__gaussian_peak__{orientation}"),
             detector: "radon",

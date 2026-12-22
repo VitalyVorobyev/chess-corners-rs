@@ -1,7 +1,7 @@
 //! End-to-end latency of the speed/accuracy levels.
 //!
-//! Times `Detector::detect_u8` for each level of `tests/common/levels.rs` on
-//! `testimages/{small,mid,large}.png` (skipped with a stderr note when a file
+//! Times `Detector::detect_u8` for `DetectorConfig::fast()`, `balanced()` and
+//! `thorough()` on `testimages/{small,mid,large}.png` (skipped with a stderr note when a file
 //! is missing). `examples/levels_report.rs` reports the accuracy of the same
 //! configurations.
 

@@ -2,7 +2,7 @@
 //!
 //! Speed and accuracy of the same named detector configurations, as one JSON
 //! document: the three levels (`fast`, `balanced`, `thorough`) and the
-//! library presets they are compared with (`tests/common/levels.rs`).
+//! configurations they are compared with.
 //!
 //! ```sh
 //! cargo run --release -p chess-corners --example levels_report -- --out levels.json
@@ -53,7 +53,7 @@
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-use chess_corners::{Detector, DetectorConfig, ImageRefiner};
+use chess_corners::{Detector, DetectorConfig, MultiscaleConfig};
 use rayon::prelude::*;
 use serde_json::{json, Map, Value};
 
@@ -78,21 +78,20 @@ const MIN_ROUNDS: usize = 3;
 
 type NamedConfig = (&'static str, DetectorConfig);
 
-/// The library's presets, and the Radon ones with the default saddle-point
-/// refiner.
+/// ChESS and Radon, single-scale and with a pyramid: without an image refiner,
+/// and for Radon also with the saddle-point one of its presets.
 fn references() -> [NamedConfig; 6] {
-    let saddle_point = ImageRefiner::saddle_point();
     let (radon, radon_multiscale) = (DetectorConfig::radon(), DetectorConfig::radon_multiscale());
     [
         ("chess", DetectorConfig::chess()),
-        ("chess_multiscale", DetectorConfig::chess_multiscale()),
-        ("radon", radon),
-        ("radon_multiscale", radon_multiscale),
-        ("radon+saddle_point", radon.with_refiner(saddle_point)),
         (
-            "radon_multiscale+saddle_point",
-            radon_multiscale.with_refiner(saddle_point),
+            "chess_multiscale",
+            DetectorConfig::chess().with_multiscale(MultiscaleConfig::pyramid_default()),
         ),
+        ("radon", radon.without_refiner()),
+        ("radon_multiscale", radon_multiscale.without_refiner()),
+        ("radon+saddle_point", radon),
+        ("radon_multiscale+saddle_point", radon_multiscale),
     ]
 }
 

@@ -38,10 +38,10 @@ fn quadrant_corner(size: u32, dark: u8, bright: u8) -> Vec<u8> {
 }
 
 fn low_res_cfg() -> DetectorConfig {
-    // `DetectorConfig::default()` is single-scale ChESS — no pyramid is
+    // `DetectorConfig::chess()` is single-scale ChESS — no pyramid is
     // built on these small synthetic tiles, so we just need a tiny
     // absolute response floor to accept the lone synthetic corner.
-    let mut cfg = DetectorConfig::default();
+    let mut cfg = DetectorConfig::chess();
     cfg.threshold = 0.01;
     cfg
 }
@@ -119,8 +119,8 @@ fn upscale_returns_input_frame_coordinates() {
         .iter()
         .max_by(|a, b| a.response.partial_cmp(&b.response).unwrap())
         .unwrap();
-    // Tight tolerance: the inverse half-pixel-center mapping in
-    // `rescale_descriptors_to_input` must put the upscaled corner in
+    // Tight tolerance: the inverse half-pixel-center mapping
+    // must put the upscaled corner in
     // the same input-pixel frame as the disabled run. A naive `x /= k`
     // biases by (k − 1) / (2k) ≈ 0.25 px at k = 2, which this
     // assertion will reject.

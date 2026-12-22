@@ -10,10 +10,12 @@ use chess_corners::{
 use chess_corners_testutil::aa_chessboard;
 use image::GrayImage;
 
-fn presets() -> [(&'static str, DetectorConfig); 4] {
+fn presets() -> [(&'static str, DetectorConfig); 6] {
     [
+        ("fast", DetectorConfig::fast()),
+        ("balanced", DetectorConfig::balanced()),
+        ("thorough", DetectorConfig::thorough()),
         ("chess", DetectorConfig::chess()),
-        ("chess_multiscale", DetectorConfig::chess_multiscale()),
         ("radon", DetectorConfig::radon()),
         ("radon_multiscale", DetectorConfig::radon_multiscale()),
     ]
@@ -40,7 +42,11 @@ fn strip() -> GrayImage {
 fn multiscale_on_a_short_image_equals_single_scale() {
     let img = strip();
     for (single, multi) in [
-        (DetectorConfig::chess(), DetectorConfig::chess_multiscale()),
+        (DetectorConfig::balanced(), DetectorConfig::fast()),
+        (
+            DetectorConfig::chess(),
+            DetectorConfig::chess().with_multiscale(MultiscaleConfig::pyramid_default()),
+        ),
         (DetectorConfig::radon(), DetectorConfig::radon_multiscale()),
     ] {
         let expected = Detector::new(single).unwrap().detect(&img).unwrap();

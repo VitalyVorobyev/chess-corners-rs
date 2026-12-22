@@ -25,16 +25,14 @@ fn detect_u8(
 }
 
 #[test]
-fn radon_mode_beats_chess_default_end_to_end() {
+fn radon_mode_beats_chess_end_to_end() {
     const SIZE: usize = 129;
     const CELL: usize = 10;
     let offset = (13.4, 14.7);
     let img = hostile_chessboard(SIZE, CELL, offset);
 
-    // Baseline: default facade config — ChESS canonical ring, zero
-    // threshold, CenterOfMass refiner. This is what most users would
-    // reach for first.
-    let chess_cfg = DetectorConfig::default();
+    // Baseline: the ChESS detector alone.
+    let chess_cfg = DetectorConfig::chess();
     let chess_corners = detect_u8(&img, SIZE, SIZE, &chess_cfg);
 
     // Radon preset: `DetectorConfig::radon()` selects the Radon strategy
@@ -57,7 +55,7 @@ fn radon_mode_beats_chess_default_end_to_end() {
     );
 
     // Contract: the Radon pipeline must recover substantially more
-    // corners than ChESS defaults on this fixture, with real
+    // corners than ChESS on this fixture, with real
     // subpixel coordinates (strictly inside the image, not clipped).
     assert!(
         radon_corners.len() > chess_corners.len() + 8,
@@ -90,7 +88,7 @@ fn radon_mode_agrees_with_chess_on_clean_fixture() {
     let offset = (13.4, 14.7);
     let img = aa_chessboard(SIZE, CELL, offset, 30, 230);
 
-    let chess_corners = detect_u8(&img, SIZE, SIZE, &DetectorConfig::default());
+    let chess_corners = detect_u8(&img, SIZE, SIZE, &DetectorConfig::chess());
     let radon_corners = detect_u8(&img, SIZE, SIZE, &DetectorConfig::radon());
 
     let expected = expected_corner_count(SIZE, CELL, offset, 20);

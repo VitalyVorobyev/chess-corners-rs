@@ -1,4 +1,4 @@
-//! Single-scale ChESS detection on a grayscale image.
+//! Detection on a grayscale image with the default configuration.
 //!
 //! Usage:
 //!   cargo run -p chess-corners --example single_scale_image -- path/to/image.png
@@ -17,9 +17,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let img = ImageReader::open(&img_path)?.decode()?.to_luma8();
 
-    let cfg = DetectorConfig::chess();
-
-    let mut detector = Detector::new(cfg)?;
+    let mut detector = Detector::new(DetectorConfig::default())?;
     let corners = detector.detect(&img)?;
     println!("image: {}", img_path.display());
     println!("found {} corners", corners.len());

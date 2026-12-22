@@ -822,6 +822,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::MultiscaleConfig;
     use box_image_pyramid::ImageBuffer;
 
     #[test]
@@ -830,17 +831,6 @@ mod tests {
         assert_eq!(cfg.pyramid.num_levels, 1);
         assert_eq!(cfg.pyramid.min_size, 128);
         assert_eq!(cfg.refinement_radius, 3);
-    }
-
-    #[test]
-    fn chess_config_multiscale_preset_has_expected_pyramid() {
-        let cfg = DetectorConfig::chess_multiscale();
-        let cf = cfg
-            .coarse_to_fine_params()
-            .expect("chess_multiscale preset must produce CoarseToFineParams");
-        assert_eq!(cf.pyramid.num_levels, 3);
-        assert_eq!(cf.pyramid.min_size, 128);
-        assert_eq!(cf.refinement_radius, 3);
     }
 
     #[test]
@@ -913,14 +903,18 @@ mod tests {
             };
             let refined = |cfg: DetectorConfig| cfg.with_refiner(ImageRefiner::saddle_point());
             let single = detect(DetectorConfig::chess());
-            let pyramid = detect(DetectorConfig::chess_multiscale());
+            let pyramid = detect(
+                DetectorConfig::chess().with_multiscale(MultiscaleConfig::pyramid_default()),
+            );
             assert!(
                 pyramid.iter().all(|c| distance(c, &single) < 1e-3),
                 "{name}"
             );
 
             let single = detect(refined(DetectorConfig::chess()));
-            let refined_pyramid = detect(refined(DetectorConfig::chess_multiscale()));
+            let refined_pyramid = detect(refined(
+                DetectorConfig::chess().with_multiscale(MultiscaleConfig::pyramid_default()),
+            ));
             assert!(
                 refined_pyramid.iter().all(|c| distance(c, &single) == 0.0),
                 "{name}"

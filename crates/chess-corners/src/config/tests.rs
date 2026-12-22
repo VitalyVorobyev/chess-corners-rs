@@ -7,8 +7,26 @@ use crate::{ChessError, Detector};
 
 use super::{
     ChessConfig, ChessRing, DetectionStrategy, DetectorConfig, ImageRefiner, MultiscaleConfig,
-    NoiseLevel, RadonConfig, Uncertainty,
+    NoiseLevel, OnRefinerReject, RadonConfig, Uncertainty,
 };
+
+/// Every preset, under the name of its constructor.
+fn presets() -> [(&'static str, DetectorConfig); 6] {
+    [
+        ("fast", DetectorConfig::fast()),
+        ("balanced", DetectorConfig::balanced()),
+        ("thorough", DetectorConfig::thorough()),
+        ("chess", DetectorConfig::chess()),
+        ("radon", DetectorConfig::radon()),
+        ("radon_multiscale", DetectorConfig::radon_multiscale()),
+    ]
+}
+
+fn saddle_point(radius: i32) -> Option<ImageRefiner> {
+    let mut config = SaddlePointConfig::default();
+    config.radius = radius;
+    Some(ImageRefiner::SaddlePoint(config))
+}
 
 fn assert_strategy_chess(cfg: &DetectorConfig) -> &ChessConfig {
     match &cfg.strategy {
@@ -24,9 +42,60 @@ fn assert_strategy_radon(cfg: &DetectorConfig) -> &RadonConfig {
     }
 }
 
+/// Each level is the ChESS preset plus exactly these fields.
 #[test]
-fn default_is_single_scale_chess_with_denoise_floor() {
-    let cfg = DetectorConfig::default();
+fn levels_differ_from_chess_only_in_the_fields_they_name() {
+    let chess = DetectorConfig::chess();
+    assert_eq!(
+        DetectorConfig::fast(),
+        DetectorConfig {
+            multiscale: MultiscaleConfig::pyramid(2, 128, 3),
+            refiner: saddle_point(3),
+            ..chess
+        }
+    );
+    assert_eq!(
+        DetectorConfig::balanced(),
+        DetectorConfig {
+            refiner: saddle_point(3),
+            ..chess
+        }
+    );
+    assert_eq!(
+        DetectorConfig::thorough(),
+        DetectorConfig {
+            strategy: DetectionStrategy::Chess(ChessConfig {
+                on_refiner_reject: OnRefinerReject::KeepCenterOfMass,
+                ..ChessConfig::default()
+            }),
+            upscale: UpscaleConfig::Fixed(2),
+            refiner: saddle_point(2),
+            ..chess
+        }
+    );
+}
+
+#[test]
+fn default_is_balanced() {
+    assert_eq!(DetectorConfig::default(), DetectorConfig::balanced());
+    assert_eq!(
+        *Detector::with_default().config(),
+        DetectorConfig::balanced()
+    );
+}
+
+#[test]
+#[allow(deprecated)]
+fn deprecated_chess_multiscale_is_the_config_its_note_names() {
+    assert_eq!(
+        DetectorConfig::chess_multiscale(),
+        DetectorConfig::chess().with_multiscale(MultiscaleConfig::pyramid_default())
+    );
+}
+
+#[test]
+fn chess_is_single_scale_without_an_image_refiner() {
+    let cfg = DetectorConfig::chess();
     let chess = assert_strategy_chess(&cfg);
     assert_eq!(chess.ring, ChessRing::Canonical);
     assert_eq!(chess.center_of_mass, CenterOfMassConfig::default());
@@ -68,15 +137,15 @@ fn radon_threshold_lowers_to_relative_fraction() {
 }
 
 #[test]
-fn chess_multiscale_preset_carries_pyramid_params() {
-    let cfg = DetectorConfig::chess_multiscale();
+fn pyramid_default_lowers_to_three_levels() {
+    let cfg = DetectorConfig::chess().with_multiscale(MultiscaleConfig::pyramid_default());
     let MultiscaleConfig::Pyramid {
         levels,
         min_size,
         refinement_radius,
     } = cfg.multiscale
     else {
-        panic!("chess_multiscale preset must carry Pyramid params");
+        panic!("pyramid_default must be a pyramid");
     };
     assert_eq!(levels, 3);
     assert_eq!(min_size, 128);
@@ -84,7 +153,7 @@ fn chess_multiscale_preset_carries_pyramid_params() {
 
     let cf = cfg
         .coarse_to_fine_params()
-        .expect("chess_multiscale config must produce CoarseToFineParams");
+        .expect("a pyramid config must produce CoarseToFineParams");
     assert_eq!(cf.pyramid.num_levels, 3);
     assert_eq!(cf.pyramid.min_size, 128);
     assert_eq!(cf.refinement_radius, 3);
@@ -102,6 +171,7 @@ fn radon_preset_uses_radon_config_and_relative_threshold() {
     assert_eq!(cfg.detection.min_cluster_size, 2);
     assert_eq!(cfg.threshold, RadonDetectorParams::DEFAULT_THRESHOLD_REL);
     assert_eq!(cfg.multiscale, MultiscaleConfig::SingleScale);
+    assert_eq!(cfg.refiner, Some(ImageRefiner::saddle_point()));
     assert!(cfg.coarse_to_fine_params().is_none());
 
     let radon_params = cfg.radon_detector_params();
@@ -119,6 +189,7 @@ fn radon_preset_uses_radon_config_and_relative_threshold() {
 fn radon_multiscale_preset_carries_pyramid_params() {
     let cfg = DetectorConfig::radon_multiscale();
     assert_strategy_radon(&cfg);
+    assert_eq!(cfg.refiner, Some(ImageRefiner::saddle_point()));
     assert_eq!(cfg.threshold, RadonDetectorParams::DEFAULT_THRESHOLD_REL);
     let MultiscaleConfig::Pyramid {
         levels,
@@ -161,37 +232,34 @@ fn broad_ring_and_center_of_mass_propagate_to_params() {
 }
 
 #[test]
-fn chess_preset_round_trips_through_serde() {
-    let cfg = DetectorConfig::chess();
-    let json = serde_json::to_string(&cfg).expect("serialize chess config");
-    let decoded: DetectorConfig = serde_json::from_str(&json).expect("deserialize chess config");
-    assert_eq!(decoded, cfg);
-}
-
-#[test]
-fn chess_multiscale_preset_round_trips_through_serde() {
-    let cfg = DetectorConfig::chess_multiscale();
-    let json = serde_json::to_string(&cfg).expect("serialize chess_multiscale config");
-    let decoded: DetectorConfig =
-        serde_json::from_str(&json).expect("deserialize chess_multiscale config");
-    assert_eq!(decoded, cfg);
-}
-
-#[test]
-fn image_refiner_defaults_to_none_and_round_trips() {
-    for preset in [
-        DetectorConfig::chess(),
-        DetectorConfig::chess_multiscale(),
-        DetectorConfig::radon(),
-        DetectorConfig::radon_multiscale(),
-    ] {
-        assert_eq!(preset.refiner, None);
-        assert!(serde_json::to_value(preset).unwrap()["refiner"].is_null());
+fn presets_round_trip_through_serde() {
+    for (name, preset) in presets() {
+        // Without its refiner too: `null` must not read back as the default.
+        for cfg in [preset, preset.without_refiner()] {
+            let json = serde_json::to_string(&cfg).unwrap();
+            let decoded: DetectorConfig = serde_json::from_str(&json).unwrap();
+            assert_eq!(decoded, cfg, "{name}: {json}");
+        }
     }
-    // Configs written without the field keep the detector's own localizer.
-    let old: DetectorConfig = serde_json::from_str(r#"{"threshold": 30.0}"#).unwrap();
-    assert_eq!(old.refiner, None);
+}
 
+/// An absent refiner is the default one; only an explicit null is none.
+#[test]
+fn an_absent_refiner_key_is_the_default_refiner_and_null_is_none() {
+    let absent: DetectorConfig = serde_json::from_str(r#"{"threshold": 30.0}"#).unwrap();
+    assert_eq!(absent, DetectorConfig::balanced());
+    let radon: DetectorConfig =
+        serde_json::from_str(r#"{"strategy": {"radon": {}}, "threshold": 0.28}"#).unwrap();
+    assert_eq!(radon.refiner, saddle_point(3));
+    let null: DetectorConfig = serde_json::from_str(r#"{"refiner": null}"#).unwrap();
+    assert_eq!(null, DetectorConfig::chess());
+
+    let chess = serde_json::to_value(DetectorConfig::chess()).unwrap();
+    assert!(chess.as_object().unwrap()["refiner"].is_null());
+}
+
+#[test]
+fn image_refiner_tuning_round_trips() {
     let mut saddle = SaddlePointConfig::default();
     saddle.max_offset = 0.75;
     for base in [DetectorConfig::chess(), DetectorConfig::radon()] {
@@ -264,23 +332,6 @@ fn unknown_keys_are_rejected_and_named_at_every_level() {
             "{json}: {err}"
         );
     }
-}
-
-#[test]
-fn radon_preset_round_trips_through_serde() {
-    let cfg = DetectorConfig::radon();
-    let json = serde_json::to_string(&cfg).expect("serialize radon config");
-    let decoded: DetectorConfig = serde_json::from_str(&json).expect("deserialize radon config");
-    assert_eq!(decoded, cfg);
-}
-
-#[test]
-fn radon_multiscale_preset_round_trips_through_serde() {
-    let cfg = DetectorConfig::radon_multiscale();
-    let json = serde_json::to_string(&cfg).expect("serialize radon_multiscale config");
-    let decoded: DetectorConfig =
-        serde_json::from_str(&json).expect("deserialize radon_multiscale config");
-    assert_eq!(decoded, cfg);
 }
 
 #[test]
@@ -552,17 +603,9 @@ fn with_saddle(f: impl FnOnce(&mut SaddlePointConfig)) -> DetectorConfig {
 
 #[test]
 fn presets_are_valid() {
-    for cfg in [
-        DetectorConfig::default(),
-        DetectorConfig::chess(),
-        DetectorConfig::chess_multiscale(),
-        DetectorConfig::radon(),
-        DetectorConfig::radon_multiscale(),
-    ] {
-        cfg.validate().unwrap();
-        cfg.with_refiner(ImageRefiner::saddle_point())
-            .validate()
-            .unwrap();
+    for (name, cfg) in presets() {
+        assert!(cfg.validate().is_ok(), "{name}");
+        assert!(cfg.without_refiner().validate().is_ok(), "{name}");
     }
 }
 

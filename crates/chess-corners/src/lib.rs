@@ -9,8 +9,7 @@
 //!
 //! - **ChESS** (Chess-board Extraction by Subtraction and Summation)
 //!   — a dense ring-difference response with NMS and a center-of-mass
-//!   subpixel localizer. This is the default path and the fastest preset
-//!   in the repository's clean-image benchmark.
+//!   subpixel localizer. This is the default path and the faster detector.
 //! - **Radon** — a whole-image Duda-Frese accumulator that scores
 //!   corners by summing ray intensities through each pixel. It is useful
 //!   when the ChESS ring does not produce enough seeds, especially in
@@ -19,17 +18,19 @@
 //!
 //! An optional image refiner ([`ImageRefiner`], set on
 //! [`DetectorConfig::refiner`]) refines the corners of either detector on
-//! the input image.
+//! the input image. Every preset but [`DetectorConfig::chess`] sets it.
 //!
 //! The [`Detector`] struct ties together the active strategy, the
 //! orientation fit, and the multiscale / upscale scratch buffers
 //! behind a single `detect` call. It returns subpixel
 //! [`CornerDescriptor`] values in full-resolution input coordinates.
-//! In most applications you construct a [`DetectorConfig`] (typically
-//! via [`DetectorConfig::chess`], [`DetectorConfig::chess_multiscale`],
-//! [`DetectorConfig::radon`], or [`DetectorConfig::radon_multiscale`]),
-//! optionally tweak its fields, build a [`Detector`], and call
-//! [`Detector::detect`].
+//! In most applications you start from one of three speed/accuracy levels,
+//! [`DetectorConfig::fast`], [`DetectorConfig::balanced`] (the default) or
+//! [`DetectorConfig::thorough`], optionally tweak its fields, build a
+//! [`Detector`], and call [`Detector::detect`]. A slower level finds smaller
+//! squares; it does not place corners more accurately.
+//! [`DetectorConfig::radon`] and [`DetectorConfig::radon_multiscale`] select
+//! the Radon detector.
 //!
 //! Building a [`Detector`] once and calling [`Detector::detect`] in a
 //! loop reuses the pyramid, response, and upscale scratch buffers
@@ -43,7 +44,7 @@
 //! crate. This example reads from disk and is marked `no_run`:
 //!
 //! ```no_run
-//! use chess_corners::{Detector, DetectorConfig, ImageRefiner};
+//! use chess_corners::{Detector, DetectorConfig};
 //! use image::ImageReader;
 //!
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -51,9 +52,7 @@
 //!     .decode()?
 //!     .to_luma8();
 //!
-//! let cfg = DetectorConfig::chess_multiscale()
-//!     .with_threshold(120.0)
-//!     .with_refiner(ImageRefiner::saddle_point());
+//! let cfg = DetectorConfig::balanced().with_threshold(120.0);
 //!
 //! let mut detector = Detector::new(cfg)?;
 //! let corners = detector.detect(&img)?;
@@ -90,8 +89,7 @@
 //!     }
 //! }
 //!
-//! let cfg = DetectorConfig::chess();
-//! let mut detector = Detector::new(cfg)?;
+//! let mut detector = Detector::new(DetectorConfig::default())?;
 //! let corners = detector.detect_u8(&img, 128, 128)?;
 //! assert!(!corners.is_empty());
 //! # Ok::<(), chess_corners::ChessError>(())
@@ -102,10 +100,10 @@
 //! Switch to the whole-image Radon detector when ChESS misses corners on
 //! the images you care about. The strategy lives inside
 //! [`DetectorConfig::strategy`]; pick a Radon preset to get sensible
-//! defaults. The image refiner works the same way on Radon corners:
+//! defaults:
 //!
 //! ```
-//! use chess_corners::{Detector, DetectorConfig, ImageRefiner};
+//! use chess_corners::{Detector, DetectorConfig};
 //!
 //! let mut img = vec![0u8; 128 * 128];
 //! for y in 0..128 {
@@ -116,8 +114,7 @@
 //!     }
 //! }
 //!
-//! let cfg = DetectorConfig::radon().with_refiner(ImageRefiner::saddle_point());
-//! let mut detector = Detector::new(cfg)?;
+//! let mut detector = Detector::new(DetectorConfig::radon())?;
 //! let corners = detector.detect_u8(&img, 128, 128)?;
 //! assert!(!corners.is_empty());
 //! # Ok::<(), chess_corners::ChessError>(())
@@ -203,6 +200,7 @@
 //!   Corners for Calibration*. BMVC 2018.
 
 mod config;
+mod deprecated;
 mod detector;
 pub mod diagnostics;
 mod error;
@@ -223,13 +221,11 @@ pub use crate::config::{
 };
 pub use crate::error::ChessError;
 
-/// Optional pre-pipeline integer bilinear upscaling stage. These are the
-/// raw stage primitives behind [`UpscaleConfig`]; [`Detector`] applies
-/// the stage automatically, so they are only needed when composing the
-/// pipeline by hand.
-pub use crate::upscale::{
-    rescale_descriptors_to_input, upscale_bilinear_u8, UpscaleBuffers, UpscaleConfig, UpscaleError,
-};
+// Optional pre-pipeline integer upscaling, applied by [`Detector`].
+pub use crate::upscale::{UpscaleConfig, UpscaleError};
+// Re-exporting a deprecated item counts as using it.
+#[allow(deprecated)]
+pub use crate::deprecated::{rescale_descriptors_to_input, upscale_bilinear_u8, UpscaleBuffers};
 pub use chess_corners_core::{
     AxisEstimate, CenterOfMassConfig, CornerDescriptor, OrientationMethod, PeakFitMode,
     PositionCovariance, Roi, SaddlePointConfig,

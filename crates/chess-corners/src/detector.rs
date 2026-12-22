@@ -19,7 +19,7 @@
 //!     }
 //! }
 //!
-//! let mut detector = Detector::new(DetectorConfig::chess_multiscale())?;
+//! let mut detector = Detector::new(DetectorConfig::default())?;
 //! let corners = detector.detect_u8(&img, 128, 128)?;
 //! assert!(!corners.is_empty());
 //! # Ok::<(), chess_corners::ChessError>(())
@@ -30,7 +30,7 @@ use chess_corners_core::{ChessBuffers, RadonBuffers};
 
 use crate::error::image_dims;
 use crate::multiscale::{self, Frame, FrameImages};
-use crate::upscale::{self, UpscaleBuffers};
+use crate::upscale::{self, UpscaledImage};
 use crate::{ChessError, CornerDescriptor, DetectorConfig, Roi};
 use chess_corners_core::ImageView;
 
@@ -43,7 +43,7 @@ pub struct Detector {
     pyramid: PyramidBuffers,
     chess_buffers: ChessBuffers,
     radon_buffers: RadonBuffers,
-    upscale: UpscaleBuffers,
+    upscale: UpscaledImage,
     /// Noise σ of the most recent detection; see [`Detector::last_noise_sigma`].
     last_noise_sigma: Option<f32>,
 }
@@ -62,7 +62,7 @@ impl Detector {
             pyramid: PyramidBuffers::default(),
             chess_buffers: ChessBuffers::default(),
             radon_buffers: RadonBuffers::default(),
-            upscale: UpscaleBuffers::new(),
+            upscale: UpscaledImage::default(),
             last_noise_sigma: None,
         })
     }
@@ -131,7 +131,7 @@ impl Detector {
             FrameImages::unscaled(input)
         } else {
             let detection =
-                upscale::upscale_bilinear_u8(img, src_w, src_h, factor, &mut self.upscale)?;
+                upscale::upscale_bilinear(img, src_w, src_h, factor, &mut self.upscale)?;
             FrameImages::upscaled(input, detection, factor)
         };
         Ok(multiscale::detect_with_buffers(
