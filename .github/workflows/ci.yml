@@ -181,11 +181,15 @@ jobs:
         with:
           python-version: "3.10"
 
-      - name: Install wheel and import
+      # Nothing else is installed here, so this also shows whether the wheel
+      # declares every dependency it needs.
+      - name: Install wheel and run the README example
         run: |
           python -m pip install -U pip
-          python -m pip install --no-index --find-links dist chess_corners
-          python -c "import chess_corners; print('ok', chess_corners.__doc__)"
+          python -m pip install dist/*.whl
+          awk '/^```python$/{f=1;next} f&&/^```$/{exit} f' crates/chess-corners-py/README.md > readme_example.py
+          test -s readme_example.py
+          python readme_example.py
 
   wasm-build-smoke:
     name: Build WASM smoke test

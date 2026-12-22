@@ -7,6 +7,7 @@ name = "chess_corners"
 dynamic = ["version"]
 description = "Python bindings for the fast ChESS chessboard corner detector (Rust backend)"
 requires-python = ">=3.10"
+dependencies = ["numpy>=1.21.3"]
 readme = "README.md"
 license = { text = "MIT" }
 authors = [{ name = "Vitaly Vorobyev" }]

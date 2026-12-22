@@ -6,7 +6,7 @@ What is planned next and later. IDs such as `UQ-33` are rows of
 led to 1.0. What shipped in each release is in the
 [changelog](../CHANGELOG.md).
 
-The released version is 2.2.0. Fixes for 1.x go to the `release/1.7` branch.
+The released version is 2.2.1. Fixes for 1.x go to the `release/1.7` branch.
 
 ## Next: 2.3
 
