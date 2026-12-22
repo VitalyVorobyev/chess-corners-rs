@@ -238,7 +238,7 @@ fn detections_are_centred_on_the_truth() {
 }
 
 /// False corners on a texture without a board, per megapixel, within 25% of
-/// the measured 198, 2119 and 5669. The texture is busy and has full
+/// the measured 198, 2119 and 5693. The texture is busy and has full
 /// contrast, so these are high rates, for comparing the levels rather than
 /// for predicting a scene.
 #[test]

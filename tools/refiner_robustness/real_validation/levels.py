@@ -53,6 +53,7 @@ def configs() -> dict:
     fast.multiscale = cc.MultiscaleConfig.pyramid(levels=2, min_size=128, refinement_radius=3)
     thorough = saddle(cc.DetectorConfig.chess(), 2)
     thorough.upscale = cc.UpscaleConfig.fixed(2)
+    thorough = thorough.with_chess(on_refiner_reject=cc.OnRefinerReject.KEEP_CENTER_OF_MASS)
     named = {
         "fast": fast,
         "balanced": saddle(cc.DetectorConfig.chess(), 3),
