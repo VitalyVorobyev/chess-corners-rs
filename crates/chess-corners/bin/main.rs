@@ -13,7 +13,9 @@ use log::LevelFilter;
 #[cfg(not(feature = "tracing"))]
 use std::str::FromStr;
 
-use commands::{apply_overrides, load_config, run_detection, DetectionOverrides, RefinerSel};
+use commands::{
+    apply_overrides, load_config, run_detection, DetectionOverrides, Level, RefinerSel,
+};
 
 #[cfg(feature = "tracing")]
 use tracing_subscriber::fmt::format::FmtSpan;
@@ -32,9 +34,19 @@ struct Cli {
 #[derive(Subcommand)]
 enum Commands {
     /// Run detection from a config JSON (single or multiscale).
+    ///
+    /// The detector configuration is the file's "detector" block, or the
+    /// --level preset, or the library default. The other flags then override
+    /// single settings of it.
     Run {
         /// Path to config JSON.
         config: PathBuf,
+        /// Detector configuration by speed/accuracy level: `fast` for chessboard
+        /// squares of about 14 px and up, `balanced` (the library default) for
+        /// 7 px and up, `thorough` for 5 px and up. Not allowed when the config
+        /// file has a "detector" block.
+        #[arg(long, value_enum)]
+        level: Option<Level>,
         /// Override pyramid levels (1 => single scale, >=2 => multiscale).
         #[arg(long)]
         pyramid_levels: Option<u8>,
@@ -69,8 +81,8 @@ enum Commands {
         /// Min cluster size override (applied to whichever strategy is active).
         #[arg(long)]
         min_cluster_size: Option<u32>,
-        /// Override the image refiner (`none` or `saddle_point`). Applies
-        /// to either strategy; `none` keeps the detector's own subpixel
+        /// Override the image refiner (`none`, or `saddle_point` with its
+        /// default radius of 2). Applies to either strategy; `none` keeps the detector's own subpixel
         /// localizer.
         #[arg(long)]
         refiner: Option<String>,
@@ -97,6 +109,7 @@ fn main() -> Result<()> {
     match cli.command {
         Commands::Run {
             config,
+            level,
             pyramid_levels,
             pyramid_min_size,
             refinement_radius,
@@ -115,7 +128,7 @@ fn main() -> Result<()> {
         } => {
             #[cfg(feature = "tracing")]
             init_tracing(json_trace);
-            let mut cfg = load_config(&config)?;
+            let mut cfg = load_config(&config, level)?;
             let overrides = DetectionOverrides {
                 pyramid_levels,
                 pyramid_min_size,
@@ -182,5 +195,27 @@ fn init_tracing(json: bool) {
             .with_timer(fmt::time::Uptime::default())
             .finish()
             .try_init();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn level_flag_parses_every_level() {
+        for (name, expected) in [
+            ("fast", Level::Fast),
+            ("balanced", Level::Balanced),
+            ("thorough", Level::Thorough),
+        ] {
+            let cli = Cli::try_parse_from(["chess-corners", "run", "c.json", "--level", name])
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            let Commands::Run { level, .. } = cli.command;
+            assert_eq!(level, Some(expected));
+        }
+        assert!(
+            Cli::try_parse_from(["chess-corners", "run", "c.json", "--level", "best"]).is_err()
+        );
     }
 }
