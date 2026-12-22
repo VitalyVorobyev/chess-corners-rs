@@ -271,7 +271,8 @@ struct Config {
     /// Default configuration: `balanced()`.
     static Config default_() noexcept { return from_c(cc_config_default()); }
     /// ChESS seeded at half resolution: the fastest level, for squares of
-    /// about 14 px and up. See `cc_config_fast()` for what it finds.
+    /// about 14 px and up. For ChArUco boards with squares below about 80 px
+    /// use `balanced()`. See `cc_config_fast()` for what it finds.
     static Config fast() noexcept { return from_c(cc_config_fast()); }
     /// ChESS at full resolution: the default level, for squares of about 7 px
     /// and up. See `cc_config_balanced()` for what it finds.
@@ -283,7 +284,9 @@ struct Config {
     /// The ChESS detector alone: single-scale, with no image refiner.
     static Config chess() noexcept { return from_c(cc_config_chess()); }
     /// Three-level coarse-to-fine ChESS preset without an image refiner.
-    [[deprecated("use Config::fast(), or Config::chess() with multiscale = 1")]]
+    [[deprecated(
+        "use Config::balanced(), or Config::fast() for chessboards with squares of 14 px or "
+        "more; to keep this exact config, set multiscale = 1 in Config::chess()")]]
     static Config chess_multiscale() noexcept { return from_c(cc_config_chess_multiscale()); }
     /// Single-scale Radon preset, with the saddle-point refiner.
     static Config radon() noexcept { return from_c(cc_config_radon()); }

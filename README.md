@@ -141,7 +141,8 @@ python tools/render_readme_warp_overlays.py
 ## Choosing Options
 
 Start with `DetectorConfig::balanced()`, the default. Use
-`DetectorConfig::fast()` when the squares are large enough for it, and
+`DetectorConfig::fast()` when the squares are large enough for it (about
+14 px on a chessboard, 80 px on a ChArUco board), and
 `DetectorConfig::thorough()` when they are too small for the default.
 
 Use the Radon presets when the ChESS ring response does not produce

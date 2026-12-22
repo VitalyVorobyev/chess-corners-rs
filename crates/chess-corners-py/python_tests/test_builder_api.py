@@ -90,7 +90,7 @@ def test_chess_preset_is_single_scale_chess_strategy():
 
 
 def test_chess_multiscale_preset_warns_and_is_the_config_its_message_names():
-    with pytest.warns(DeprecationWarning, match=r"use DetectorConfig\.fast\(\)"):
+    with pytest.warns(DeprecationWarning, match=r"use DetectorConfig\.balanced\(\)"):
         cfg = chess_corners.DetectorConfig.chess_multiscale()
     assert cfg.to_dict() == {**CHESS, "multiscale": _pyramid(3)}
     named = chess_corners.DetectorConfig.chess().with_multiscale(

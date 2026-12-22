@@ -250,7 +250,8 @@ impl DetectorConfig {
     ///   every tested pose. ChArUco boards need larger squares, because the
     ///   marker border falls inside the detector's sampling ring: on real ones
     ///   it finds 98%, 82%, 5% and 3% of the corners at squares of 87, 43, 22
-    ///   and 11 px.
+    ///   and 11 px. For ChArUco squares below about 80 px use
+    ///   [`Self::balanced`].
     /// - **Position error:** about 0.014 px RMS per axis on sharp synthetic
     ///   boards and 0.025 px under that blur, as [`Self::balanced`].
     /// - **Cost:** the detector scans a quarter of the pixels, plus the
@@ -347,7 +348,8 @@ impl DetectorConfig {
     /// Three-level coarse-to-fine ChESS preset without an image refiner.
     #[deprecated(
         since = "2.2.0",
-        note = "use `DetectorConfig::fast()`; to keep this exact config, use \
+        note = "use `DetectorConfig::balanced()`, or `DetectorConfig::fast()` for chessboards with \
+                squares of 14 px or more; to keep this exact config, use \
                 `DetectorConfig::chess().with_multiscale(MultiscaleConfig::pyramid_default())`"
     )]
     pub fn chess_multiscale() -> Self {

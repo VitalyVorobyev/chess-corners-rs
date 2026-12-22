@@ -192,7 +192,10 @@ impl ChessDetector {
     /// Create a detector with a three-level ChESS pyramid and no image
     /// refiner.
     ///
-    /// @deprecated Use `ChessDetector.withConfig(DetectorConfig.fast())`.
+    /// @deprecated Use `new ChessDetector()`, or
+    /// `ChessDetector.withConfig(DetectorConfig.fast())` for chessboards with
+    /// squares of 14 px or more. To keep this exact config, use
+    /// `ChessDetector.withConfig(DetectorConfig.chess().withMultiscale(MultiscaleConfig.pyramidDefault()))`.
     pub fn multiscale() -> Self {
         Self {
             inner: RsDetector::new(DetectorConfig::chess_multiscale().snapshot())

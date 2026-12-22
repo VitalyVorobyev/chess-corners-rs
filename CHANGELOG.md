@@ -81,8 +81,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Deprecated
 
 - `DetectorConfig::chess_multiscale()` in every binding, and
-  `ChessDetector.multiscale()` in WASM: use `fast()`. For the same config as
-  before, use `DetectorConfig::chess()` with
+  `ChessDetector.multiscale()` in WASM: use `balanced()`, or `fast()` for
+  chessboards with squares of 14 px or more. For the same config as before,
+  use `DetectorConfig::chess()` with
   `MultiscaleConfig::pyramid_default()`.
 - `upscale_bilinear_u8`, `UpscaleBuffers` and `rescale_descriptors_to_input`:
   set `DetectorConfig::upscale` instead, which also returns corners in input

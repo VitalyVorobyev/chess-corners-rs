@@ -114,8 +114,9 @@ impl DetectorConfig {
     /// It finds at least 99% of the corners of synthetic chessboards with
     /// squares of 14 px or more, sharp or under Gaussian blur of σ 1.5 px.
     /// ChArUco boards need larger squares: on real ones it finds 98%, 82%, 5%
-    /// and 3% of the corners at squares of 87, 43, 22 and 11 px. The position
-    /// error is about 0.014 px RMS per axis on sharp images and 0.025 px under
+    /// and 3% of the corners at squares of 87, 43, 22 and 11 px, so use
+    /// `DetectorConfig.balanced()` for ChArUco squares below about 80 px. The
+    /// position error is about 0.014 px RMS per axis on sharp images and 0.025 px under
     /// that blur. The detector scans a quarter of the pixels, plus a small
     /// window around each corner. JS: `DetectorConfig.fast()`.
     pub fn fast() -> Self {
@@ -160,7 +161,8 @@ impl DetectorConfig {
     /// Three-level coarse-to-fine ChESS preset without an image refiner.
     /// JS: `DetectorConfig.chessMultiscale()`.
     ///
-    /// @deprecated Use `DetectorConfig.fast()`. To keep this exact config, use
+    /// @deprecated Use `DetectorConfig.balanced()`, or `DetectorConfig.fast()`
+    /// for chessboards with squares of 14 px or more. To keep this exact config, use
     /// `DetectorConfig.chess().withMultiscale(MultiscaleConfig.pyramidDefault())`.
     #[wasm_bindgen(js_name = chessMultiscale)]
     pub fn chess_multiscale() -> Self {

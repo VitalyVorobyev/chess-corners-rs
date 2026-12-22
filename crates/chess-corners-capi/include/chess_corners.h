@@ -468,7 +468,8 @@ struct cc_config cc_config_default(void);
  * It finds at least 99% of the corners of synthetic chessboards with squares
  * of 14 px or more, sharp or under Gaussian blur of σ 1.5 px. ChArUco boards
  * need larger squares: on real ones it finds 98%, 82%, 5% and 3% of the
- * corners at squares of 87, 43, 22 and 11 px. The position error is about
+ * corners at squares of 87, 43, 22 and 11 px, so use `cc_config_balanced()`
+ * for ChArUco squares below about 80 px. The position error is about
  * 0.014 px RMS per axis on sharp images and 0.025 px under that blur. The
  * detector scans a quarter of the pixels, plus a small window around each
  * corner.
@@ -510,8 +511,9 @@ struct cc_config cc_config_chess(void);
 /**
  * Three-level coarse-to-fine ChESS preset without an image refiner.
  *
- * Deprecated: use `cc_config_fast()`. To keep this exact configuration, set
- * `multiscale = 1` in `cc_config_chess()`.
+ * Deprecated: use `cc_config_balanced()`, or `cc_config_fast()` for
+ * chessboards with squares of 14 px or more. To keep this exact configuration,
+ * set `multiscale = 1` in `cc_config_chess()`.
  */
 struct cc_config cc_config_chess_multiscale(void);
 

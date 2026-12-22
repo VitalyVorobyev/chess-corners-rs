@@ -267,7 +267,7 @@ no `exports` map, so any deep import path works.
 | Method | Description |
 |--------|-------------|
 | `new ChessDetector()` | Create detector with the default config, `DetectorConfig.balanced()` |
-| `ChessDetector.multiscale()` | Deprecated; use `ChessDetector.withConfig(DetectorConfig.fast())` |
+| `ChessDetector.multiscale()` | Deprecated; use `new ChessDetector()`, or `ChessDetector.withConfig(DetectorConfig.fast())` for chessboards with squares of 14 px or more |
 | `ChessDetector.withConfig(cfg)` | Create detector seeded from a typed `DetectorConfig` |
 | `detector.getConfig()` | Snapshot the live configuration as a `DetectorConfig` |
 | `detector.applyConfig(cfg)` | Replace the configuration with the given `DetectorConfig` |

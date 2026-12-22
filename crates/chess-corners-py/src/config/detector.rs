@@ -90,7 +90,8 @@ impl DetectorConfig {
     /// It finds at least 99% of the corners of synthetic chessboards with
     /// squares of 14 px or more, sharp or under Gaussian blur of σ 1.5 px.
     /// ChArUco boards need larger squares: on real ones it finds 98%, 82%, 5%
-    /// and 3% of the corners at squares of 87, 43, 22 and 11 px. The position
+    /// and 3% of the corners at squares of 87, 43, 22 and 11 px, so use
+    /// `balanced()` for ChArUco squares below about 80 px. The position
     /// error is about 0.014 px RMS per axis on sharp images and 0.025 px under
     /// that blur. The detector scans a quarter of the pixels, plus a small
     /// window around each corner.
@@ -137,11 +138,13 @@ impl DetectorConfig {
 
     /// Three-level coarse-to-fine ChESS preset without an image refiner.
     ///
-    /// Deprecated: use `fast()`. To keep this exact config, use
+    /// Deprecated: use `balanced()`, or `fast()` for chessboards with squares
+    /// of 14 px or more. To keep this exact config, use
     /// `chess().with_multiscale(MultiscaleConfig.pyramid_default())`.
     #[classmethod]
     #[pyo3(warn(
-        message = "DetectorConfig.chess_multiscale() is deprecated: use DetectorConfig.fast(); \
+        message = "DetectorConfig.chess_multiscale() is deprecated: use DetectorConfig.balanced(), \
+                   or DetectorConfig.fast() for chessboards with squares of 14 px or more; \
                    to keep this exact config, use \
                    DetectorConfig.chess().with_multiscale(MultiscaleConfig.pyramid_default())",
         category = PyDeprecationWarning
