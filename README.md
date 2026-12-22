@@ -128,11 +128,23 @@ python tools/render_readme_warp_overlays.py
 
 ## Performance
 
-`fast()` takes nearly as long as `balanced()`, `thorough()` several times as
-long, and the Radon detector several times as long again.
+`fast()` takes 10 to 30% less time than `balanced()`, `thorough()` 3 to 7 times
+as long as `balanced()`, and `radon()` 3 to 6 times as long as `thorough()`.
 
 <!-- level-timings:begin -->
+| Preset | small.png (720×540) | mid.png (1024×576) | large.png (2048×1536) |
+|--------|---:|---:|---:|
+| `fast()` | 0.21 ms, 5 corners | 0.51 ms, 77 corners | 4.22 ms, 548 corners |
+| `balanced()` | 1.34 ms, 204 corners | 0.73 ms, 80 corners | 4.86 ms, 584 corners |
+| `thorough()` | 3.89 ms, 193 corners | 4.93 ms, 85 corners | 28.39 ms, 588 corners |
+| `radon()` | 13.52 ms, 72 corners | 29.47 ms, 77 corners | 153.86 ms, 279 corners |
+| `radon_multiscale()` | 4.74 ms, 61 corners | 10.85 ms, 77 corners | 44.50 ms, 279 corners |
+
+Time of one `Detector::detect_u8` call, orientation fit included: median of 54 calls in a release build of 2.2.0 on Apple M4 Pro, 1 thread, crate features: `image`. A configuration that finds fewer corners also does less work on them.
 <!-- level-timings:end -->
+
+`small.png` is a ChArUco board with squares of about 41 px. That is below the
+80 px `fast()` needs on such boards, so it finds almost nothing there.
 
 [Part IX](book/src/part-09-benchmarks.md) covers accuracy under blur and noise,
 where the time goes, the feature flags, and how to measure on your machine.

@@ -22,7 +22,6 @@ none. **Deps** lists prerequisite IDs, which may be closed.
 | ID | Pri | Status | Milestone | Deps | Task |
 |----|-----|--------|-----------|------|------|
 | PERF-13 | P3 | todo | — | PERF-12 | Optional further optimizations if profiling justifies: Radon angular sampling @up=2; NMS O(W·H) scan; rayon 2D tiling for ChESS; SIMD prefix-sum for Radon SAT. |
-| PERF-15 | P2 | todo | 2.2 | PERF-19 | Publish the run times of the levels. On an idle machine: `cargo run --release -p chess-corners --example levels_report -- --out levels.json`, then `python3 tools/render_level_timings.py levels.json`, which fills the README, Part IX §9.8 and the performance page; they have no level times until then. The page's stage matrix (`scripts/gen-perf-data.sh`) is from 2026-06-29, before `PERF-20`: regenerate it too, and with default features, since the script defaults to `simd`. |
 | PERF-21 | P2 | todo | — | PERF-20 | Remove `compute_row_range_simd` if a kernel-only bench without `simd` confirms that it is dominated. The default kernel beats it on aarch64. On the x86-64 CI runner (PR #150) a whole `balanced` frame of the default build runs at 331 Mpix/s on `mid.png`, and the explicit kernel alone at about 250. Gate the kernel ids without `simd` too: today the default kernel, whose speed depends on auto-vectorization, is gated only end to end through `levels`. Also measure an npm build with `simd128` (response 4× faster under Node). |
 
 ## API — public API  ·  [design](design/api-v2.0.md)
