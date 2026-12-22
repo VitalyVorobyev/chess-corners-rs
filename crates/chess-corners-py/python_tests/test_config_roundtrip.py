@@ -231,12 +231,16 @@ def test_multiscale_unknown_bare_string_raises_clear_error():
 # ---------------------------------------------------------------------------
 
 
-def test_refiner_defaults_to_null_and_round_trips_both_variants():
-    cfg = chess_corners.DetectorConfig.radon()
+def test_no_refiner_is_null_and_both_variants_round_trip():
+    cfg = chess_corners.DetectorConfig.chess()
     assert json.loads(cfg.to_json())["refiner"] is None
     assert chess_corners.DetectorConfig.from_json(cfg.to_json()).refiner is None
-    # An absent key also means no refiner.
-    assert chess_corners.DetectorConfig.from_dict({}).refiner is None
+    # An absent key is the default refiner; only `null` is none.
+    data = cfg.to_dict()
+    del data["refiner"]
+    default = chess_corners.DetectorConfig().refiner
+    assert default is not None
+    assert chess_corners.DetectorConfig.from_dict(data).refiner == default
 
     sp = chess_corners.SaddlePointConfig()
     sp.max_offset = 0.75

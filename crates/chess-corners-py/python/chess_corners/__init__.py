@@ -5,7 +5,7 @@ The config classes (`DetectorConfig`, `ChessConfig`, `RadonConfig`,
 (`ChessRing`, `PeakFitMode`, `OrientationMethod`) are native PyO3
 types defined in the compiled `_native` extension. They expose
 attribute access, classmethod factories
-(`DetectorConfig.multiscale()`, `MultiscaleConfig.pyramid(...)`,
+(`DetectorConfig.balanced()`, `MultiscaleConfig.pyramid(...)`,
 `ImageRefiner.saddle_point(cfg)`), and `to_dict` / `from_dict` /
 `to_json` / `from_json` helpers.
 

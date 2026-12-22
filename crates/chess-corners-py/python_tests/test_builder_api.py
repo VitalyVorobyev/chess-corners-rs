@@ -1,7 +1,8 @@
 """Tests for the ergonomic builder surface on DetectorConfig.
 
 Covers:
-- Preset classmethods: chess(), chess_multiscale(), radon(), radon_multiscale()
+- Preset classmethods: fast(), balanced(), thorough(), chess(), radon(),
+  radon_multiscale() and the deprecated chess_multiscale()
 - Top-level chainable builders: with_threshold, with_multiscale, with_upscale,
   with_orientation_method, with_merge_radius
 - Strategy-nested builders: with_chess(**kwargs), with_radon(**kwargs)
@@ -18,28 +19,98 @@ import chess_corners
 # ---------------------------------------------------------------------------
 
 
+CHESS = {
+    "strategy": {"chess": {"ring": "canonical", "center_of_mass": {"radius": 2}}},
+    "threshold": 30.0,
+    "detection": {"nms_radius": 2, "min_cluster_size": 2},
+    "multiscale": {"single_scale": None},
+    "upscale": {"disabled": None},
+    "orientation_method": "ring_fit",
+    "merge_radius": 3.0,
+    "uncertainty": {"off": None},
+    "refiner": None,
+}
+
+
+def _pyramid(levels: int) -> dict:
+    return {"pyramid": {"levels": levels, "min_size": 128, "refinement_radius": 3}}
+
+
+def _saddle_point(radius: int) -> dict:
+    return chess_corners.ImageRefiner.saddle_point(_saddle_config(radius)).to_dict()
+
+
+def _saddle_config(radius: int) -> chess_corners.SaddlePointConfig:
+    cfg = chess_corners.SaddlePointConfig()
+    cfg.radius = radius
+    return cfg
+
+
+BALANCED = {**CHESS, "refiner": _saddle_point(3)}
+LEVELS = {
+    "fast": {**BALANCED, "multiscale": _pyramid(2)},
+    "balanced": BALANCED,
+    "thorough": {
+        **CHESS,
+        "strategy": {
+            "chess": {
+                **CHESS["strategy"]["chess"],
+                "on_refiner_reject": "keep_center_of_mass",
+            }
+        },
+        "upscale": {"fixed": 2},
+        "refiner": _saddle_point(2),
+    },
+    "chess": CHESS,
+}
+
+
+@pytest.mark.parametrize("name", LEVELS)
+def test_chess_presets_are_the_library_presets(name):
+    cfg = getattr(chess_corners.DetectorConfig, name)()
+    assert cfg.to_dict() == LEVELS[name]
+    assert chess_corners.DetectorConfig.from_dict(cfg.to_dict()).to_dict() == LEVELS[name]
+    assert chess_corners.DetectorConfig.from_json(cfg.to_json()).to_dict() == LEVELS[name]
+
+
+def test_default_is_balanced():
+    for cfg in (
+        chess_corners.DetectorConfig(),
+        chess_corners.Detector().config(),
+        chess_corners.DetectorConfig.from_dict({}),
+        chess_corners.DetectorConfig.from_json("{}"),
+    ):
+        assert cfg.to_dict() == BALANCED
+
+
 def test_chess_preset_is_single_scale_chess_strategy():
     cfg = chess_corners.DetectorConfig.chess()
     assert cfg.strategy.kind == "chess"
     assert cfg.multiscale.kind == "single_scale"
 
 
-def test_chess_multiscale_preset_is_pyramid_chess_strategy():
-    cfg = chess_corners.DetectorConfig.chess_multiscale()
-    assert cfg.strategy.kind == "chess"
-    assert cfg.multiscale.kind == "pyramid"
+def test_chess_multiscale_preset_warns_and_is_the_config_its_message_names():
+    with pytest.warns(DeprecationWarning, match=r"use DetectorConfig\.fast\(\)"):
+        cfg = chess_corners.DetectorConfig.chess_multiscale()
+    assert cfg.to_dict() == {**CHESS, "multiscale": _pyramid(3)}
+    named = chess_corners.DetectorConfig.chess().with_multiscale(
+        chess_corners.MultiscaleConfig.pyramid_default()
+    )
+    assert cfg.to_dict() == named.to_dict()
 
 
 def test_radon_preset_is_single_scale_radon_strategy():
     cfg = chess_corners.DetectorConfig.radon()
     assert cfg.strategy.kind == "radon"
     assert cfg.multiscale.kind == "single_scale"
+    assert cfg.refiner == chess_corners.ImageRefiner.saddle_point()
 
 
 def test_radon_multiscale_preset_is_pyramid_radon_strategy():
     cfg = chess_corners.DetectorConfig.radon_multiscale()
     assert cfg.strategy.kind == "radon"
-    assert cfg.multiscale.kind == "pyramid"
+    assert cfg.to_dict()["multiscale"] == _pyramid(2)
+    assert cfg.refiner == chess_corners.ImageRefiner.saddle_point()
 
 
 # ---------------------------------------------------------------------------
@@ -53,6 +124,10 @@ def test_pyramid_default_has_expected_fields():
     assert ms.levels == 3
     assert ms.min_size == 128
     assert ms.refinement_radius == 3
+    # `pyramid()` and an empty payload have the same defaults.
+    assert chess_corners.MultiscaleConfig.pyramid().to_dict() == ms.to_dict()
+    empty = chess_corners.MultiscaleConfig.from_dict({"pyramid": {}})
+    assert empty.to_dict() == ms.to_dict()
 
 
 # ---------------------------------------------------------------------------
@@ -115,7 +190,7 @@ def test_with_merge_radius_updates_value():
 def test_chainable_form_produces_expected_nested_values():
     """Chaining with_threshold then with_chess produces correct nested state."""
     cfg = (
-        chess_corners.DetectorConfig.chess_multiscale()
+        chess_corners.DetectorConfig.fast()
         .with_threshold(0.12)
         .with_chess(ring=chess_corners.ChessRing.BROAD)
         .with_refiner(chess_corners.ImageRefiner.saddle_point())

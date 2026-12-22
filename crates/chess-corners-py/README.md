@@ -15,9 +15,8 @@ import chess_corners
 
 img = np.zeros((128, 128), dtype=np.uint8)
 
-cfg = chess_corners.DetectorConfig.chess_multiscale()
+cfg = chess_corners.DetectorConfig.balanced()  # the default; also fast() and thorough()
 cfg.threshold = 60.0  # ChESS: absolute floor on the raw response (default 30)
-cfg.refiner = chess_corners.ImageRefiner.saddle_point()
 
 detector = chess_corners.Detector(cfg)
 det = detector.detect(img)
@@ -58,11 +57,24 @@ The rows are sorted deterministically by `response` descending, then `x`, then `
 
 `DetectorConfig` is strategy-typed: detector-specific tuning lives
 inside a `DetectionStrategy` variant. Top-level fields are
-`threshold`, `multiscale`, `upscale`, `orientation_method`, and
-`merge_radius`.
+`threshold`, `detection`, `multiscale`, `upscale`, `orientation_method`,
+`merge_radius`, `uncertainty` and `refiner`.
+
+Start from a preset:
+
+| Preset | Detector |
+|--------|----------|
+| `DetectorConfig.fast()` | ChESS seeded at half resolution, for chessboard squares of about 14 px and up |
+| `DetectorConfig.balanced()` | ChESS at full resolution, for 7 px and up; the default |
+| `DetectorConfig.thorough()` | ChESS at double resolution (4× the pixels), for 5 px and up |
+| `DetectorConfig.chess()` | ChESS at full resolution without an image refiner |
+| `DetectorConfig.radon()`, `DetectorConfig.radon_multiscale()` | Radon, single-scale or on a 2-level pyramid |
+
+A slower level finds smaller squares; it does not place corners more
+accurately. ChArUco boards need larger squares than plain chessboards.
 
 ```python
-cfg = chess_corners.DetectorConfig.chess()  # ChESS, no pyramid
+cfg = chess_corners.DetectorConfig.balanced()
 cfg.threshold = 60.0  # plain float; ChESS = absolute response floor (default 30), Radon = fraction of per-frame max (default 0.28)
 cfg.merge_radius = 3.0
 
@@ -90,17 +102,17 @@ named fields replaced:
 
 ```python
 cfg = (
-    chess_corners.DetectorConfig.chess_multiscale()
+    chess_corners.DetectorConfig.balanced()
     .with_chess(ring=chess_corners.ChessRing.BROAD)
     .with_detection(nms_radius=2, min_cluster_size=2)
     .with_refiner(chess_corners.ImageRefiner.saddle_point())
 )
 ```
 
-By default each detector keeps its own localizer: the center of mass on
+Each detector has its own localizer: the center of mass on
 the ChESS response (tuned by `cfg.strategy.chess.center_of_mass`) or the
 peak fit on the Radon response. `cfg.refiner` replaces it with an image
-refiner, `ImageRefiner.saddle_point(cfg=None)`, set with `with_refiner(...)` / `cfg.refiner = ...` and cleared with
+refiner, which every preset but `chess()` sets: `ImageRefiner.saddle_point(cfg=None)`, set with `with_refiner(...)` / `cfg.refiner = ...` and cleared with
 `without_refiner()` / `cfg.refiner = None`. It is independent of the
 detector, so it survives `with_chess` / `with_radon`.
 
@@ -158,7 +170,7 @@ Every public config object supports:
 Example:
 
 ```python
-cfg = chess_corners.DetectorConfig.chess_multiscale()
+cfg = chess_corners.DetectorConfig.fast()
 text = cfg.to_json(indent=2)
 restored = chess_corners.DetectorConfig.from_json(text)
 
@@ -220,6 +232,10 @@ Switch to the Radon strategy by replacing the `strategy` object and setting the 
   "detection": { "nms_radius": 4, "min_cluster_size": 2 }
 }
 ```
+
+Every key is optional, and an absent key takes the value of
+`DetectorConfig.balanced()`. So an absent `refiner` is the saddle-point refiner
+with radius 3; `null` is none.
 
 Unknown keys, and integers outside a field's range, are rejected with a
 `ConfigError` that names the key. `Detector(cfg)` and `apply_config(cfg)`

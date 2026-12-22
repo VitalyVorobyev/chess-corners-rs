@@ -28,7 +28,7 @@ def load_grayscale_image(path: Path) -> np.ndarray:
 
 
 def build_chess_config() -> chess_corners.DetectorConfig:
-    cfg = chess_corners.DetectorConfig.chess_multiscale()
+    cfg = chess_corners.DetectorConfig.chess()
 
     # Strategy-specific knobs live inside ChessConfig.
     cfg.strategy.chess.ring = chess_corners.ChessRing.BROAD

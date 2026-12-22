@@ -136,6 +136,10 @@ class MultiscaleConfig:
     @classmethod
     def single_scale(cls) -> "MultiscaleConfig": ...
     @classmethod
+    def pyramid_default(cls) -> "MultiscaleConfig":
+        """``pyramid()`` with every argument at its default."""
+        ...
+    @classmethod
     def pyramid(
         cls, *, levels: int = ..., min_size: int = ..., refinement_radius: int = ...
     ) -> "MultiscaleConfig": ...
@@ -272,16 +276,72 @@ class DetectorConfig:
     merge_radius: float
     uncertainty: Uncertainty
     refiner: Optional[ImageRefiner]
-    def __init__(self) -> None: ...
+    def __init__(self) -> None:
+        """The default configuration, :meth:`balanced`."""
+        ...
     @classmethod
-    def chess(cls) -> "DetectorConfig": ...
+    def fast(cls) -> "DetectorConfig":
+        """ChESS seeded at half resolution: the fastest level, for squares of
+        about 14 px and up.
+
+        It finds at least 99% of the corners of synthetic chessboards with
+        squares of 14 px or more, sharp or under Gaussian blur of σ 1.5 px.
+        ChArUco boards need larger squares: on real ones it finds 98%, 82%,
+        5% and 3% of the corners at squares of 87, 43, 22 and 11 px. The
+        position error is about 0.014 px RMS per axis on sharp images and
+        0.025 px under that blur. The detector scans a quarter of the pixels,
+        plus a small window around each corner."""
+        ...
     @classmethod
-    def chess_multiscale(cls) -> "DetectorConfig": ...
+    def balanced(cls) -> "DetectorConfig":
+        """ChESS at full resolution: the default level, for squares of about
+        7 px and up.
+
+        It finds at least 99% of the corners of synthetic chessboards with
+        squares of 7 px or more, sharp or under Gaussian blur of σ 1.5 px.
+        ChArUco boards need larger squares: on real ones it finds 99%, 100%,
+        82% and 3% of the corners at squares of 87, 43, 22 and 11 px. The
+        position error is about 0.014 px RMS per axis on sharp images and
+        0.025 px under that blur. The detector scans every pixel once."""
+        ...
     @classmethod
-    def radon(cls) -> "DetectorConfig": ...
+    def thorough(cls) -> "DetectorConfig":
+        """ChESS at double resolution: the slowest level, for squares of about
+        5 px and up.
+
+        It finds at least 99% of the corners of synthetic chessboards with
+        squares of 5 px or more, sharp or under Gaussian blur of σ 1.5 px.
+        ChArUco boards need larger squares: on real ones it finds 96%, 100%,
+        100% and 80% of the corners at squares of 87, 43, 22 and 11 px. The
+        position error is about 0.014 px RMS per axis on sharp images and
+        0.035 px under that blur: the extra work finds smaller squares, not
+        better positions. The detector processes 4 times the pixels of
+        :meth:`balanced`."""
+        ...
     @classmethod
-    def radon_multiscale(cls) -> "DetectorConfig": ...
-    def with_threshold(self, value: float) -> "DetectorConfig": ...
+    def chess(cls) -> "DetectorConfig":
+        """The ChESS detector alone: single-scale, with no image refiner."""
+        ...
+    @classmethod
+    def chess_multiscale(cls) -> "DetectorConfig":
+        """Three-level coarse-to-fine ChESS preset without an image refiner.
+
+        .. deprecated:: 2.2.0
+            Use :meth:`fast`. To keep this exact config, use
+            ``chess().with_multiscale(MultiscaleConfig.pyramid_default())``.
+            Raises a ``DeprecationWarning``."""
+        ...
+    @classmethod
+    def radon(cls) -> "DetectorConfig":
+        """Whole-image Radon detector preset, with the saddle-point refiner at
+        its default radius."""
+        ...
+    @classmethod
+    def radon_multiscale(cls) -> "DetectorConfig":
+        """Two-level coarse-to-fine Radon preset, with the saddle-point refiner
+        at its default radius."""
+        ...
+    def with_threshold(self, threshold: float) -> "DetectorConfig": ...
     def with_multiscale(self, multiscale: MultiscaleConfig) -> "DetectorConfig": ...
     def with_upscale(self, upscale: UpscaleConfig) -> "DetectorConfig": ...
     def with_orientation_method(self, method: OrientationMethod) -> "DetectorConfig": ...

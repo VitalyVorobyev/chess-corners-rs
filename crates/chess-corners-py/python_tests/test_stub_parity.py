@@ -1,52 +1,21 @@
-"""Parity guard: every public callable on chess_corners.Detector at runtime
-must have a matching ``def <name>`` entry in the shipped ``__init__.pyi``
-stub.  Catches future stub drift without any third-party dependencies.
+"""Parity guard: the shipped ``__init__.pyi`` stub declares the same public names
+as the runtime package, class by class, with the same parameter names. It needs
+no third-party dependency.
 """
 
+import ast
 import inspect
-import re
 from pathlib import Path
 
 import chess_corners
+import pytest
 
-
-def _runtime_detector_methods() -> set[str]:
-    """Return the set of public callable names on Detector.
-
-    Includes ``__init__``; excludes all other dunder names.
-    """
-    names: set[str] = set()
-    for name in dir(chess_corners.Detector):
-        if name.startswith("__") and name.endswith("__") and name != "__init__":
-            continue
-        try:
-            attr = getattr(chess_corners.Detector, name)
-        except AttributeError:
-            continue
-        if callable(attr):
-            names.add(name)
-    return names
-
-
-def _stub_detector_method_names(pyi_text: str) -> set[str]:
-    """Parse the ``class Detector:`` block in *pyi_text* and collect
-    ``def <name>`` entries.
-    """
-    # Find the start of 'class Detector:'
-    class_match = re.search(r"^class Detector:", pyi_text, re.MULTILINE)
-    if class_match is None:
-        raise AssertionError("class Detector: not found in .pyi stub")
-
-    # Slice from that line to either the next top-level 'class ' or EOF
-    block_start = class_match.start()
-    next_class = re.search(r"^class ", pyi_text[class_match.end():], re.MULTILINE)
-    if next_class is not None:
-        block_end = class_match.end() + next_class.start()
-    else:
-        block_end = len(pyi_text)
-
-    detector_block = pyi_text[block_start:block_end]
-    return set(re.findall(r"^\s+def (\w+)", detector_block, re.MULTILINE))
+CLASSES = [
+    name
+    for name in chess_corners.__all__
+    if inspect.isclass(getattr(chess_corners, name))
+]
+FUNCTIONS = sorted(set(chess_corners.__all__) - set(CLASSES))
 
 
 def _locate_pyi() -> Path:
@@ -82,20 +51,80 @@ def _locate_pyi() -> Path:
     )
 
 
-def test_detector_stub_covers_all_runtime_methods() -> None:
-    """Every public callable on the runtime Detector class must appear in the
-    stub's ``class Detector:`` block as a ``def <name>`` entry.
-    """
-    pyi_path = _locate_pyi()
-    pyi_text = pyi_path.read_text(encoding="utf-8")
+STUB = ast.parse(_locate_pyi().read_text(encoding="utf-8"))
 
-    runtime_methods = _runtime_detector_methods()
-    stub_methods = _stub_detector_method_names(pyi_text)
 
-    missing = runtime_methods - stub_methods
-    assert not missing, (
-        f"Runtime Detector methods not documented in {pyi_path}:\n"
-        + "\n".join(f"  - {m}" for m in sorted(missing))
-        + "\nAdd the missing method(s) to the 'class Detector:' block in "
-        "__init__.pyi to keep the stub in sync."
-    )
+def _stub_node(kind: type, name: str) -> ast.AST:
+    nodes = [n for n in STUB.body if isinstance(n, kind) and n.name == name]
+    assert len(nodes) == 1, f"{name}: {len(nodes)} stub entries, expected one"
+    return nodes[0]
+
+
+def _stub_members(name: str) -> dict[str, ast.AST]:
+    """Public members of a stub class: methods, properties, annotated
+    attributes and enum members."""
+    members: dict[str, ast.AST] = {}
+    for node in _stub_node(ast.ClassDef, name).body:
+        if isinstance(node, ast.FunctionDef):
+            members[node.name] = node
+        elif isinstance(node, ast.AnnAssign):
+            members[node.target.id] = node
+        elif isinstance(node, ast.Assign):
+            members.update((target.id, node) for target in node.targets)
+    return {n: node for n, node in members.items() if not n.startswith("_")}
+
+
+def _runtime_members(name: str) -> set[str]:
+    cls = getattr(chess_corners, name)
+    return {n for n in vars(cls) if not n.startswith("_")}
+
+
+def _stub_parameters(node: ast.FunctionDef) -> list[str]:
+    a = node.args
+    rest = [p for p in (a.vararg, a.kwarg) if p is not None]
+    names = [p.arg for p in [*a.posonlyargs, *a.args, *a.kwonlyargs, *rest]]
+    return [n for n in names if n not in ("self", "cls")]
+
+
+def _runtime_parameters(function: object) -> list[str]:
+    names = inspect.signature(function).parameters
+    return [n for n in names if n not in ("self", "cls")]
+
+
+@pytest.mark.parametrize("name", CLASSES)
+def test_stub_class_has_the_runtime_members(name: str) -> None:
+    stub, runtime = set(_stub_members(name)), _runtime_members(name)
+    assert not runtime - stub, f"{name}: missing from the stub"
+    assert not stub - runtime, f"{name}: in the stub but not at runtime"
+
+
+@pytest.mark.parametrize("name", CLASSES)
+def test_stub_methods_have_the_runtime_parameters(name: str) -> None:
+    cls = getattr(chess_corners, name)
+    for member, node in _stub_members(name).items():
+        if isinstance(node, ast.FunctionDef) and callable(getattr(cls, member)):
+            assert _stub_parameters(node) == _runtime_parameters(
+                getattr(cls, member)
+            ), f"{name}.{member}"
+
+
+@pytest.mark.parametrize("name", CLASSES)
+def test_stub_constructors_have_the_runtime_parameters(name: str) -> None:
+    for node in _stub_node(ast.ClassDef, name).body:
+        if isinstance(node, ast.FunctionDef) and node.name == "__init__":
+            assert _stub_parameters(node) == _runtime_parameters(
+                getattr(chess_corners, name)
+            )
+
+
+@pytest.mark.parametrize("name", FUNCTIONS)
+def test_stub_functions_have_the_runtime_parameters(name: str) -> None:
+    node = _stub_node(ast.FunctionDef, name)
+    assert _stub_parameters(node) == _runtime_parameters(getattr(chess_corners, name))
+
+
+def test_stub_declares_nothing_else() -> None:
+    declared = {
+        n.name for n in STUB.body if isinstance(n, (ast.ClassDef, ast.FunctionDef))
+    }
+    assert declared == set(chess_corners.__all__)

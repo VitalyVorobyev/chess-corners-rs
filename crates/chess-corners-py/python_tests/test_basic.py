@@ -76,8 +76,9 @@ def test_image_refiner_variant_and_payload():
     assert chess_corners.ImageRefiner.saddle_point() == chess_corners.ImageRefiner.saddle_point()
 
 
-def test_image_refiner_is_off_by_default_and_settable():
-    cfg = chess_corners.DetectorConfig()
+def test_image_refiner_is_settable():
+    assert chess_corners.DetectorConfig().refiner.payload.radius == 3
+    cfg = chess_corners.DetectorConfig.chess()
     assert cfg.refiner is None
     cfg = cfg.with_refiner(chess_corners.ImageRefiner.saddle_point())
     assert cfg.refiner.kind == "saddle_point"
@@ -95,7 +96,7 @@ def test_chess_center_of_mass_is_mutated_in_place():
 
 
 def test_config_roundtrip_and_print_helpers():
-    cfg = chess_corners.DetectorConfig.chess_multiscale()
+    cfg = chess_corners.DetectorConfig.fast()
     cfg.strategy.chess.ring = chess_corners.ChessRing.BROAD
     cfg.threshold = 4.5
     saddle = chess_corners.SaddlePointConfig()
@@ -243,10 +244,10 @@ def test_multiscale_tagged_class_single_scale():
 def test_multiscale_tagged_class_pyramid():
     """Multiscale pyramid variant exposes its tuning fields."""
 
-    cfg = chess_corners.DetectorConfig.chess_multiscale()
+    cfg = chess_corners.DetectorConfig.fast()
     ms = cfg.multiscale
     assert ms.kind == "pyramid"
-    assert ms.levels == 3
+    assert ms.levels == 2
     assert ms.min_size == 128
     assert ms.refinement_radius == 3
 
