@@ -1,19 +1,66 @@
 name: ci
 
+# Pull requests run on Linux (x86-64 and ARM). Windows and macOS run on every push
+# to main and on a manual run, which also works on a branch:
+# `gh workflow run ci.yml --ref <branch>`. A release tag points at a commit of main,
+# which has already run here, so tags do not run it again.
 on:
   push:
     branches: [ main ]
-    tags: [ '*' ]
   pull_request:
     branches: [ main ]
+  workflow_dispatch:
+
+# A new push to a pull request supersedes its running checks; every commit of main
+# finishes.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # A pull request that changes only documentation runs the `docs` job alone. A path
+  # that is not listed here counts as code. The READMEs under crates/ are not listed:
+  # the wheel smoke test runs the example of one.
+  changes:
+    name: Changed paths
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      # A pull request is checked out as its merge commit: HEAD^1 is the base.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+
+      - name: Is there more than documentation
+        id: filter
+        env:
+          EVENT: ${{ github.event_name }}
+          DOCS: '^(docs/|book/|\.github/pages/|\.claude/|[^/]+\.md$)'
+        run: |
+          code=true
+          if [ "$EVENT" = pull_request ]; then
+            files=$(git diff --name-only --no-renames HEAD^1 HEAD)
+            echo "$files"
+            if [ -n "$files" ] && ! grep -qvE "$DOCS" <<<"$files"; then
+              code=false
+            fi
+          fi
+          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+
   test:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest", "windows-latest", "macos-latest"]') }}
         toolchain: [stable, nightly]
+        # The SIMD kernels need nightly and compile to different code on ARM.
+        include:
+          - os: ubuntu-24.04-arm
+            toolchain: nightly
 
     steps:
       - uses: actions/checkout@v7
@@ -37,10 +84,6 @@ jobs:
         with:
           cache-bin: false
           cache-on-failure: true
-
-      - name: check documented crate versions
-        if: matrix.os == 'ubuntu-latest' && matrix.toolchain == 'stable'
-        run: python3 tools/check_doc_versions.py
 
       - name: fmt
         if: matrix.toolchain == 'stable'
@@ -102,6 +145,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: check documented crate versions
+        run: python3 tools/check_doc_versions.py
+
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@master
         with:
@@ -130,6 +176,8 @@ jobs:
         run: mdbook build book
 
   msrv:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: MSRV check (Rust 1.91)
     runs-on: ubuntu-latest
 
@@ -161,6 +209,8 @@ jobs:
         run: cargo test --workspace
 
   python-build-smoke:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: Build wheel smoke test (linux)
     runs-on: ubuntu-latest
     steps:
@@ -192,6 +242,8 @@ jobs:
           python readme_example.py
 
   wasm-build-smoke:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: Build WASM smoke test
     runs-on: ubuntu-latest
     steps:
@@ -257,6 +309,8 @@ jobs:
           rm pack.json
 
   python:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: Python bindings test suite
     runs-on: ubuntu-latest
     steps:
@@ -299,6 +353,8 @@ jobs:
           pytest crates/chess-corners-py/python_tests -q
 
   wasm-check:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: WASM test compile-check
     runs-on: ubuntu-latest
     steps:

@@ -26,6 +26,17 @@ name: bench-gate
 on:
   pull_request:
     branches: [ main ]
+    # Nothing here reaches a gated bench; any other path runs the gate.
+    paths-ignore:
+      - "docs/**"
+      - "book/**"
+      - "demo/**"
+      - ".github/pages/**"
+      - ".claude/**"
+      - "*.md"
+      - "crates/chess-corners-py/**"
+      - "crates/chess-corners-wasm/**"
+      - "crates/chess-corners-capi/**"
 
 permissions:
   contents: read
