@@ -201,7 +201,7 @@ impl Score {
     }
 
     fn mean_of(&self, sum: f64) -> Option<f64> {
-        (!self.errors.is_empty()).then(|| sum / self.errors.len() as f64)
+        (!self.errors.is_empty()).then_some(sum / self.errors.len() as f64)
     }
 }
 
