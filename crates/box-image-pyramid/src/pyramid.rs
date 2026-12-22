@@ -352,7 +352,11 @@ fn downsample_row_simd(row0: &[u8], row1: &[u8], dst_row: &mut [u8]) {
 
     // Tail
     if x_out < dst_row.len() {
-        downsample_row_scalar(row0, row1, &mut dst_row[x_out..]);
+        downsample_row_scalar(
+            &row0[2 * x_out..],
+            &row1[2 * x_out..],
+            &mut dst_row[x_out..],
+        );
     }
 }
 
@@ -394,6 +398,21 @@ mod tests {
         downsample_2x_box(src.as_view(), &mut dst);
         let expected = reference_downsample(&src);
         assert_eq!(dst.data, expected.data);
+    }
+
+    /// Widths on both sides of a multiple of the SIMD lane count: the columns
+    /// left over after the last full vector come from their own source pixels.
+    #[test]
+    fn downsample_matches_reference_at_every_row_length() {
+        for width in 2..100 {
+            let mut src = ImageBuffer::new(width, 6);
+            for (i, p) in src.data.iter_mut().enumerate() {
+                *p = (i * 37 % 251) as u8;
+            }
+            let mut dst = ImageBuffer::new(width / 2, 3);
+            downsample_2x_box(src.as_view(), &mut dst);
+            assert_eq!(dst.data, reference_downsample(&src).data, "width {width}");
+        }
     }
 
     #[test]
