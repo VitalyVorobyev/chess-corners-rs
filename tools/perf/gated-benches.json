@@ -4,7 +4,7 @@
     "committed baseline snapshot (PERF-09). Consumed by tools/perf/gate.py and",
     "the .github/workflows/bench-gate.yml workflow.",
     "",
-    "Only a CURATED, deterministic, low-variance subset of the 10 Criterion",
+    "Only a CURATED, deterministic, low-variance subset of the Criterion",
     "benches is gated. The subset was chosen from measured same-runner",
     "head-vs-head (no-op) deltas: every id below moved < 1.5% across two",
     "back-to-back runs, so a 2% gate does not false-fail on them. Sub-millisecond",
@@ -23,7 +23,9 @@
     "(Off vs Propagated, single and multiscale) on the real mid/large images,",
     "which guard the default-on position-covariance cost, and noise_estimate",
     "(the per-frame noise estimate) is gated on all three real images.",
-    "The pipeline ids are end-to-end and noisier than the kernels: the gate",
+    "The levels bench (each speed/accuracy level on the three real images) is",
+    "gated in full, so a change in the levels' relative cost shows up here.",
+    "The pipeline and levels ids are end-to-end and noisier than the kernels: the gate",
     "supports one global threshold only, so a pipeline id can trip the 2%",
     "budget on jitter alone. The gate is advisory (continue-on-error), so",
     "treat a lone pipeline-id failure as a prompt to re-run, not a proof.",
@@ -64,6 +66,23 @@
         "chess_pipeline_real/single/propagated/large.png",
         "chess_pipeline_real/multiscale/off/large.png",
         "chess_pipeline_real/multiscale/propagated/large.png"
+      ]
+    },
+    {
+      "crate": "chess-corners",
+      "bench": "levels",
+      "features": [],
+      "filter": "levels/",
+      "ids": [
+        "levels/fast/small.png",
+        "levels/balanced/small.png",
+        "levels/thorough/small.png",
+        "levels/fast/mid.png",
+        "levels/balanced/mid.png",
+        "levels/thorough/mid.png",
+        "levels/fast/large.png",
+        "levels/balanced/large.png",
+        "levels/thorough/large.png"
       ]
     },
     {
