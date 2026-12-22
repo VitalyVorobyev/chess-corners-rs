@@ -12,11 +12,15 @@ keywords = ["chessboard", "chess-corners", "corner-detection", "computer-vision"
 categories.workspace = true
 readme = "README.md"
 autobins = false
-# bench_sweep is a heavyweight dev/accuracy-sweep tool that imports
-# chess_corners_testutil (path-only, stripped from the published manifest).
-# Exclude it from the package so `cargo publish` verification doesn't break;
-# it remains auto-discovered and runnable in-workspace.
-exclude = ["examples/bench_sweep.rs", "examples/orientation_sigma_study.rs"]
+# These are heavyweight dev/accuracy tools that import chess_corners_testutil
+# (path-only, stripped from the published manifest). Exclude them from the
+# package so `cargo publish` verification doesn't break; they remain
+# auto-discovered and runnable in-workspace.
+exclude = [
+  "examples/bench_sweep.rs",
+  "examples/levels_report.rs",
+  "examples/orientation_sigma_study.rs",
+]
 
 [lib]
 name = "chess_corners"
@@ -87,6 +91,11 @@ required-features = []
 
 [[bench]]
 name = "chess_pipeline"
+harness = false
+required-features = []
+
+[[bench]]
+name = "levels"
 harness = false
 required-features = []
 
