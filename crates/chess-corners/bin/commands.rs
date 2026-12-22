@@ -3,15 +3,34 @@
 //! These functions wire up I/O (load image, JSON/PNG output) around the
 //! detector APIs so both the CLI and examples can share the same behavior.
 
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 use chess_corners::{
     AxisEstimate, ChessConfig, ChessRing, CornerDescriptor, DetectionStrategy, Detector,
     DetectorConfig, ImageRefiner, MultiscaleConfig, OnRefinerReject, UpscaleConfig,
 };
+use clap::ValueEnum;
 use image::{ImageBuffer, ImageReader, Luma};
 use log::info;
 use serde::{Deserialize, Serialize};
 use std::{fs::File, io::Write, path::Path, path::PathBuf};
+
+/// Speed/accuracy level selector exposed by the CLI (`--level`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum Level {
+    Fast,
+    Balanced,
+    Thorough,
+}
+
+impl Level {
+    fn detector_config(self) -> DetectorConfig {
+        match self {
+            Self::Fast => DetectorConfig::fast(),
+            Self::Balanced => DetectorConfig::balanced(),
+            Self::Thorough => DetectorConfig::thorough(),
+        }
+    }
+}
 
 /// Image-refiner selector exposed by the CLI (`--refiner`), with default
 /// tuning. `none` keeps the detector's own subpixel localizer.
@@ -34,21 +53,57 @@ impl RefinerSel {
 /// The CLI's JSON config file: the run's I/O settings plus the detector
 /// configuration nested under `detector`. Unknown keys are rejected at
 /// every level.
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+struct ConfigFile {
+    image: PathBuf,
+    output_json: Option<PathBuf>,
+    output_png: Option<PathBuf>,
+    log_level: Option<String>,
+    detector: Option<DetectorConfig>,
+}
+
+impl ConfigFile {
+    /// The run this file describes. `level` and the file's `detector` block
+    /// both name a whole detector configuration, so only one may be given;
+    /// with neither it is the library default.
+    fn resolve(self, level: Option<Level>) -> Result<DetectionConfig> {
+        let detector = match (self.detector, level) {
+            (Some(_), Some(_)) => bail!(
+                "--level and the config file's \"detector\" block both set the detector \
+                 configuration; drop one of them (other flags override single settings)"
+            ),
+            (Some(detector), None) => detector,
+            (None, Some(level)) => level.detector_config(),
+            (None, None) => DetectorConfig::default(),
+        };
+        Ok(DetectionConfig {
+            image: self.image,
+            output_json: self.output_json,
+            output_png: self.output_png,
+            log_level: self.log_level,
+            detector,
+        })
+    }
+}
+
+/// One detection run: its I/O settings and the detector configuration.
+#[derive(Debug)]
 pub struct DetectionConfig {
     pub image: PathBuf,
     pub output_json: Option<PathBuf>,
     pub output_png: Option<PathBuf>,
+    #[cfg_attr(
+        feature = "tracing",
+        allow(dead_code, reason = "the tracing subscriber sets its own filter")
+    )]
     pub log_level: Option<String>,
-    /// Omitted: the library default (`DetectorConfig::default()`).
-    #[serde(default)]
     pub detector: DetectorConfig,
 }
 
-/// CLI overrides applied on top of the JSON config. Each `Option`
-/// represents a flag the user passed on the command line; `None` means
-/// "leave the JSON-loaded value alone".
+/// CLI overrides applied on top of the detector configuration the JSON file or
+/// `--level` selected. Each `Option` represents a flag the user passed on the
+/// command line; `None` means "leave the selected value alone".
 #[derive(Debug, Default)]
 pub struct DetectionOverrides {
     pub pyramid_levels: Option<u8>,
@@ -212,30 +267,19 @@ pub fn apply_overrides(cfg: &mut DetectionConfig, overrides: DetectionOverrides)
     // multiscale override coerces `multiscale` from `SingleScale` →
     // `Pyramid { defaults }` so subsequent fields land somewhere visible.
     if pyramid_levels.is_some() || pyramid_min_size.is_some() || refinement_radius.is_some() {
-        let (mut cur_levels, mut cur_min_size, mut cur_refinement_radius) =
-            match cfg.detector.multiscale {
-                MultiscaleConfig::Pyramid {
-                    levels,
-                    min_size,
-                    refinement_radius,
-                } => (levels, min_size, refinement_radius),
-                MultiscaleConfig::SingleScale => (3, 128usize, 3),
-                _ => (3, 128usize, 3),
-            };
-        if let Some(v) = pyramid_levels {
-            cur_levels = v;
+        if cfg.detector.multiscale == MultiscaleConfig::SingleScale {
+            cfg.detector.multiscale = MultiscaleConfig::pyramid_default();
         }
-        if let Some(v) = pyramid_min_size {
-            cur_min_size = v as usize;
+        if let MultiscaleConfig::Pyramid {
+            levels,
+            min_size,
+            refinement_radius: radius,
+        } = &mut cfg.detector.multiscale
+        {
+            *levels = pyramid_levels.unwrap_or(*levels);
+            *min_size = pyramid_min_size.map_or(*min_size, |v| v as usize);
+            *radius = refinement_radius.unwrap_or(*radius);
         }
-        if let Some(v) = refinement_radius {
-            cur_refinement_radius = v;
-        }
-        cfg.detector.multiscale = MultiscaleConfig::Pyramid {
-            levels: cur_levels,
-            min_size: cur_min_size,
-            refinement_radius: cur_refinement_radius,
-        };
     }
     if let Some(v) = merge_radius {
         cfg.detector.merge_radius = v;
@@ -308,11 +352,13 @@ fn write_json(path: &Path, value: &impl Serialize) -> Result<()> {
     Ok(())
 }
 
-pub fn load_config(path: &Path) -> Result<DetectionConfig> {
+/// Read the config file at `path`, taking the detector configuration from
+/// `level` when given.
+pub fn load_config(path: &Path, level: Option<Level>) -> Result<DetectionConfig> {
     let file = File::open(path).with_context(|| format!("opening config {}", path.display()))?;
-    let cfg: DetectionConfig = serde_json::from_reader(file)
+    let cfg: ConfigFile = serde_json::from_reader(file)
         .with_context(|| format!("parsing config {}", path.display()))?;
-    Ok(cfg)
+    cfg.resolve(level)
 }
 
 #[cfg(test)]
@@ -471,7 +517,7 @@ mod tests {
     /// `merge_radius`, `refinement_radius` or `min_size` is an ordinary value.
     #[test]
     fn run_accepts_zero_radii() {
-        let detector = DetectorConfig::chess_multiscale()
+        let detector = DetectorConfig::chess()
             .with_merge_radius(0.0)
             .with_multiscale(MultiscaleConfig::pyramid(2, 0, 0));
         let dump = run_with(detector, "zero-radii").unwrap();
@@ -504,7 +550,11 @@ mod tests {
 
     #[test]
     fn example_config_loads_with_its_detector_block() {
-        let cfg = load_config(&workspace_file("config/chess_cli_config_example.json")).unwrap();
+        let cfg = load_config(
+            &workspace_file("config/chess_cli_config_example.json"),
+            None,
+        )
+        .unwrap();
         assert_eq!(cfg.image, PathBuf::from("testimages/mid.png"));
         assert_eq!(cfg.log_level.as_deref(), Some("info"));
         let algorithm_only: DetectorConfig = serde_json::from_reader(
@@ -516,9 +566,65 @@ mod tests {
 
     #[test]
     fn detector_block_is_optional() {
-        let cfg: DetectionConfig = serde_json::from_str(r#"{"image": "a.png"}"#).unwrap();
+        let cfg = config_file(r#"{"image": "a.png"}"#).resolve(None).unwrap();
         assert_eq!(cfg.detector, DetectorConfig::default());
         assert_eq!(cfg.output_json, None);
+    }
+
+    fn config_file(json: &str) -> ConfigFile {
+        serde_json::from_str(json).unwrap()
+    }
+
+    const LEVELS: [(Level, fn() -> DetectorConfig); 3] = [
+        (Level::Fast, DetectorConfig::fast),
+        (Level::Balanced, DetectorConfig::balanced),
+        (Level::Thorough, DetectorConfig::thorough),
+    ];
+
+    #[test]
+    fn a_level_is_the_library_preset_of_its_name() {
+        for (level, preset) in LEVELS {
+            let file = config_file(r#"{"image": "a.png"}"#);
+            assert_eq!(file.resolve(Some(level)).unwrap().detector, preset());
+        }
+    }
+
+    #[test]
+    fn flags_override_the_level() {
+        for (level, preset) in LEVELS {
+            let mut cfg = config_file(r#"{"image": "a.png"}"#)
+                .resolve(Some(level))
+                .unwrap();
+            apply_overrides(
+                &mut cfg,
+                DetectionOverrides {
+                    threshold: Some(55.0),
+                    refiner: Some(RefinerSel::None),
+                    pyramid_min_size: Some(64),
+                    ..empty_overrides()
+                },
+            );
+            // The levels without a pyramid get the three-level one.
+            let levels = if level == Level::Fast { 2 } else { 3 };
+            let expected = preset()
+                .with_threshold(55.0)
+                .without_refiner()
+                .with_multiscale(MultiscaleConfig::pyramid(levels, 64, 3));
+            assert_eq!(cfg.detector, expected, "{level:?}");
+        }
+    }
+
+    #[test]
+    fn a_level_and_a_detector_block_conflict() {
+        for json in [
+            r#"{"image": "a.png", "detector": {"strategy": {"radon": {}}}}"#,
+            r#"{"image": "a.png", "detector": {"threshold": 50.0}}"#,
+        ] {
+            let err = config_file(json).resolve(Some(Level::Fast)).unwrap_err();
+            let message = err.to_string();
+            assert!(message.contains("--level"), "{message}");
+            assert!(message.contains("\"detector\""), "{message}");
+        }
     }
 
     #[test]
@@ -539,7 +645,7 @@ mod tests {
                 "refiner",
             ),
         ] {
-            let err = serde_json::from_str::<DetectionConfig>(json)
+            let err = serde_json::from_str::<ConfigFile>(json)
                 .expect_err(json)
                 .to_string();
             assert!(

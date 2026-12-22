@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Time the four canonical detector configs on testimages/mid.png.
+"""Time four detector configs without an image refiner on testimages/mid.png.
 
 Runs each of:
 
 - `DetectorConfig.chess()`
-- `DetectorConfig.chess_multiscale()`
-- `DetectorConfig.radon()`
-- `DetectorConfig.radon_multiscale()`
+- the same with `MultiscaleConfig.pyramid_default()`
+- `DetectorConfig.radon().without_refiner()`
+- `DetectorConfig.radon_multiscale().without_refiner()`
 
 against testimages/mid.png (1024×576), reusing the same `Detector`
 instance across iterations so the pyramid / scratch buffers are
@@ -78,11 +78,15 @@ def _rel(factory: Callable[[], cc.DetectorConfig], v: float) -> Callable[[], cc.
     return make
 
 
+def _chess_pyramid() -> cc.DetectorConfig:
+    return cc.DetectorConfig.chess().with_multiscale(cc.MultiscaleConfig.pyramid_default())
+
+
 CASES = [
-    Case("ChESS — single-scale",     _abs(cc.DetectorConfig.chess,            CHESS_ABS_THRESHOLD)),
-    Case("ChESS — 3-level pyramid",  _abs(cc.DetectorConfig.chess_multiscale, CHESS_ABS_THRESHOLD)),
-    Case("Radon — single-scale",     _rel(cc.DetectorConfig.radon,            RADON_RELATIVE)),
-    Case("Radon — 2-level pyramid",  _rel(cc.DetectorConfig.radon_multiscale, RADON_RELATIVE)),
+    Case("ChESS — single-scale",     _abs(cc.DetectorConfig.chess, CHESS_ABS_THRESHOLD)),
+    Case("ChESS — 3-level pyramid",  _abs(_chess_pyramid, CHESS_ABS_THRESHOLD)),
+    Case("Radon — single-scale",     _rel(lambda: cc.DetectorConfig.radon().without_refiner(), RADON_RELATIVE)),
+    Case("Radon — 2-level pyramid",  _rel(lambda: cc.DetectorConfig.radon_multiscale().without_refiner(), RADON_RELATIVE)),
 ]
 
 

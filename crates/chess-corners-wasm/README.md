@@ -80,16 +80,12 @@ for (let i = 0; i < corners.length; i += 7) {
 ### Webcam streaming
 
 ```js
-import init, {
-  ChessDetector,
-  DetectorConfig,
-  MultiscaleConfig,
-} from '@vitavision/chess-corners';
+import init, { ChessDetector, DetectorConfig } from '@vitavision/chess-corners';
 
 await init();
 
-// Multiscale ChESS preset for live webcam feeds.
-const cfg = DetectorConfig.chessMultiscale();
+// The fastest level, for squares of about 14 px and up.
+const cfg = DetectorConfig.fast();
 const detector = ChessDetector.withConfig(cfg);
 
 const video = document.querySelector('video');
@@ -145,6 +141,17 @@ ctx.putImageData(out, 0, 0);
 Every detector knob is reachable through a typed `DetectorConfig` tree.
 Construct one with a preset and tweak only the fields you need:
 
+| Preset | Detector |
+|--------|----------|
+| `DetectorConfig.fast()` | ChESS seeded at half resolution, for chessboard squares of about 14 px and up |
+| `DetectorConfig.balanced()` | ChESS at full resolution, for 7 px and up; the default |
+| `DetectorConfig.thorough()` | ChESS at double resolution (4× the pixels), for 5 px and up |
+| `DetectorConfig.chess()` | ChESS at full resolution without an image refiner |
+| `DetectorConfig.radon()`, `DetectorConfig.radonMultiscale()` | Radon, single-scale or on a 2-level pyramid |
+
+A slower level finds smaller squares; it does not place corners more
+accurately. ChArUco boards need larger squares than plain chessboards.
+
 ```ts
 import init, {
   ChessDetector,
@@ -163,7 +170,7 @@ import init, {
 
 await init();
 
-const cfg = DetectorConfig.chessMultiscale();
+const cfg = DetectorConfig.balanced();
 
 // Top-level fields are simple getters / setters:
 cfg.threshold = 60.0; // ChESS: absolute floor on the raw response (default 30)
@@ -179,8 +186,9 @@ chess.ring = ChessRing.Broad;
 chess.centerOfMass.radius = 3; // the ChESS detector's own subpixel localizer
 cfg.strategy = DetectionStrategy.fromChess(chess);
 
-// Optional image refiner, independent of the strategy. Without one each
-// detector keeps its own localizer (ChESS: center of mass, Radon: peak fit).
+// Optional image refiner, independent of the strategy; every preset but
+// `chess()` sets the saddle-point one. Without a refiner each detector keeps
+// its own localizer (ChESS: center of mass, Radon: peak fit).
 // `withRefiner` / `withoutRefiner` return copies.
 const refined = cfg.withRefiner(ImageRefiner.saddlePoint());
 const sp = new SaddlePointConfig();
@@ -200,7 +208,8 @@ integer response peak and drops the corners it rejects (unless
 `cfg.strategy.chess.onRefinerReject = OnRefinerReject.KeepCenterOfMass` gives
 them, and the corners it does not converge on, their center-of-mass position); on Radon it starts from
 the peak fit and keeps the peak fit where it does not converge. JSON:
-`"refiner"` absent or `null`, or `{"saddle_point": {...}}`.
+`"refiner"` is `null` for none, or `{"saddle_point": {...}}`; an absent key is
+the default, a saddle-point refiner with radius 3.
 
 ### Nested edits propagate
 
@@ -244,8 +253,8 @@ const detector = ChessDetector.withConfig(cfg);
 const roundTrip = JSON.parse(cfg.toJson());
 ```
 
-Every key is optional; omitted fields take their defaults, so `'{}'` is the
-default config (with its ChESS `threshold` of 30, so set one for Radon).
+Every key is optional; omitted fields take their defaults, so `'{}'` is
+`DetectorConfig.balanced()` (with its ChESS `threshold` of 30, so set one for Radon).
 An unknown key at any level throws an `Error` that names it
 (``unknown field `noise_sigma`, ...``). In a bundler the schema file can be imported from
 `@vitavision/chess-corners/schemas/detector_config.json`; the package has
@@ -257,8 +266,8 @@ no `exports` map, so any deep import path works.
 
 | Method | Description |
 |--------|-------------|
-| `new ChessDetector()` | Create detector with default single-scale config |
-| `ChessDetector.multiscale()` | Create detector with 3-level pyramid preset |
+| `new ChessDetector()` | Create detector with the default config, `DetectorConfig.balanced()` |
+| `ChessDetector.multiscale()` | Deprecated; use `new ChessDetector()`, or `ChessDetector.withConfig(DetectorConfig.fast())` for chessboards with squares of 14 px or more |
 | `ChessDetector.withConfig(cfg)` | Create detector seeded from a typed `DetectorConfig` |
 | `detector.getConfig()` | Snapshot the live configuration as a `DetectorConfig` |
 | `detector.applyConfig(cfg)` | Replace the configuration with the given `DetectorConfig` |

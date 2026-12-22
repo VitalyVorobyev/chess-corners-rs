@@ -1,15 +1,15 @@
 //! Full ChESS multiscale pipeline benchmark.
 //!
 //! Measures end-to-end `Detector::detect_u8` latency under
-//! `DetectorConfig::chess_multiscale()` and `DetectorConfig::chess()` —
-//! i.e. the multi-pyramid coarse-to-fine path and the single-scale
-//! reference. Complements `chess-corners-core/benches/radon_response.rs`,
+//! `DetectorConfig::chess()`, single-scale and with the three-level pyramid,
+//! without an image refiner. `benches/levels.rs` times the levels.
+//! Complements `chess-corners-core/benches/radon_response.rs`,
 //! which benches only the dense response stage.
 //!
 //! Runs on:
 //!
 //! - **Synthetic chessboards** at 640×480, 1280×720, 1920×1080, with the
-//!   presets as they are (the default uncertainty tier).
+//!   configs as they are (the default uncertainty tier).
 //! - **Dense board** (2048×1536, ~1.7k corners, 48 px cells) under both
 //!   uncertainty tiers: the regime where per-corner covariance work (and
 //!   its `rayon` scheduling) is visible next to the dense response.
@@ -18,7 +18,7 @@
 //!   `multiscale/off`, `multiscale/propagated`. Skipped with a stderr note
 //!   if the file is missing.
 
-use chess_corners::{Detector, DetectorConfig, NoiseLevel, Uncertainty};
+use chess_corners::{Detector, DetectorConfig, MultiscaleConfig, NoiseLevel, Uncertainty};
 use chess_corners_testutil::{aa_chessboard, synth_chessboard};
 use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion, Throughput};
 use std::hint::black_box;
@@ -28,10 +28,14 @@ use common::load_test_image;
 
 type ConfigCtor = fn() -> DetectorConfig;
 
+fn chess_pyramid() -> DetectorConfig {
+    DetectorConfig::chess().with_multiscale(MultiscaleConfig::pyramid_default())
+}
+
 fn bench_chess_pipeline_synth(c: &mut Criterion) {
     let dims: &[(usize, usize)] = &[(640, 480), (1280, 720), (1920, 1080)];
     let presets: &[(&str, ConfigCtor)] = &[
-        ("multiscale", DetectorConfig::chess_multiscale),
+        ("multiscale", chess_pyramid),
         ("single", DetectorConfig::chess),
     ];
     let mut group = c.benchmark_group("chess_pipeline_synth");
@@ -58,7 +62,7 @@ fn bench_chess_pipeline_synth(c: &mut Criterion) {
 
 fn bench_chess_pipeline_real(c: &mut Criterion) {
     let modes: &[(&str, ConfigCtor)] = &[
-        ("multiscale", DetectorConfig::chess_multiscale),
+        ("multiscale", chess_pyramid),
         ("single", DetectorConfig::chess),
     ];
     let tiers = [

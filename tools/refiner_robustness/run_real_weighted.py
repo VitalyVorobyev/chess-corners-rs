@@ -86,7 +86,7 @@ _DETS: dict = {}
 def detector(name: str):
     if name not in _DETS:
         if name.startswith("Radon"):
-            cfg = cc.DetectorConfig.radon().without_orientation().with_uncertainty(cc.Uncertainty.propagated())
+            cfg = cc.DetectorConfig.radon().without_refiner().without_orientation().with_uncertainty(cc.Uncertainty.propagated())
             if name == "RadonSaddle":
                 cfg.refiner = cc.ImageRefiner.saddle_point()
         else:

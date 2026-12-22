@@ -49,7 +49,7 @@ int main() {
 
     try {
         std::vector<chess_corners::Corner> corners =
-            chess_corners::detect(pixels, width, height, chess_corners::Config::chess());
+            chess_corners::detect(pixels, width, height, chess_corners::Config::balanced());
         std::printf("detected %zu corners\n", corners.size());
     } catch (const chess_corners::Error& err) {
         std::fprintf(stderr, "detection failed (status %d): %s\n",

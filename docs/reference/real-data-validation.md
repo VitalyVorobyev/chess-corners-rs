@@ -286,7 +286,7 @@ gives the same numbers as ChESS + SaddlePoint.
    (+0.03 px) < Radon peak fit (+0.06) < CenterOfMass (+0.14) < Förstner
    (+0.23). With blurred corners included: SaddlePoint < CoM (+0.10) <
    cSP-11 (+0.23) < Förstner (+0.41). This supports SaddlePoint as Radon's
-   refiner (`UQ-22`); Radon itself misses the blurred ~30% of the corners
+   refiner, the default of its presets (`UQ-22`); Radon itself misses the blurred ~30% of the corners
    here.
 3. For `UQ-24`–`UQ-27`, the real-data target for a localizer covariance is
    the specific error: ≤ 0.03 px per axis for SaddlePoint on sharp corners

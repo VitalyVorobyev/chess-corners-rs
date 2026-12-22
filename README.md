@@ -59,19 +59,19 @@ dependencies.
 
 ```toml
 [dependencies]
-chess-corners = "2.1"
+chess-corners = "2.2"
 image = "0.25"
 ```
 
 Upgrading from 1.x? See [Migrating from 1.x to 2.0](book/src/part-12-migrating-to-2.0.md).
 
 ```rust
-use chess_corners::{Detector, DetectorConfig, ImageRefiner};
+use chess_corners::{Detector, DetectorConfig};
 use image::ImageReader;
 
 let img = ImageReader::open("board.png")?.decode()?.to_luma8();
 
-let cfg = DetectorConfig::chess_multiscale().with_refiner(ImageRefiner::saddle_point());
+let cfg = DetectorConfig::balanced(); // the default; also fast() and thorough()
 
 let mut detector = Detector::new(cfg)?;
 let corners = detector.detect(&img)?;
@@ -83,12 +83,20 @@ for c in &corners {
 
 Presets:
 
-| Preset | Detector | Scale |
-|--------|----------|-------|
-| `DetectorConfig::chess()` | ChESS | Single-scale |
-| `DetectorConfig::chess_multiscale()` | ChESS | 3-level pyramid |
-| `DetectorConfig::radon()` | Radon | Single-scale |
-| `DetectorConfig::radon_multiscale()` | Radon | 2-level pyramid |
+| Preset | Detector | Chessboard squares from |
+|--------|----------|-------------------------|
+| `DetectorConfig::fast()` | ChESS, seeded at half resolution | about 14 px |
+| `DetectorConfig::balanced()` (the default) | ChESS at full resolution | about 7 px |
+| `DetectorConfig::thorough()` | ChESS at double resolution, 4× the pixels | about 5 px |
+| `DetectorConfig::chess()` | ChESS at full resolution, no image refiner | |
+| `DetectorConfig::radon()` | Radon at full resolution | |
+| `DetectorConfig::radon_multiscale()` | Radon, 2-level pyramid | |
+
+The square size is the smallest at which the level finds at least 99% of the
+corners of synthetic chessboards, sharp or blurred. ChArUco boards need larger
+squares. A slower level finds smaller squares; it does not place corners more
+accurately. Every preset but `chess()` refines the corners with the
+saddle-point fit.
 
 Switching detector families is a config change; the image refiner
 applies to either:
@@ -132,17 +140,17 @@ python tools/render_readme_warp_overlays.py
 
 ## Choosing Options
 
-Use `DetectorConfig::chess_multiscale()` as the default entry point.
-It is the fastest configuration in the README benchmark below and it
-keeps the detector work at a smaller pyramid level before refining in
-the input image.
+Start with `DetectorConfig::balanced()`, the default. Use
+`DetectorConfig::fast()` when the squares are large enough for it (about
+14 px on a chessboard, 80 px on a ChArUco board), and
+`DetectorConfig::thorough()` when they are too small for the default.
 
 Use the Radon presets when the ChESS ring response does not produce
 enough reliable seeds. The repository has synthetic tests and benchmark
 sections for small cells, blur, and low contrast; those are the cases
-where the Radon ray-sum response was added. Radon corners can be
-refined with the saddle-point fit (`ImageRefiner::SaddlePoint`), which
-is more accurate than the default peak fit on synthetic boards and on a
+where the Radon ray-sum response was added. The Radon presets refine
+their corners with the saddle-point fit (`ImageRefiner::SaddlePoint`), which
+is more accurate than Radon's own peak fit on synthetic boards and on a
 real calibration set. Treat this as a measured configuration choice, not a
 universal statement about all camera data: validate on your own images
 when the decision matters.
@@ -164,13 +172,13 @@ false positives on this image. The median over 50 runs after a
 | Config | Corners | Median |
 |--------|--------:|-------:|
 | `DetectorConfig::chess()` | 77 | 4.3 ms |
-| `DetectorConfig::chess_multiscale()` | 77 | 0.8 ms |
-| `DetectorConfig::radon()` | 77 | 32 ms |
-| `DetectorConfig::radon_multiscale()` | 77 | 9.9 ms |
+| `DetectorConfig::chess()` with `MultiscaleConfig::pyramid_default()` | 77 | 0.8 ms |
+| `DetectorConfig::radon().without_refiner()` | 77 | 32 ms |
+| `DetectorConfig::radon_multiscale().without_refiner()` | 77 | 9.9 ms |
 
 This table is a narrow snapshot, not a cross-dataset ranking. It is
-useful for understanding the cost of each preset on one clean test
-image. Reproduce it with:
+useful for understanding the cost of each detector, without an image
+refiner, on one clean test image. Reproduce it with:
 
 ```bash
 python tools/render_readme_perf.py
@@ -192,8 +200,7 @@ import chess_corners
 
 img = np.zeros((128, 128), dtype=np.uint8)
 
-cfg = chess_corners.DetectorConfig.chess_multiscale()
-cfg.refiner = chess_corners.ImageRefiner.saddle_point()
+cfg = chess_corners.DetectorConfig.balanced()
 
 detector = chess_corners.Detector(cfg)
 det = detector.detect(img)
@@ -222,7 +229,7 @@ import init, { ChessDetector, DetectorConfig } from '@vitavision/chess-corners';
 
 await init();
 
-const cfg = DetectorConfig.chessMultiscale();
+const cfg = DetectorConfig.balanced();
 const detector = ChessDetector.withConfig(cfg);
 const imageData = ctx.getImageData(0, 0, width, height);
 const corners = detector.detect_rgba(imageData.data, width, height);
@@ -237,6 +244,9 @@ for typed configuration and browser examples.
 cargo run -p chess-corners --release --bin chess-corners -- \
     run config/chess_cli_config_example.json
 ```
+
+For a config file without a `detector` block, `--level fast|balanced|thorough`
+selects the detector.
 
 The CLI loads an image and JSON config, runs the detector, then writes
 a JSON summary and optional overlay PNG. It reads PNG, JPEG, TIFF, BMP,

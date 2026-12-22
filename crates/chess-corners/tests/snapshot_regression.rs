@@ -1,7 +1,7 @@
 //! Numerical-regression snapshot for the public detector API.
 //!
-//! Goal: pin the **corner count** of the two ChESS presets
-//! (`single_scale`, `multiscale`) on the three public test images.
+//! Goal: pin the **corner count** of the ChESS detector without an image
+//! refiner (`single_scale`, and `multiscale` with a three-level pyramid) on the three public test images.
 //! A multi-step refactor of the detection pipeline that accidentally
 //! changes the set of corners produced will move the count; an
 //! invariance-preserving refactor will not. This is the cheapest
@@ -49,7 +49,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use chess_corners::{CornerDescriptor, Detector, DetectorConfig};
+use chess_corners::{CornerDescriptor, Detector, DetectorConfig, MultiscaleConfig};
 use image::ImageReader;
 use serde::Serialize;
 
@@ -77,7 +77,7 @@ const PRESETS: &[Preset] = &[
     },
     Preset {
         name: "multiscale",
-        build: DetectorConfig::chess_multiscale,
+        build: || DetectorConfig::chess().with_multiscale(MultiscaleConfig::pyramid_default()),
     },
 ];
 

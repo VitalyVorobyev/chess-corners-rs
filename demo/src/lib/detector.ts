@@ -10,6 +10,7 @@ import init, {
   DetectorConfig,
   OrientationMethod,
   ImageRefiner,
+  MultiscaleConfig,
   Uncertainty,
   estimateNoiseSigmaRgba,
 } from "@vitavision/chess-corners";
@@ -89,7 +90,7 @@ function buildConfig(s: DetectorSettings): DetectorConfig {
         ? DetectorConfig.radonMultiscale()
         : DetectorConfig.radon()
       : s.multiscale
-        ? DetectorConfig.chessMultiscale()
+        ? DetectorConfig.chess().withMultiscale(MultiscaleConfig.pyramidDefault())
         : DetectorConfig.chess();
 
   cfg = cfg.withThreshold(s.threshold);

@@ -100,7 +100,7 @@ class Localizer:
         """Detector with this localizer; ``noise_sigma=None`` estimates the
         noise from each image."""
         uncertainty = cc.Uncertainty.propagated(noise_sigma)
-        base = cc.DetectorConfig.radon() if self.radon else cc.DetectorConfig.chess()
+        base = cc.DetectorConfig.radon().without_refiner() if self.radon else cc.DetectorConfig.chess()
         cfg = base.without_orientation().with_uncertainty(uncertainty)
         if self.saddle_point:
             cfg = cfg.with_refiner(cc.ImageRefiner.saddle_point())

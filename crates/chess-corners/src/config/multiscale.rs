@@ -41,8 +41,9 @@ pub enum MultiscaleConfig {
 
 impl MultiscaleConfig {
     /// Three-level pyramid with library defaults (`min_size = 128`, `refinement_radius = 3`).
-    /// Equivalent to the multiscale preset used by [`crate::DetectorConfig::chess_multiscale`]
-    /// and [`crate::DetectorConfig::radon_multiscale`].
+    /// It seeds at quarter resolution, one level below the presets that use a
+    /// pyramid ([`crate::DetectorConfig::fast`],
+    /// [`crate::DetectorConfig::radon_multiscale`]), and misses smaller squares.
     pub const fn pyramid_default() -> Self {
         Self::Pyramid {
             levels: 3,

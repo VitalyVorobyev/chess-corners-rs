@@ -13,7 +13,9 @@ use serde::{Deserialize, Serialize};
 /// it cannot refine a corner follow the detector:
 ///
 /// - **ChESS**: the refiner replaces the center of mass. It starts from the
-///   integer response peak, and a corner it rejects is dropped.
+///   integer response peak, and a corner it rejects is dropped unless
+///   [`ChessConfig::on_refiner_reject`](crate::ChessConfig::on_refiner_reject)
+///   keeps it.
 /// - **Radon**: the refiner runs on top of the peak fit. It starts from the
 ///   peak-fit position, and a corner it does not refine to convergence keeps
 ///   its peak-fit position. No corner is dropped.

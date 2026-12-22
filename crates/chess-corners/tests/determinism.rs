@@ -74,9 +74,10 @@ fn assert_descriptors_bit_identical(label: &str, a: &[CornerDescriptor], b: &[Co
 /// identical, identically-ordered output every time.
 #[test]
 fn repeated_detection_on_reused_detector_is_byte_identical_and_stably_ordered() {
-    let size = 160usize;
+    // Large enough for the level's two pyramid levels.
+    let size = 256usize;
     let img = synthetic_board(size);
-    let cfg = DetectorConfig::chess_multiscale();
+    let cfg = DetectorConfig::fast();
     let mut detector = Detector::new(cfg).expect("valid config");
 
     let first = detector
@@ -97,9 +98,10 @@ fn repeated_detection_on_reused_detector_is_byte_identical_and_stably_ordered() 
 /// accidentally depend on buffer state left over from a previous call.
 #[test]
 fn fresh_detector_matches_reused_detector() {
-    let size = 160usize;
+    // Large enough for the level's two pyramid levels.
+    let size = 256usize;
     let img = synthetic_board(size);
-    let cfg = DetectorConfig::chess_multiscale();
+    let cfg = DetectorConfig::fast();
 
     let mut warm = Detector::new(cfg).expect("valid config");
     let warm_baseline = warm

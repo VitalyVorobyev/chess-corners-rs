@@ -176,9 +176,10 @@ mod tests {
 
     fn presets() -> Vec<(&'static str, DetectorConfig)> {
         vec![
-            ("default", DetectorConfig::default()),
+            ("fast", DetectorConfig::fast()),
+            ("balanced", DetectorConfig::balanced()),
+            ("thorough", DetectorConfig::thorough()),
             ("chess", DetectorConfig::chess()),
-            ("chess_multiscale", DetectorConfig::chess_multiscale()),
             ("radon", DetectorConfig::radon()),
             ("radon_multiscale", DetectorConfig::radon_multiscale()),
             (
@@ -189,15 +190,11 @@ mod tests {
                     .without_orientation(),
             ),
             (
-                "saddle_disk",
-                DetectorConfig::chess_multiscale()
-                    .with_refiner(chess_corners::ImageRefiner::saddle_point())
+                "disk_fit",
+                DetectorConfig::fast()
                     .with_orientation_method(chess_corners::OrientationMethod::DiskFit),
             ),
-            (
-                "radon_saddle",
-                DetectorConfig::radon().with_refiner(chess_corners::ImageRefiner::saddle_point()),
-            ),
+            ("radon_peak_fit", DetectorConfig::radon().without_refiner()),
         ]
     }
 

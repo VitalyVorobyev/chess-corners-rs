@@ -2,7 +2,8 @@
 //!
 //! Measures end-to-end `Detector::detect_u8` latency under
 //! `DetectorConfig::radon()` — i.e. SAT build + dense response +
-//! box-blur + threshold/NMS + 3-point peak fit + descriptor sampling.
+//! box-blur + threshold/NMS + 3-point peak fit + saddle-point refinement +
+//! descriptor sampling.
 //! Complements `chess-corners-core/benches/radon_response.rs`, which
 //! benches only the response stage.
 //!

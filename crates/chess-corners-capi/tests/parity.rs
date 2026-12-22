@@ -11,8 +11,9 @@ use chess_corners::{
     ChessRing, Detector, DetectorConfig, NoiseLevel, PeakFitMode, Uncertainty, UpscaleConfig,
 };
 use chess_corners_capi::{
-    cc_config, cc_config_chess, cc_config_radon, cc_detect_u8, cc_result, cc_result_free,
-    cc_status, CC_CHESS_RING_BROAD, CC_PEAK_FIT_PARABOLIC, CC_UNCERTAINTY_PROPAGATED,
+    cc_config, cc_config_balanced, cc_config_chess, cc_config_fast, cc_config_radon,
+    cc_config_thorough, cc_detect_u8, cc_result, cc_result_free, cc_status, CC_CHESS_RING_BROAD,
+    CC_PEAK_FIT_PARABOLIC, CC_UNCERTAINTY_PROPAGATED,
 };
 
 /// 128×128 black/white checkerboard of 16-pixel squares.
@@ -112,6 +113,17 @@ fn assert_ffi_matches_facade(cfg: &cc_config, reference: DetectorConfig) -> usiz
 fn ffi_chess_preset_matches_reference() {
     let len = assert_ffi_matches_facade(&cc_config_chess(), DetectorConfig::chess());
     assert!(len > 0, "fixture should yield corners");
+}
+
+#[test]
+fn ffi_levels_match_reference() {
+    for (cfg, reference) in [
+        (cc_config_fast(), DetectorConfig::fast()),
+        (cc_config_balanced(), DetectorConfig::balanced()),
+        (cc_config_thorough(), DetectorConfig::thorough()),
+    ] {
+        assert!(assert_ffi_matches_facade(&cfg, reference) > 0);
+    }
 }
 
 /// The propagated covariance crosses the boundary unchanged. The fixture is

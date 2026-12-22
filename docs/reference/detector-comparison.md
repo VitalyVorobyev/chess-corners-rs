@@ -16,10 +16,10 @@ output handling.
 
 | Situation | Start with |
 |-----------|------------|
-| Normal high-contrast printed board | `DetectorConfig::chess_multiscale()` |
-| Small cells near the ChESS ring support | `DetectorConfig::radon()` or `radon_multiscale()` |
+| Normal high-contrast printed board | `DetectorConfig::balanced()` |
+| Small cells near the ChESS ring support | `DetectorConfig::thorough()` or `radon()` |
 | Synthetic blur + low-contrast fixture used in this repo | `DetectorConfig::radon()` |
-| Large clean frame with tight latency budget | `DetectorConfig::chess_multiscale()` |
+| Large clean frame with tight latency budget | `DetectorConfig::fast()` |
 | Offline calibration where detector cost is less important | Compare both on the target images |
 
 The important qualification is that these are starting points. The repo
@@ -122,7 +122,7 @@ let corners = detector.detect(&img)?;
 ```
 
 `DetectorConfig::radon_multiscale()` combines the Radon response with
-the same coarse-to-fine pyramid machinery used by the ChESS preset.
+the same coarse-to-fine pyramid machinery as `DetectorConfig::fast()`.
 This can reduce cost on some larger frames because the detector can seed
 at a coarser level and refine in the input image.
 

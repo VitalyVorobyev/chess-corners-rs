@@ -55,7 +55,7 @@ pub enum ChessError {
     InvalidCenterOfMassRadius(i32),
     /// The saddle-point patch radius
     /// ([`SaddlePointConfig::radius`](crate::SaddlePointConfig::radius)) is
-    /// below 1.
+    /// outside `1..=255`.
     InvalidSaddlePointRadius(i32),
     /// A saddle-point tuning value is negative or not finite.
     InvalidSaddlePointValue {
@@ -102,7 +102,7 @@ impl fmt::Display for ChessError {
                 write!(f, "center_of_mass radius must be >= 0, got {r}")
             }
             Self::InvalidSaddlePointRadius(r) => {
-                write!(f, "saddle_point radius must be >= 1, got {r}")
+                write!(f, "saddle_point radius must be in 1..=255, got {r}")
             }
             Self::InvalidSaddlePointValue { field, value } => {
                 write!(f, "saddle_point {field} must be finite and >= 0, got {value}")

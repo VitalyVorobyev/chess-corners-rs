@@ -43,27 +43,18 @@ MARGIN = 40.0  # px in the downsampled image, as in the synthetic report
 def configs() -> dict:
     import chess_corners as cc
 
-    def saddle(cfg, radius: int):
-        sp = cc.SaddlePointConfig()
-        sp.radius = radius
-        cfg.refiner = cc.ImageRefiner.saddle_point(sp)
-        return cfg
-
-    fast = saddle(cc.DetectorConfig.chess(), 3)
-    fast.multiscale = cc.MultiscaleConfig.pyramid(levels=2, min_size=128, refinement_radius=3)
-    thorough = saddle(cc.DetectorConfig.chess(), 2)
-    thorough.upscale = cc.UpscaleConfig.fixed(2)
-    thorough = thorough.with_chess(on_refiner_reject=cc.OnRefinerReject.KEEP_CENTER_OF_MASS)
     named = {
-        "fast": fast,
-        "balanced": saddle(cc.DetectorConfig.chess(), 3),
-        "thorough": thorough,
+        "fast": cc.DetectorConfig.fast(),
+        "balanced": cc.DetectorConfig.balanced(),
+        "thorough": cc.DetectorConfig.thorough(),
         "chess": cc.DetectorConfig.chess(),
-        "chess_multiscale": cc.DetectorConfig.chess_multiscale(),
-        "radon": cc.DetectorConfig.radon(),
-        "radon_multiscale": cc.DetectorConfig.radon_multiscale(),
-        "radon+saddle_point": saddle(cc.DetectorConfig.radon(), 2),
-        "radon_multiscale+saddle_point": saddle(cc.DetectorConfig.radon_multiscale(), 2),
+        "chess_multiscale": cc.DetectorConfig.chess().with_multiscale(
+            cc.MultiscaleConfig.pyramid_default()
+        ),
+        "radon": cc.DetectorConfig.radon().without_refiner(),
+        "radon_multiscale": cc.DetectorConfig.radon_multiscale().without_refiner(),
+        "radon+saddle_point": cc.DetectorConfig.radon(),
+        "radon_multiscale+saddle_point": cc.DetectorConfig.radon_multiscale(),
     }
     return {name: cc.Detector(cfg.without_orientation()) for name, cfg in named.items()}
 

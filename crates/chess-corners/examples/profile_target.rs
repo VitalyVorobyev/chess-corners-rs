@@ -18,7 +18,7 @@
 //!                [--iters N]
 //! ```
 
-use chess_corners::{Detector, DetectorConfig, ImageRefiner};
+use chess_corners::{Detector, DetectorConfig, ImageRefiner, MultiscaleConfig};
 use image::ImageReader;
 use std::env;
 use std::error::Error;
@@ -114,11 +114,11 @@ fn main() -> Result<(), Box<dyn Error>> {
     let data = img.into_raw();
 
     let cfg = match args.mode {
-        Mode::Chess => DetectorConfig::chess_multiscale(),
+        Mode::Chess => DetectorConfig::chess().with_multiscale(MultiscaleConfig::pyramid_default()),
         Mode::Radon => DetectorConfig::radon(),
     };
     let cfg = match args.refiner {
-        RefinerSel::None => cfg,
+        RefinerSel::None => cfg.without_refiner(),
         RefinerSel::Saddle => cfg.with_refiner(ImageRefiner::saddle_point()),
     };
     let mut detector = Detector::new(cfg).unwrap();

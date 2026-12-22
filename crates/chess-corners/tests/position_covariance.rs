@@ -129,7 +129,10 @@ fn localizers() -> [(&'static str, DetectorConfig); 4] {
     [
         ("ChESS + CenterOfMass", propagated(DetectorConfig::chess())),
         ("ChESS + SaddlePoint", saddle()),
-        ("Radon peak fit", propagated(DetectorConfig::radon())),
+        (
+            "Radon peak fit",
+            propagated(DetectorConfig::radon()).without_refiner(),
+        ),
         ("Radon + SaddlePoint", radon_saddle()),
     ]
 }
@@ -363,9 +366,10 @@ fn covariance_is_off_by_default() {
     assert_eq!(Uncertainty::default(), Uncertainty::Off);
     let img = standard_image();
     for cfg in [
-        DetectorConfig::default(),
+        DetectorConfig::fast(),
+        DetectorConfig::balanced(),
+        DetectorConfig::thorough(),
         DetectorConfig::chess(),
-        DetectorConfig::chess_multiscale(),
         DetectorConfig::radon(),
         DetectorConfig::radon_multiscale(),
     ] {
@@ -590,7 +594,7 @@ fn covariance_values_are_pinned() {
     }
     let configs = localizers().into_iter().chain([(
         "ChESS + CenterOfMass, coarse-to-fine",
-        propagated(DetectorConfig::chess_multiscale()),
+        propagated(DetectorConfig::chess().with_multiscale(MultiscaleConfig::pyramid_default())),
     )]);
     for (k, (name, cfg)) in configs.enumerate() {
         let corners = Detector::new(cfg)
@@ -635,7 +639,7 @@ fn radon_keeps_the_peak_fit_where_refinement_does_not_converge() {
             .detect_u8(img, SIZE as u32, SIZE as u32)
             .unwrap()
     };
-    let peaks = detect(propagated(DetectorConfig::radon()));
+    let peaks = detect(propagated(DetectorConfig::radon()).without_refiner());
     let refined = detect(radon_saddle());
     assert_eq!(peaks.len(), refined.len());
     let (mut moved, mut kept) = (0, 0);

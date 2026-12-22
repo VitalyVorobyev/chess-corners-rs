@@ -94,13 +94,8 @@ impl MultiscaleConfig {
     /// Pyramid variant with library-default parameters (levels=3, min_size=128,
     /// refinement_radius=3). Use `pyramid(levels=..., ...)` for custom settings.
     #[classmethod]
-    fn pyramid_default(_cls: &Bound<'_, PyType>) -> Self {
-        Self {
-            kind: MultiscaleKind::Pyramid,
-            levels: 3,
-            min_size: 128,
-            refinement_radius: 3,
-        }
+    fn pyramid_default(_cls: &Bound<'_, PyType>) -> PyResult<Self> {
+        Self::from_rs(RsMultiscaleConfig::pyramid_default())
     }
 
     /// Pyramid variant: build an image pyramid and refine coarse seeds
@@ -253,12 +248,7 @@ impl MultiscaleConfig {
                 &["levels", "min_size", "refinement_radius"],
                 "multiscale.pyramid",
             )?;
-            let mut cfg = Self {
-                kind: MultiscaleKind::Pyramid,
-                levels: 3,
-                min_size: 128,
-                refinement_radius: 3,
-            };
+            let mut cfg = Self::from_rs(RsMultiscaleConfig::pyramid_default())?;
             if let Some(v) = extract_int(&pdict, "levels", "multiscale.pyramid")? {
                 cfg.levels = v;
             }

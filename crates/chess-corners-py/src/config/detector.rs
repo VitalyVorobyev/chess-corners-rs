@@ -2,10 +2,11 @@
 
 use chess_corners::{
     ChessConfig as RsChessConfig, DetectorConfig as RsDetectorConfig,
-    ImageRefiner as RsImageRefiner, OrientationMethod as RsOrientationMethod,
-    RadonConfig as RsRadonConfig, Uncertainty as RsUncertainty,
+    ImageRefiner as RsImageRefiner, MultiscaleConfig as RsMultiscaleConfig,
+    OrientationMethod as RsOrientationMethod, RadonConfig as RsRadonConfig,
+    Uncertainty as RsUncertainty,
 };
-use pyo3::exceptions::PyTypeError;
+use pyo3::exceptions::{PyDeprecationWarning, PyTypeError};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyString, PyType};
 
@@ -83,25 +84,87 @@ impl DetectorConfig {
         Self::build(py)
     }
 
-    /// Single-scale ChESS preset.
+    /// ChESS seeded at half resolution: the fastest level, for squares of
+    /// about 14 px and up.
+    ///
+    /// It finds at least 99% of the corners of synthetic chessboards with
+    /// squares of 14 px or more, sharp or under Gaussian blur of σ 1.5 px.
+    /// ChArUco boards need larger squares: on real ones it finds 98%, 82%, 5%
+    /// and 3% of the corners at squares of 87, 43, 22 and 11 px, so use
+    /// `balanced()` for ChArUco squares below about 80 px. The position
+    /// error is about 0.014 px RMS per axis on sharp images and 0.025 px under
+    /// that blur. The detector scans a quarter of the pixels, plus a small
+    /// window around each corner.
+    #[classmethod]
+    fn fast(_cls: &Bound<'_, PyType>, py: Python<'_>) -> PyResult<Self> {
+        Self::from_rs(py, RsDetectorConfig::fast())
+    }
+
+    /// ChESS at full resolution: the default level, for squares of about 7 px
+    /// and up.
+    ///
+    /// It finds at least 99% of the corners of synthetic chessboards with
+    /// squares of 7 px or more, sharp or under Gaussian blur of σ 1.5 px.
+    /// ChArUco boards need larger squares: on real ones it finds 99%, 100%,
+    /// 82% and 3% of the corners at squares of 87, 43, 22 and 11 px. The
+    /// position error is about 0.014 px RMS per axis on sharp images and
+    /// 0.025 px under that blur. The detector scans every pixel once.
+    #[classmethod]
+    fn balanced(_cls: &Bound<'_, PyType>, py: Python<'_>) -> PyResult<Self> {
+        Self::from_rs(py, RsDetectorConfig::balanced())
+    }
+
+    /// ChESS at double resolution: the slowest level, for squares of about
+    /// 5 px and up.
+    ///
+    /// It finds at least 99% of the corners of synthetic chessboards with
+    /// squares of 5 px or more, sharp or under Gaussian blur of σ 1.5 px.
+    /// ChArUco boards need larger squares: on real ones it finds 96%, 100%,
+    /// 100% and 80% of the corners at squares of 87, 43, 22 and 11 px. The
+    /// position error is about 0.014 px RMS per axis on sharp images and
+    /// 0.035 px under that blur: the extra work finds smaller squares, not
+    /// better positions. The detector processes 4 times the pixels of
+    /// `balanced()`.
+    #[classmethod]
+    fn thorough(_cls: &Bound<'_, PyType>, py: Python<'_>) -> PyResult<Self> {
+        Self::from_rs(py, RsDetectorConfig::thorough())
+    }
+
+    /// The ChESS detector alone: single-scale, with no image refiner.
     #[classmethod]
     fn chess(_cls: &Bound<'_, PyType>, py: Python<'_>) -> PyResult<Self> {
         Self::from_rs(py, RsDetectorConfig::chess())
     }
 
-    /// Three-level coarse-to-fine ChESS preset.
+    /// Three-level coarse-to-fine ChESS preset without an image refiner.
+    ///
+    /// Deprecated: use `balanced()`, or `fast()` for chessboards with squares
+    /// of 14 px or more. To keep this exact config, use
+    /// `chess().with_multiscale(MultiscaleConfig.pyramid_default())`.
     #[classmethod]
+    #[pyo3(warn(
+        message = "DetectorConfig.chess_multiscale() is deprecated: use DetectorConfig.balanced(), \
+                   or DetectorConfig.fast() for chessboards with squares of 14 px or more; \
+                   to keep this exact config, use \
+                   DetectorConfig.chess().with_multiscale(MultiscaleConfig.pyramid_default())",
+        category = PyDeprecationWarning
+    ))]
     fn chess_multiscale(_cls: &Bound<'_, PyType>, py: Python<'_>) -> PyResult<Self> {
-        Self::from_rs(py, RsDetectorConfig::chess_multiscale())
+        Self::from_rs(
+            py,
+            RsDetectorConfig::chess().with_multiscale(RsMultiscaleConfig::pyramid_default()),
+        )
     }
 
-    /// Whole-image Radon detector preset.
+    /// Whole-image Radon detector preset, with the saddle-point refiner at its
+    /// default radius.
     #[classmethod]
     fn radon(_cls: &Bound<'_, PyType>, py: Python<'_>) -> PyResult<Self> {
         Self::from_rs(py, RsDetectorConfig::radon())
     }
 
-    /// Two-level coarse-to-fine Radon preset.
+    /// Two-level coarse-to-fine Radon preset, with the saddle-point refiner at
+    /// its default radius.
     #[classmethod]
     fn radon_multiscale(_cls: &Bound<'_, PyType>, py: Python<'_>) -> PyResult<Self> {
         Self::from_rs(py, RsDetectorConfig::radon_multiscale())
@@ -508,7 +571,8 @@ impl DetectorConfig {
             let cls = py.get_type::<Uncertainty>();
             cfg.uncertainty = Uncertainty::from_dict(&cls, &value)?.to_rs();
         }
-        // A JSON `null` (or an absent key) means no image refiner.
+        // A JSON `null` means no image refiner; an absent key keeps the
+        // default.
         if let Some(value) = dict.get_item("refiner")? {
             cfg.refiner = if value.is_none() {
                 None

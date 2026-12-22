@@ -22,7 +22,7 @@ use chess_corners_core::{radon_response_u8, ImageView, RadonBuffers, ResponseMap
 
 use crate::config::DetectorConfig;
 use crate::error::{image_dims, ChessError};
-use crate::upscale::{self, UpscaleBuffers};
+use crate::upscale::{self, UpscaledImage};
 
 /// Compute the whole-image Radon response heatmap from a raw
 /// grayscale buffer.
@@ -65,8 +65,8 @@ pub fn radon_heatmap_u8(
         return Ok(resp.to_response_map());
     }
 
-    let mut up_buffers = UpscaleBuffers::new();
-    let upscaled = upscale::upscale_bilinear_u8(img, src_w, src_h, factor, &mut up_buffers)?;
+    let mut up_buffers = UpscaledImage::default();
+    let upscaled = upscale::upscale_bilinear(img, src_w, src_h, factor, &mut up_buffers)?;
     let resp = radon_response_u8(
         upscaled.data(),
         upscaled.width(),

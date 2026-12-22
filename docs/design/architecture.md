@@ -149,7 +149,7 @@ for JavaScript and TypeScript, returning a flat stride-7 `Float32Array`
 (`x, y, response, axis0_angle, axis0_fitStdError, axis1_angle, axis1_fitStdError`; the
 four axis values are `NaN` when orientation is disabled), plus a stride-3
 `positionCovariance()` accessor for the last detection. The C ABI
-(`cc_abi_version` 7) carries the covariance in `cc_corner` and the frame's
+(`cc_abi_version` 10) carries the covariance in `cc_corner` and the frame's
 noise σ in `cc_result`, each with a presence flag.
 
 The exact per-binding shapes are the rustdoc/book reference.

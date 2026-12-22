@@ -27,7 +27,7 @@ def _chess() -> chess_corners.DetectorConfig:
 
 
 def _radon() -> chess_corners.DetectorConfig:
-    return _propagated(chess_corners.DetectorConfig.radon())
+    return _propagated(chess_corners.DetectorConfig.radon()).without_refiner()
 
 
 def _saddle_config() -> chess_corners.DetectorConfig:
@@ -53,9 +53,10 @@ def test_saddle_point_reports_position_covariance():
 @pytest.mark.parametrize(
     "cfg",
     [
-        chess_corners.DetectorConfig(),
+        chess_corners.DetectorConfig.fast(),
+        chess_corners.DetectorConfig.balanced(),
+        chess_corners.DetectorConfig.thorough(),
         chess_corners.DetectorConfig.chess(),
-        chess_corners.DetectorConfig.chess_multiscale(),
         chess_corners.DetectorConfig.radon(),
         chess_corners.DetectorConfig.radon_multiscale(),
     ],
@@ -67,7 +68,7 @@ def test_covariance_is_off_by_default(cfg):
     assert np.isnan(det.position_covariance).all()
 
 
-def test_default_refiner_reports_covariance():
+def test_center_of_mass_reports_covariance():
     det = chess_corners.Detector(_chess()).detect(_noisy_board())
     assert len(det) > 0
     cov = det.position_covariance
@@ -77,7 +78,6 @@ def test_default_refiner_reports_covariance():
 
 def test_radon_peak_fit_reports_covariance():
     cfg = _radon()
-    assert cfg.refiner is None
     det = chess_corners.Detector(cfg).detect(_noisy_board())
     assert len(det) > 0
     assert np.isfinite(det.position_covariance).all()
@@ -196,7 +196,6 @@ def test_invalid_noise_sigma_is_rejected():
 def test_radon_saddle_point_reports_position_covariance():
     img = _noisy_board()
     cfg = _radon()
-    assert cfg.refiner is None
     saddle = cfg.with_refiner(chess_corners.ImageRefiner.saddle_point())
     det = chess_corners.Detector(saddle).detect(img)
     assert len(det) > 0

@@ -6,12 +6,11 @@
 //! This module adds a first-class integer upscaling stage that runs
 //! ahead of the pyramid. The detector maps every corner to input-image
 //! pixel coordinates before the image refiner runs, so callers do not need
-//! to be aware of the stage. [`rescale_descriptors_to_input`] is for callers
-//! who upscale and detect in separate steps.
+//! to be aware of the stage.
 //!
 //! Supported factors: 2, 3, 4 (bilinear only).
 
-use chess_corners_core::{CornerDescriptor, ImageView};
+use chess_corners_core::ImageView;
 use serde::{Deserialize, Serialize};
 
 /// Optional pre-pipeline integer-factor upscaling.
@@ -110,24 +109,19 @@ impl core::fmt::Display for UpscaleError {
 
 impl std::error::Error for UpscaleError {}
 
-/// Reusable scratch buffer for the upscaling stage.
+/// Reusable output buffer of the upscaling stage.
 ///
 /// Reuses its allocation across frames. The buffer grows on demand
 /// when dimensions change; it never shrinks, matching the
 /// `box-image-pyramid` buffer strategy.
 #[derive(Debug, Default, Clone)]
-pub struct UpscaleBuffers {
+pub(crate) struct UpscaledImage {
     buf: Vec<u8>,
     w: usize,
     h: usize,
 }
 
-impl UpscaleBuffers {
-    /// Create an empty buffer. Allocation happens lazily on first use.
-    pub fn new() -> Self {
-        Self::default()
-    }
-
+impl UpscaledImage {
     fn ensure(&mut self, w: usize, h: usize) {
         self.w = w;
         self.h = h;
@@ -137,14 +131,9 @@ impl UpscaleBuffers {
         }
     }
 
-    /// Current width of the upscaled buffer (0 before first use).
-    pub fn width(&self) -> usize {
-        self.w
-    }
-
-    /// Current height of the upscaled buffer (0 before first use).
-    pub fn height(&self) -> usize {
-        self.h
+    /// `(width, height)` of the last upscaled image; zero before first use.
+    pub(crate) fn dimensions(&self) -> (usize, usize) {
+        (self.w, self.h)
     }
 }
 
@@ -152,12 +141,12 @@ impl UpscaleBuffers {
 ///
 /// Uses the half-pixel-center convention (consistent with OpenCV's
 /// `INTER_LINEAR` and `box-image-pyramid`'s downsampler).
-pub fn upscale_bilinear_u8<'a>(
+pub(crate) fn upscale_bilinear<'a>(
     src: &[u8],
     src_w: usize,
     src_h: usize,
     factor: u32,
-    buffers: &'a mut UpscaleBuffers,
+    buffers: &'a mut UpscaledImage,
 ) -> Result<ImageView<'a>, UpscaleError> {
     if !matches!(factor, 2..=4) {
         return Err(UpscaleError::InvalidFactor(factor));
@@ -237,33 +226,6 @@ pub fn upscale_bilinear_u8<'a>(
     Ok(ImageView::from_u8_slice(dst_w, dst_h, slice).expect("dims match"))
 }
 
-/// Rescale corner positions from an upscaled image back to the
-/// original input-image pixel frame.
-///
-/// Uses the inverse of the forward half-pixel-center mapping from
-/// [`upscale_bilinear_u8`]:
-///
-/// ```text
-/// forward : x_out = (x_src + 0.5) * k - 0.5
-/// inverse : x_src = (x_out + 0.5) / k - 0.5
-///         = x_out / k - (k - 1) / (2k)
-/// ```
-///
-/// A naive `x /= k` biases returned coordinates by `(k − 1) / (2k)`
-/// pixels (+0.25 px at k = 2). Axis angles and their standard errors are
-/// scale-invariant and are left untouched.
-pub fn rescale_descriptors_to_input(descriptors: &mut [CornerDescriptor], factor: u32) {
-    if factor <= 1 {
-        return;
-    }
-    let inv = 1.0f32 / factor as f32;
-    let shift = 0.5 * (1.0 - inv);
-    for d in descriptors.iter_mut() {
-        d.x = d.x * inv - shift;
-        d.y = d.y * inv - shift;
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -312,10 +274,10 @@ mod tests {
     }
 
     #[test]
-    fn upscale_bilinear_u8_reports_dimension_mismatch() {
+    fn upscale_bilinear_reports_dimension_mismatch() {
         let src = vec![0u8; 10]; // not 4*4
-        let mut buffers = UpscaleBuffers::new();
-        let err = upscale_bilinear_u8(&src, 4, 4, 2, &mut buffers).unwrap_err();
+        let mut buffers = UpscaledImage::default();
+        let err = upscale_bilinear(&src, 4, 4, 2, &mut buffers).unwrap_err();
         assert_eq!(
             err,
             UpscaleError::DimensionMismatch {
@@ -328,8 +290,8 @@ mod tests {
     #[test]
     fn upscale_factor_2_uniform_image_is_uniform() {
         let src = vec![42u8; 8 * 6];
-        let mut buffers = UpscaleBuffers::new();
-        let view = upscale_bilinear_u8(&src, 8, 6, 2, &mut buffers).unwrap();
+        let mut buffers = UpscaledImage::default();
+        let view = upscale_bilinear(&src, 8, 6, 2, &mut buffers).unwrap();
         assert_eq!(view.width(), 16);
         assert_eq!(view.height(), 12);
         assert!(view.data().iter().all(|&v| v == 42));
@@ -338,8 +300,8 @@ mod tests {
     #[test]
     fn upscale_factor_2_of_1x1_fills_buffer() {
         let src = [77u8];
-        let mut buffers = UpscaleBuffers::new();
-        let view = upscale_bilinear_u8(&src, 1, 1, 2, &mut buffers).unwrap();
+        let mut buffers = UpscaledImage::default();
+        let view = upscale_bilinear(&src, 1, 1, 2, &mut buffers).unwrap();
         assert_eq!(view.width(), 2);
         assert_eq!(view.height(), 2);
         assert!(view.data().iter().all(|&v| v == 77));
@@ -356,8 +318,8 @@ mod tests {
             }
             row
         };
-        let mut buffers = UpscaleBuffers::new();
-        let view = upscale_bilinear_u8(&src, 8, 3, 2, &mut buffers).unwrap();
+        let mut buffers = UpscaledImage::default();
+        let view = upscale_bilinear(&src, 8, 3, 2, &mut buffers).unwrap();
         // The upscaled image should stay monotonic along each row.
         for r in 0..view.height() {
             let row = &view.data()[r * view.width()..(r + 1) * view.width()];
@@ -370,8 +332,8 @@ mod tests {
     #[test]
     fn upscale_factor_3_doubles_dimensions_correctly() {
         let src = vec![128u8; 5 * 4];
-        let mut buffers = UpscaleBuffers::new();
-        let view = upscale_bilinear_u8(&src, 5, 4, 3, &mut buffers).unwrap();
+        let mut buffers = UpscaledImage::default();
+        let view = upscale_bilinear(&src, 5, 4, 3, &mut buffers).unwrap();
         assert_eq!(view.width(), 15);
         assert_eq!(view.height(), 12);
         assert_eq!(view.data().len(), 180);
@@ -381,75 +343,18 @@ mod tests {
     fn buffers_are_reused_across_calls() {
         let src1 = vec![10u8; 4 * 4];
         let src2 = vec![200u8; 4 * 4];
-        let mut buffers = UpscaleBuffers::new();
-        let _ = upscale_bilinear_u8(&src1, 4, 4, 2, &mut buffers).unwrap();
+        let mut buffers = UpscaledImage::default();
+        let _ = upscale_bilinear(&src1, 4, 4, 2, &mut buffers).unwrap();
         let cap1 = buffers.buf.capacity();
-        let _ = upscale_bilinear_u8(&src2, 4, 4, 2, &mut buffers).unwrap();
+        let _ = upscale_bilinear(&src2, 4, 4, 2, &mut buffers).unwrap();
         assert_eq!(buffers.buf.capacity(), cap1, "buffer should be reused");
     }
 
     #[test]
     fn rejects_invalid_factor_at_runtime() {
         let src = vec![0u8; 4];
-        let mut buffers = UpscaleBuffers::new();
-        let err = upscale_bilinear_u8(&src, 2, 2, 5, &mut buffers).unwrap_err();
+        let mut buffers = UpscaledImage::default();
+        let err = upscale_bilinear(&src, 2, 2, 5, &mut buffers).unwrap_err();
         assert_eq!(err, UpscaleError::InvalidFactor(5));
-    }
-
-    #[test]
-    fn rescale_inverts_half_pixel_upscale() {
-        use chess_corners_core::{AxisEstimate, CornerDescriptor};
-
-        // Forward mapping in `upscale_bilinear_u8`:
-        //   x_out = (x_src + 0.5) * k - 0.5
-        // For a corner at source position (7.25, 3.0) and factor k = 2,
-        // the upscaled detection should land at (14.5, 6.5). Running
-        // that through `rescale_descriptors_to_input` must return
-        // exactly the original source position, not x_out / k.
-        fn desc(x: f32, y: f32) -> CornerDescriptor {
-            CornerDescriptor::new(
-                x,
-                y,
-                1.0,
-                [AxisEstimate::new(0.0, 0.0), AxisEstimate::new(0.0, 0.0)],
-            )
-        }
-
-        for &(k, x_src, y_src) in &[
-            (2u32, 7.25f32, 3.0f32),
-            (3u32, 4.0f32, 8.5f32),
-            (4u32, 0.5f32, 12.25f32),
-        ] {
-            let kf = k as f32;
-            let x_out = (x_src + 0.5) * kf - 0.5;
-            let y_out = (y_src + 0.5) * kf - 0.5;
-
-            let mut d = [desc(x_out, y_out)];
-            rescale_descriptors_to_input(&mut d, k);
-            assert!(
-                (d[0].x - x_src).abs() < 1e-5,
-                "k={k}: x {} != expected {x_src}",
-                d[0].x
-            );
-            assert!(
-                (d[0].y - y_src).abs() < 1e-5,
-                "k={k}: y {} != expected {y_src}",
-                d[0].y
-            );
-        }
-    }
-
-    #[test]
-    fn rescale_is_noop_for_factor_1() {
-        use chess_corners_core::{AxisEstimate, CornerDescriptor};
-        let mut d = [CornerDescriptor::new(
-            2.5,
-            3.75,
-            1.0,
-            [AxisEstimate::new(0.0, 0.0), AxisEstimate::new(0.0, 0.0)],
-        )];
-        rescale_descriptors_to_input(&mut d, 1);
-        assert_eq!(d[0].x, 2.5);
-        assert_eq!(d[0].y, 3.75);
     }
 }

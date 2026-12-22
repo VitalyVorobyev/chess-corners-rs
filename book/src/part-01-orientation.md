@@ -29,7 +29,7 @@ single configuration type:
 
 - **ChESS response detector** — a ring-based kernel from
   [Bennett & Lasenby (2014)](https://arxiv.org/abs/1301.5491). This is
-  the default and the fastest preset in the measured clean-image
+  the default and the faster detector in the measured clean-image
   benchmark. Covered in [Part III](part-03-chess-detector.md); atlas
   overview at
   [vitavision.dev/atlas/chess-corners](https://vitavision.dev/atlas/chess-corners).
@@ -168,7 +168,7 @@ at the same site:
 
 ```toml
 [dependencies]
-chess-corners = "2.1"
+chess-corners = "2.2"
 image = { version = "0.25", features = ["png", "jpeg"] }  # pick the formats your code decodes
 ```
 

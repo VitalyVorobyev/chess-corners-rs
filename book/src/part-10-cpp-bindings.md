@@ -84,10 +84,10 @@ int main() {
     std::vector<std::uint8_t> pixels = /* width * height grayscale bytes */;
 
     try {
-        // Presets: chess(), chess_multiscale(), radon(),
-        // radon_multiscale(), default_(). The flat fields are public,
+        // Presets: fast(), balanced() (the default), thorough(), chess(),
+        // radon(), radon_multiscale(). The flat fields are public,
         // so you can tweak a preset before detecting:
-        chess_corners::Config config = chess_corners::Config::chess();
+        chess_corners::Config config = chess_corners::Config::balanced();
         config.threshold = 60.0f;  // ChESS: absolute floor on raw response (default 30)
         // config.orientation_method = CC_ORIENTATION_DISK_FIT;  // alternative fit
         // config.orientation_method = CC_ORIENTATION_NONE;      // skip the fit
@@ -153,7 +153,7 @@ int main(void) {
     uint32_t height = /* image height */;
     const uint8_t *pixels = /* width * height grayscale bytes */;
 
-    cc_config cfg = cc_config_chess();   /* or cc_config_radon(), ... */
+    cc_config cfg = cc_config_default();  /* or cc_config_fast(), ... */
     cfg.threshold = 60.0f;               /* ChESS: absolute floor on raw response */
     /* cfg.orientation_method = CC_ORIENTATION_NONE;  // skip the per-corner fit */
 
@@ -207,34 +207,39 @@ startup. In plain C, compare `cc_abi_version()` against the value you
 built against and refuse to proceed if they differ.
 
 **Configuration surface.** `cc_config` (and the C++ `Config`) expose every
-`DetectorConfig` knob except localizer and refiner tuning (only the
-image refiner *kind* is selectable) and the multiscale pyramid detail (level count,
-minimum size, refinement radius) behind the on/off `multiscale` switch.
+`DetectorConfig` knob except the localizers' tuning, the saddle-point
+refiner's acceptance limits, and the pyramid's minimum level size and
+refinement radius, which keep the library defaults.
 The fields group by applicability:
 
 - **Both strategies:** `strategy`, `threshold`, `nms_radius`,
-  `min_cluster_size`, `orientation_method`, `multiscale`, `merge_radius`,
-  `upscale_factor`, the position uncertainty `uncertainty` with its
+  `min_cluster_size`, `orientation_method`, `multiscale` with its
+  `pyramid_levels` (`2` to `255`, or `0` for the strategy's preset: three for
+  ChESS, two for Radon), `merge_radius`, `upscale_factor`, the position uncertainty `uncertainty` with its
   noise level `has_noise_sigma` / `noise_sigma` (read only under
   `CC_UNCERTAINTY_PROPAGATED`; `has_noise_sigma = 0` estimates it from
   each image; a `chess_corners::Uncertainty` value in C++), and
-  the image refiner `refiner`: `CC_IMAGE_REFINER_NONE` (`0`, every
+  the image refiner `refiner`: `CC_IMAGE_REFINER_NONE` (`0`, the ChESS
   preset and a zero-initialised `cc_config`) keeps each detector's own
   localizer — the ChESS center of mass, the Radon peak fit — and
-  `CC_IMAGE_REFINER_SADDLE_POINT` refines the corners of either
-  detector on the image ([Part V](part-05-refiners.md)).
+  `CC_IMAGE_REFINER_SADDLE_POINT` (every other preset) refines the corners
+  of either detector on the image ([Part V](part-05-refiners.md)).
+  `refiner_radius` is the half-size of its window in pixels, `1` to `255`,
+  or `0` for the default of 2.
 - **ChESS only:** `chess_ring` (`CC_CHESS_RING_CANONICAL` for the
   paper's radius-5 ring, or `CC_CHESS_RING_BROAD` for radius-10), and
-  `on_refiner_reject`: `CC_ON_REFINER_REJECT_DROP` (`0`, every preset and
-  a zero-initialised `cc_config`) drops a corner the image refiner
+  `on_refiner_reject`: `CC_ON_REFINER_REJECT_DROP` (`0`, every preset but
+  `cc_config_thorough()`, and a zero-initialised `cc_config`) drops a corner the image refiner
   rejects, `CC_ON_REFINER_REJECT_KEEP_CENTER_OF_MASS` gives it, and a
   corner the refiner does not converge on, its center-of-mass position.
 - **Radon only:** `ray_radius`, `image_upsample`, `response_blur_radius`,
   and `peak_fit` (`CC_PEAK_FIT_GAUSSIAN` — the Radon default — or
   `CC_PEAK_FIT_PARABOLIC`).
 
-Fields that do not apply to the active `strategy` are ignored, so it is
-safe to start from any preset and set only what you need.
+Fields that do not apply are ignored: those of the other `strategy`,
+`pyramid_levels` while `multiscale` is `0`, and `refiner_radius` while
+`refiner` is `CC_IMAGE_REFINER_NONE`. So it is safe to start from any preset
+and set only what you need.
 
 **Upscaling and validation.** `upscale_factor` is `0` to disable
 upscaling (the explicit off-state), or `2`/`3`/`4` to bilinearly upscale
@@ -269,8 +274,8 @@ skips the per-corner fit, sets `has_orientation` to `0`, and zeroes
 C++): every localizer reports it under
 `uncertainty = CC_UNCERTAINTY_PROPAGATED` (C++
 `Uncertainty::propagated(sigma)`), none under `CC_UNCERTAINTY_OFF` (the
-default of the presets and of a zero-initialised `cc_config`) or when
-`upscale_factor` is set ([Part VIII](part-08-uncertainty.md) covers its
+default of the presets and of a zero-initialised `cc_config`) or, when
+`upscale_factor` is set, for a corner no image refiner placed ([Part VIII](part-08-uncertainty.md) covers its
 meaning and use).
 `cc_estimate_noise_sigma_u8` (`chess_corners::estimate_noise_sigma`,
 returning `std::optional<float>`, in C++) returns the per-image noise

@@ -45,7 +45,7 @@ which is why M5 depends on M3.
 
 ```c
 cc_config   cc_config_default(void);
-cc_config   cc_config_chess_multiscale(void);        // mirror Rust presets
+cc_config   cc_config_fast(void);                    // one per Rust preset
 cc_status   cc_detect_u8(const uint8_t* pixels, uint32_t w, uint32_t h,
                          const cc_config* cfg, cc_result* out);
 void        cc_result_free(cc_result*);              // frees the lib-owned array

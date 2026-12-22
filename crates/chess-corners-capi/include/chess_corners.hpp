@@ -25,7 +25,7 @@ namespace chess_corners {
 /// Checked against `cc_abi_version()` before each detection (see
 /// `check_abi()`); a mismatch means the header and the linked library are
 /// incompatible and detection throws rather than reading a stale layout.
-inline constexpr std::uint32_t CHESS_CORNERS_ABI_VERSION = 9;
+inline constexpr std::uint32_t CHESS_CORNERS_ABI_VERSION = 10;
 
 /// One local grid-axis direction with the standard error of its fit.
 ///
@@ -160,9 +160,12 @@ private:
 
 /// Flat detector configuration mirroring `cc_config`.
 ///
-/// Start from a preset (`Config::chess()`, `Config::radon_multiscale()`, ...)
-/// and tweak the public members. The default-constructed `Config` matches
-/// `Config::chess()`.
+/// Start from a preset (`Config::fast()`, `Config::radon()`, ...) and tweak the
+/// public members. The default-constructed `Config` is `Config::balanced()`.
+///
+/// `multiscale` switches coarse-to-fine detection on. `pyramid_levels` has no
+/// effect until then; it is the number of levels, `2` to `255`, or `0` for the
+/// strategy's preset (three for ChESS, two for Radon).
 ///
 /// `chess_ring` applies to the ChESS strategy only; `ray_radius`,
 /// `image_upsample`, `response_blur_radius`, and `peak_fit` apply to the
@@ -170,13 +173,15 @@ private:
 /// are ignored.
 ///
 /// `refiner` is one of the `CC_IMAGE_REFINER_*` tags, for either strategy:
-/// `CC_IMAGE_REFINER_NONE` (every preset) keeps the detector's own
-/// localizer (ChESS center of mass, Radon peak fit).
+/// `CC_IMAGE_REFINER_NONE` keeps the detector's own localizer (ChESS center of
+/// mass, Radon peak fit). `refiner_radius` is the half-size of the
+/// saddle-point window in pixels, `1` to `255`, or `0` for its default (`2`);
+/// it has no effect without a refiner.
 ///
 /// `on_refiner_reject` is one of the `CC_ON_REFINER_REJECT_*` tags: what a
 /// ChESS detection does with a corner the image refiner rejects or does not
-/// converge on. Every
-/// preset selects `CC_ON_REFINER_REJECT_DROP`.
+/// converge on. Every preset but `Config::thorough()` selects
+/// `CC_ON_REFINER_REJECT_DROP`.
 ///
 /// `uncertainty` selects the position covariance and its noise level (see
 /// `Uncertainty`); every preset selects `Uncertainty::off()`.
@@ -197,9 +202,11 @@ struct Config {
     cc_peak_fit_t peak_fit;
     Uncertainty uncertainty;
     cc_on_refiner_reject_t on_refiner_reject;
+    std::uint32_t pyramid_levels;
+    std::uint32_t refiner_radius;
 
-    /// Defaults to the single-scale ChESS preset.
-    Config() noexcept : Config(from_c(cc_config_chess())) {}
+    /// The default configuration, `Config::balanced()`.
+    Config() noexcept : Config(from_c(cc_config_default())) {}
 
     /// Wrap a C-level configuration.
     static Config from_c(const cc_config& c) noexcept {
@@ -220,6 +227,8 @@ struct Config {
         out.peak_fit = c.peak_fit;
         out.uncertainty = Uncertainty::from_c(c);
         out.on_refiner_reject = c.on_refiner_reject;
+        out.pyramid_levels = c.pyramid_levels;
+        out.refiner_radius = c.refiner_radius;
         return out;
     }
 
@@ -242,18 +251,34 @@ struct Config {
         c.peak_fit = peak_fit;
         uncertainty.to_c(c);
         c.on_refiner_reject = on_refiner_reject;
+        c.pyramid_levels = pyramid_levels;
+        c.refiner_radius = refiner_radius;
         return c;
     }
 
-    /// Default configuration (single-scale ChESS).
+    /// Default configuration: `balanced()`.
     static Config default_() noexcept { return from_c(cc_config_default()); }
-    /// Single-scale ChESS preset.
+    /// ChESS seeded at half resolution: the fastest level, for squares of
+    /// about 14 px and up. For ChArUco boards with squares below about 80 px
+    /// use `balanced()`. See `cc_config_fast()` for what it finds.
+    static Config fast() noexcept { return from_c(cc_config_fast()); }
+    /// ChESS at full resolution: the default level, for squares of about 7 px
+    /// and up. See `cc_config_balanced()` for what it finds.
+    static Config balanced() noexcept { return from_c(cc_config_balanced()); }
+    /// ChESS at double resolution: the slowest level, for squares of about
+    /// 5 px and up. It finds smaller squares, not better positions. See
+    /// `cc_config_thorough()` for what it finds.
+    static Config thorough() noexcept { return from_c(cc_config_thorough()); }
+    /// The ChESS detector alone: single-scale, with no image refiner.
     static Config chess() noexcept { return from_c(cc_config_chess()); }
-    /// Three-level coarse-to-fine ChESS preset.
+    /// Three-level coarse-to-fine ChESS preset without an image refiner.
+    [[deprecated(
+        "use Config::balanced(), or Config::fast() for chessboards with squares of 14 px or "
+        "more; to keep this exact config, set multiscale = 1 in Config::chess()")]]
     static Config chess_multiscale() noexcept { return from_c(cc_config_chess_multiscale()); }
-    /// Single-scale Radon preset.
+    /// Single-scale Radon preset, with the saddle-point refiner.
     static Config radon() noexcept { return from_c(cc_config_radon()); }
-    /// Two-level coarse-to-fine Radon preset.
+    /// Two-level coarse-to-fine Radon preset, with the saddle-point refiner.
     static Config radon_multiscale() noexcept { return from_c(cc_config_radon_multiscale()); }
 
 private:
@@ -312,7 +337,7 @@ private:
 inline std::vector<Corner> detect(const std::uint8_t* pixels,
                                   std::uint32_t width,
                                   std::uint32_t height,
-                                  const Config& config = Config::chess(),
+                                  const Config& config = Config(),
                                   std::optional<float>* noise_sigma = nullptr) {
     check_abi();
 
@@ -376,7 +401,7 @@ inline std::optional<float> estimate_noise_sigma(const std::uint8_t* pixels,
 inline std::vector<Corner> detect(const std::vector<std::uint8_t>& pixels,
                                   std::uint32_t width,
                                   std::uint32_t height,
-                                  const Config& config = Config::chess(),
+                                  const Config& config = Config(),
                                   std::optional<float>* noise_sigma = nullptr) {
     if (pixels.size() < static_cast<std::size_t>(width) * static_cast<std::size_t>(height)) {
         throw Error(CC_ERR_DIMENSION_MISMATCH);

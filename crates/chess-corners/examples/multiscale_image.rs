@@ -1,4 +1,4 @@
-//! Multiscale ChESS detection with a 3-level pyramid.
+//! Multiscale ChESS detection: the `fast` level with a deeper pyramid.
 //!
 //! Usage:
 //!   cargo run -p chess-corners --example multiscale_image -- path/to/image.png
@@ -17,13 +17,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let img = ImageReader::open(&img_path)?.decode()?.to_luma8();
 
-    let mut cfg = DetectorConfig::chess_multiscale();
-    if let MultiscaleConfig::Pyramid {
-        ref mut min_size, ..
-    } = cfg.multiscale
-    {
-        *min_size = 64;
-    }
+    let cfg = DetectorConfig::fast().with_multiscale(MultiscaleConfig::pyramid(3, 64, 3));
 
     let mut detector = Detector::new(cfg)?;
     let corners = detector.detect(&img)?;

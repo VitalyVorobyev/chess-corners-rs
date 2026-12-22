@@ -172,7 +172,7 @@ def _detector(name: str):
 
     if name not in _DET:
         if name in ("Radon", "Radon+SP"):
-            cfg = cc.DetectorConfig.radon().without_orientation().with_uncertainty(cc.Uncertainty.propagated())
+            cfg = cc.DetectorConfig.radon().without_refiner().without_orientation().with_uncertainty(cc.Uncertainty.propagated())
             if name == "Radon+SP":
                 cfg.refiner = _saddle_point()
         else:

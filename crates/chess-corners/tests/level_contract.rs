@@ -272,15 +272,15 @@ fn radon_presets_keep_their_accuracy() {
         (
             "radon",
             [
-                bounds(&SHARP, 0.99, 0.052, 0.005),
-                bounds(&BLURRED, 0.99, 0.152, 0.027),
+                bounds(&SHARP, 0.99, 0.0175, 0.005),
+                bounds(&BLURRED, 0.99, 0.0392, 0.027),
             ],
         ),
         (
             "radon_multiscale",
             [
-                bounds(&SHARP, 0.99, 0.052, 0.005),
-                bounds(&BLURRED, 0.99, 0.152, 0.005),
+                bounds(&SHARP, 0.99, 0.0175, 0.005),
+                bounds(&BLURRED, 0.99, 0.0392, 0.0062),
             ],
         ),
     ];
