@@ -1,4 +1,4 @@
-//! Corner merging: spatial-grid and naive-fallback implementations.
+//! Corner merging: spatial-index and naive-fallback implementations.
 use super::Corner;
 
 #[cfg(feature = "tracing")]
@@ -6,18 +6,15 @@ use tracing::instrument;
 
 /// Merge corners within a given radius, keeping the strongest response.
 ///
-/// Uses a uniform spatial grid with cell size equal to `radius`, so any
-/// two corners within `radius` of each other land in the same or
-/// neighbouring cells. For `N` input corners the expected cost is
-/// `O(N)` with small constants (vs the naive `O(N²)` pairwise scan),
-/// which matters on Radon-detected frames where `N` can run into the
-/// thousands.
+/// Each corner joins the **first** kept corner within `radius` of it,
+/// replacing that corner (position included) when it is stronger; a corner
+/// with no kept corner within `radius` is kept itself. A `radius` that is
+/// not finite or not positive disables merging and returns every corner.
 ///
-/// The output is order-equivalent to the naive scan: when an incoming
-/// corner is within `radius` of multiple existing corners, the
-/// **first-seen** existing corner wins the merge — same as the
-/// previous implementation. When the incoming corner is stronger, it
-/// replaces that existing corner's position in-place.
+/// The result, order included, is that of testing each corner against every
+/// kept corner in turn. Kept corners are indexed by position, so the
+/// expected cost is `O(N)` in the number of corners, and memory is `O(N)`
+/// whatever the radius or the extent of the corner cloud.
 #[cfg_attr(feature = "tracing", instrument(level = "info", skip(corners)))]
 pub fn merge_corners_simple(corners: &mut Vec<Corner>, radius: f32) -> Vec<Corner> {
     let n = corners.len();
@@ -29,113 +26,132 @@ pub fn merge_corners_simple(corners: &mut Vec<Corner>, radius: f32) -> Vec<Corne
     }
 
     let r2 = radius * radius;
-
-    // Bounding box of the input corner cloud.
-    let (mut min_x, mut min_y) = (f32::INFINITY, f32::INFINITY);
-    let (mut max_x, mut max_y) = (f32::NEG_INFINITY, f32::NEG_INFINITY);
-    for c in corners.iter() {
-        if c.x < min_x {
-            min_x = c.x;
-        }
-        if c.y < min_y {
-            min_y = c.y;
-        }
-        if c.x > max_x {
-            max_x = c.x;
-        }
-        if c.y > max_y {
-            max_y = c.y;
-        }
-    }
-
-    // Guard: any non-finite coordinate or zero-extent cloud falls back
-    // to the naive scan rather than building a degenerate grid.
-    if !(min_x.is_finite() && min_y.is_finite() && max_x.is_finite() && max_y.is_finite()) {
+    // The index needs finite cells, and a radius whose square overflows
+    // reaches past its 3×3 neighbourhood.
+    if !r2.is_finite() || corners.iter().any(|c| !(c.x + c.y).is_finite()) {
         return merge_corners_naive(corners, r2);
     }
 
-    let cell = radius;
-    let inv_cell = 1.0 / cell;
-    let grid_w = ((max_x - min_x) * inv_cell).floor() as usize + 1;
-    let grid_h = ((max_y - min_y) * inv_cell).floor() as usize + 1;
-
-    // Each grid cell stores indices into `out`. `u32` is plenty for
-    // realistic candidate counts and halves the per-cell footprint
-    // vs `usize` on 64-bit targets.
-    let mut grid: Vec<Vec<u32>> = vec![Vec::new(); grid_w * grid_h];
+    let mut index = CellIndex::new(n, radius);
     let mut out: Vec<Corner> = Vec::with_capacity(n);
-
-    let cell_of = |c: &Corner| -> (usize, usize) {
-        let gx = (((c.x - min_x) * inv_cell) as usize).min(grid_w - 1);
-        let gy = (((c.y - min_y) * inv_cell) as usize).min(grid_h - 1);
-        (gx, gy)
-    };
-
     for c in corners.drain(..) {
-        let (gx, gy) = cell_of(&c);
-
-        // Scan the 3×3 cell neighbourhood for the first existing
-        // corner within `radius`. Iteration order matches the naive
-        // scan (cells visited in (y, x) order; within a cell, indices
-        // are stored in insertion order, which is the order
-        // corners were pushed into `out`).
-        let y0 = gy.saturating_sub(1);
-        let y1 = (gy + 1).min(grid_h - 1);
-        let x0 = gx.saturating_sub(1);
-        let x1 = (gx + 1).min(grid_w - 1);
-
-        let mut hit: Option<usize> = None;
-        let mut best_idx = u32::MAX;
-        for ny in y0..=y1 {
-            for nx in x0..=x1 {
-                for &idx in &grid[ny * grid_w + nx] {
-                    if idx >= best_idx {
-                        continue;
-                    }
-                    let i = idx as usize;
-                    let dx = c.x - out[i].x;
-                    let dy = c.y - out[i].y;
-                    if dx * dx + dy * dy <= r2 {
-                        best_idx = idx;
-                        hit = Some(i);
-                    }
-                }
-            }
-        }
-
-        if let Some(i) = hit {
-            if c.strength > out[i].strength {
-                let (old_gx, old_gy) = cell_of(&out[i]);
+        let first = index.neighbours(&c).filter(|&i| within(&c, &out[i], r2));
+        match first.min() {
+            Some(i) if c.strength > out[i].strength => {
+                index.remove(i, &out[i]);
+                index.insert(i, &c);
                 out[i] = c;
-                let (new_gx, new_gy) = cell_of(&out[i]);
-                if old_gx != new_gx || old_gy != new_gy {
-                    let id = i as u32;
-                    let old_cell = old_gy * grid_w + old_gx;
-                    let new_cell = new_gy * grid_w + new_gx;
-                    grid[old_cell].retain(|&j| j != id);
-                    grid[new_cell].push(id);
-                }
             }
-        } else {
-            let new_idx = out.len() as u32;
-            let (gx, gy) = cell_of(&c);
-            out.push(c);
-            grid[gy * grid_w + gx].push(new_idx);
+            Some(_) => {}
+            None => {
+                index.insert(out.len(), &c);
+                out.push(c);
+            }
         }
     }
-
     out
 }
 
-/// Naive O(N²) merge, used only as a fallback when the spatial-grid
-/// path can't build a valid bounding box (e.g. NaN / Inf coordinates).
+/// Whether `a` and `b` are within the merge radius of each other.
+#[inline]
+fn within(a: &Corner, b: &Corner, r2: f32) -> bool {
+    let dx = a.x - b.x;
+    let dy = a.y - b.y;
+    dx * dx + dy * dy <= r2
+}
+
+/// Hash index of kept corners by square grid cell: `buckets` hold the heads
+/// of chains linked through `next`, one link per kept corner.
+///
+/// Cells that share a bucket share a chain. A lookup therefore yields a
+/// superset of the corners in the cells it visits, possibly with repeats,
+/// and callers test the distance themselves.
+struct CellIndex {
+    inv_cell: f64,
+    /// `64 − log2(buckets.len())`: a hash's top bits select its bucket.
+    shift: u32,
+    buckets: Vec<u32>,
+    next: Vec<u32>,
+}
+
+impl CellIndex {
+    /// End of a chain.
+    const NIL: u32 = u32::MAX;
+
+    /// Index for up to `n ≥ 1` kept corners and merge radius `radius`.
+    fn new(n: usize, radius: f32) -> Self {
+        // Slightly wider than the radius, so that two corners `within`
+        // accepts lie in the same or adjacent cells despite the rounding of
+        // the squared distance. The floor covers radii so small that their
+        // square underflows to zero, as does that of nearby differences.
+        let cell = (f64::from(radius) * 1.001).max(1e-18);
+        let buckets = (2 * n).next_power_of_two();
+        Self {
+            inv_cell: 1.0 / cell,
+            shift: 64 - buckets.trailing_zeros(),
+            buckets: vec![Self::NIL; buckets],
+            next: vec![Self::NIL; n],
+        }
+    }
+
+    #[inline]
+    fn cell(&self, c: &Corner) -> [i64; 2] {
+        [c.x, c.y].map(|v| (f64::from(v) * self.inv_cell).floor() as i64)
+    }
+
+    #[inline]
+    fn bucket(&self, [cx, cy]: [i64; 2]) -> usize {
+        let hash = (cx as u64)
+            .wrapping_mul(0x9E37_79B9_7F4A_7C15)
+            .wrapping_add((cy as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F));
+        (hash >> self.shift) as usize
+    }
+
+    /// Kept corners in the 3×3 cells around `c`, in no particular order.
+    fn neighbours<'a>(&'a self, c: &Corner) -> impl Iterator<Item = usize> + 'a {
+        let [cx, cy] = self.cell(c);
+        (-1..=1)
+            .flat_map(move |dy| (-1..=1).map(move |dx| [dx, dy]))
+            .flat_map(move |[dx, dy]| {
+                let cell = [cx.wrapping_add(dx), cy.wrapping_add(dy)];
+                self.chain(self.buckets[self.bucket(cell)])
+            })
+    }
+
+    /// The corners linked from `head` on.
+    fn chain(&self, head: u32) -> impl Iterator<Item = usize> + '_ {
+        let link = |i: u32| (i != Self::NIL).then_some(i as usize);
+        std::iter::successors(link(head), move |&i| link(self.next[i]))
+    }
+
+    /// Add kept corner `i` at the position of `c`.
+    fn insert(&mut self, i: usize, c: &Corner) {
+        let bucket = self.bucket(self.cell(c));
+        self.next[i] = self.buckets[bucket];
+        self.buckets[bucket] = i as u32;
+    }
+
+    /// Remove kept corner `i`, inserted at the position of `c`.
+    fn remove(&mut self, i: usize, c: &Corner) {
+        let bucket = self.bucket(self.cell(c));
+        let previous = self
+            .chain(self.buckets[bucket])
+            .find(|&j| self.next[j] == i as u32);
+        match previous {
+            Some(j) => self.next[j] = self.next[i],
+            None => self.buckets[bucket] = self.next[i],
+        }
+    }
+}
+
+/// Naive O(N²) merge: the definition of the result, and the fallback for
+/// inputs [`CellIndex`] cannot hold (non-finite coordinates, or a radius
+/// whose square overflows).
 fn merge_corners_naive(corners: &mut Vec<Corner>, r2: f32) -> Vec<Corner> {
     let mut out: Vec<Corner> = Vec::new();
     'outer: for c in corners.drain(..) {
         for o in &mut out {
-            let dx = c.x - o.x;
-            let dy = c.y - o.y;
-            if dx * dx + dy * dy <= r2 {
+            if within(&c, o, r2) {
                 if c.strength > o.strength {
                     *o = c;
                 }
@@ -187,53 +203,85 @@ mod tests {
         out
     }
 
-    fn corners_eq_unordered(a: &[Corner], b: &[Corner]) -> bool {
-        if a.len() != b.len() {
-            return false;
-        }
-        let mut used = vec![false; b.len()];
-        'outer: for ca in a.iter() {
-            for (i, cb) in b.iter().enumerate() {
-                if used[i] {
-                    continue;
-                }
-                if (ca.x - cb.x).abs() < 1e-5
-                    && (ca.y - cb.y).abs() < 1e-5
-                    && (ca.strength - cb.strength).abs() < 1e-3
-                {
-                    used[i] = true;
-                    continue 'outer;
-                }
-            }
-            return false;
-        }
-        true
+    fn bits(corners: &[Corner]) -> Vec<[u32; 3]> {
+        corners
+            .iter()
+            .map(|c| [c.x, c.y, c.strength].map(f32::to_bits))
+            .collect()
     }
 
+    fn assert_matches_naive(corners: &[Corner], radius: f32, what: &str) {
+        let indexed = merge_corners_simple(&mut corners.to_vec(), radius);
+        let naive = merge_corners_naive(&mut corners.to_vec(), radius * radius);
+        assert_eq!(bits(&indexed), bits(&naive), "{what}, radius={radius}");
+    }
+
+    /// Radii down to where their square underflows and up to where it
+    /// overflows.
+    const RADII: [f32; 12] = [
+        1e-30, 1e-20, 1e-6, 1e-3, 0.1, 0.5, 1.0, 2.5, 6.0, 40.0, 1e4, 1e20,
+    ];
+
+    /// The result equals the naive scan's bit for bit, order included.
     #[test]
-    fn merge_corners_grid_matches_naive_scan() {
-        // Equivalence check: the spatial-grid `merge_corners_simple`
-        // must produce the same kept-corner set as the naive O(N²)
-        // pairwise scan on randomized inputs. Order is allowed to
-        // differ — both implementations are deterministic but the
-        // grid visits cells in a different order.
+    fn merge_matches_naive_scan_on_random_corners() {
         for seed in [1u64, 7, 42, 123, 1729] {
-            for &n in &[16usize, 64, 256, 1024] {
-                for &radius in &[1.0f32, 2.5, 6.0] {
-                    let corners = rand_corners(seed, n, 50.0);
-                    let mut a = corners.clone();
-                    let mut b = corners.clone();
-                    let r2 = radius * radius;
-                    let merged_grid = merge_corners_simple(&mut a, radius);
-                    let merged_naive = merge_corners_naive(&mut b, r2);
-                    assert!(
-                        corners_eq_unordered(&merged_grid, &merged_naive),
-                        "mismatch at seed={seed}, n={n}, radius={radius}: grid={} naive={}",
-                        merged_grid.len(),
-                        merged_naive.len(),
-                    );
+            for n in [1usize, 2, 16, 256, 1024] {
+                for span in [1e-19f32, 0.01, 50.0, 3000.0] {
+                    let mut corners = rand_corners(seed, n, span);
+                    // Negative coordinates and exact duplicates too.
+                    for c in corners.iter_mut().step_by(3) {
+                        c.x -= 0.5 * span;
+                        c.y -= 0.5 * span;
+                    }
+                    let copies: Vec<Corner> = corners.iter().step_by(5).cloned().collect();
+                    corners.extend(copies);
+                    for radius in RADII {
+                        assert_matches_naive(
+                            &corners,
+                            radius,
+                            &format!("seed={seed}, n={n}, span={span}"),
+                        );
+                    }
                 }
             }
+        }
+    }
+
+    /// Corners spaced by the merge radius itself, where the distance test
+    /// and the cell boundaries both sit on rounding ties.
+    #[test]
+    fn merge_matches_naive_scan_at_the_radius() {
+        let mut state = 99u64;
+        for radius in [1e-3f32, 0.1, 0.3, 1.0, 3.0] {
+            for offset in [0.0f32, 0.05, 700.3, 2047.9] {
+                let corners: Vec<Corner> = (0..600)
+                    .map(|_| {
+                        let mut at = || offset + (lcg(&mut state) % 24) as f32 * radius;
+                        let (x, y) = (at(), at());
+                        Corner::new(x, y, (lcg(&mut state) % 100) as f32)
+                    })
+                    .collect();
+                assert_matches_naive(&corners, radius, &format!("offset={offset}"));
+            }
+        }
+    }
+
+    /// Memory follows the number of corners, not the area they span in
+    /// units of the radius.
+    #[test]
+    fn tiny_radius_on_a_large_frame_keeps_every_corner() {
+        let corners = vec![
+            Corner::new(0.0, 0.0, 1.0),
+            Corner::new(4000.0, 3000.0, 2.0),
+            Corner::new(4000.0, 3000.0, 3.0),
+        ];
+        for radius in [1e-3, f32::MIN_POSITIVE] {
+            let merged = merge_corners_simple(&mut corners.clone(), radius);
+            assert_eq!(
+                bits(&merged),
+                bits(&[corners[0].clone(), corners[2].clone()])
+            );
         }
     }
 

@@ -117,13 +117,12 @@ pub struct DetectionDump {
 }
 
 pub fn run_detection(cfg: DetectionConfig) -> Result<()> {
-    validate_detector_config(&cfg.detector)?;
+    let mut detector = Detector::new(cfg.detector).context("invalid detector config")?;
 
     let img = ImageReader::open(&cfg.image)?.decode()?.to_luma8();
 
     log_active_refiner(&cfg.detector);
-    let mut detector = Detector::new(cfg.detector).map_err(|e| anyhow::anyhow!(e))?;
-    let corners = detector.detect(&img).map_err(|e| anyhow::anyhow!(e))?;
+    let corners = detector.detect(&img)?;
 
     let multiscale_active = matches!(cfg.detector.multiscale, MultiscaleConfig::Pyramid { .. });
     let json_out = cfg.output_json.clone().unwrap_or_else(|| {
@@ -173,39 +172,6 @@ impl From<&CornerDescriptor> for CornerOut {
             }),
         }
     }
-}
-
-pub fn validate_detector_config(cfg: &DetectorConfig) -> Result<()> {
-    if let MultiscaleConfig::Pyramid {
-        levels,
-        min_size,
-        refinement_radius,
-    } = cfg.multiscale
-    {
-        if levels == 0 {
-            anyhow::bail!("multiscale.pyramid.levels must be >= 1");
-        }
-        if min_size == 0 {
-            anyhow::bail!("multiscale.pyramid.min_size must be >= 1");
-        }
-        if refinement_radius == 0 {
-            anyhow::bail!("multiscale.pyramid.refinement_radius must be >= 1");
-        }
-    }
-    if cfg.merge_radius <= 0.0 {
-        anyhow::bail!("merge_radius must be > 0");
-    }
-    if cfg.threshold < 0.0 {
-        anyhow::bail!("threshold must be >= 0");
-    }
-    // Radon reads the threshold as a fraction of the per-frame maximum.
-    if matches!(cfg.strategy, DetectionStrategy::Radon(_)) && cfg.threshold > 1.0 {
-        anyhow::bail!("threshold for the Radon detector is a fraction in [0, 1]");
-    }
-    cfg.upscale
-        .validate()
-        .map_err(|err| anyhow::anyhow!("invalid upscale config: {err}"))?;
-    Ok(())
 }
 
 fn log_active_refiner(cfg: &DetectorConfig) {
@@ -306,8 +272,8 @@ pub fn apply_overrides(cfg: &mut DetectionConfig, overrides: DetectionOverrides)
     }
     // `Some(0)` is the documented sentinel for "no override — keep the value
     // parsed from the JSON config". Any other value is forwarded to
-    // `UpscaleConfig::Fixed`; `UpscaleConfig::validate` below rejects factors
-    // outside `{2, 3, 4}` with a clear error.
+    // `UpscaleConfig::Fixed`; `Detector::new` rejects factors outside
+    // `{2, 3, 4}` with a clear error.
     if let Some(factor) = upscale_factor {
         if factor != 0 {
             cfg.detector.upscale = UpscaleConfig::Fixed(factor);
@@ -485,6 +451,49 @@ mod tests {
             },
         );
         assert_eq!(cfg.detector.upscale, UpscaleConfig::Fixed(2));
+    }
+
+    fn run_with(detector: DetectorConfig, name: &str) -> Result<serde_json::Value> {
+        let dir = std::env::temp_dir().join(format!("chess-corners-cli-{}", std::process::id()));
+        std::fs::create_dir_all(&dir)?;
+        let output_json = dir.join(format!("{name}.json"));
+        run_detection(DetectionConfig {
+            image: workspace_file("testimages/small.png"),
+            output_json: Some(output_json.clone()),
+            output_png: Some(dir.join(format!("{name}.png"))),
+            log_level: None,
+            detector,
+        })?;
+        Ok(serde_json::from_reader(File::open(output_json)?)?)
+    }
+
+    /// The CLI accepts exactly the detector configs the library does: a zero
+    /// `merge_radius`, `refinement_radius` or `min_size` is an ordinary value.
+    #[test]
+    fn run_accepts_zero_radii() {
+        let detector = DetectorConfig::chess_multiscale()
+            .with_merge_radius(0.0)
+            .with_multiscale(MultiscaleConfig::pyramid(2, 0, 0));
+        let dump = run_with(detector, "zero-radii").unwrap();
+        assert!(!dump["corners"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn run_reports_the_library_error_for_an_invalid_config() {
+        for (detector, needle) in [
+            (DetectorConfig::chess().with_radon(|_| {}), "fraction"),
+            (
+                DetectorConfig::chess().with_merge_radius(-1.0),
+                "merge_radius",
+            ),
+            (
+                DetectorConfig::chess().with_upscale(UpscaleConfig::Fixed(9)),
+                "upscale factor 9",
+            ),
+        ] {
+            let err = run_with(detector, "invalid").unwrap_err();
+            assert!(format!("{err:#}").contains(needle), "{err:#}");
+        }
     }
 
     fn workspace_file(rel: &str) -> PathBuf {

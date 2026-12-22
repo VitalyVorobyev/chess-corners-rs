@@ -251,13 +251,13 @@ impl RadonConfig {
         )?;
         let mut cfg = Self::from_rs(RsRadonConfig::default());
         if let Some(v) = extract_int(&dict, "ray_radius", "radon")? {
-            cfg.ray_radius = v as u32;
+            cfg.ray_radius = v;
         }
         if let Some(v) = extract_int(&dict, "image_upsample", "radon")? {
-            cfg.image_upsample = v as u32;
+            cfg.image_upsample = v;
         }
         if let Some(v) = extract_int(&dict, "response_blur_radius", "radon")? {
-            cfg.response_blur_radius = v as u32;
+            cfg.response_blur_radius = v;
         }
         if let Some(s) = extract_string(&dict, "peak_fit", "radon")? {
             cfg.peak_fit = PeakFitMode::parse(&s, "radon.peak_fit")?;
@@ -352,10 +352,10 @@ impl DetectionParams {
         reject_unknown_keys(&dict, &["nms_radius", "min_cluster_size"], "detection")?;
         let mut cfg = Self::py_new();
         if let Some(v) = extract_int(&dict, "nms_radius", "detection")? {
-            cfg.inner.nms_radius = v as u32;
+            cfg.inner.nms_radius = v;
         }
         if let Some(v) = extract_int(&dict, "min_cluster_size", "detection")? {
-            cfg.inner.min_cluster_size = v as u32;
+            cfg.inner.min_cluster_size = v;
         }
         Ok(cfg)
     }

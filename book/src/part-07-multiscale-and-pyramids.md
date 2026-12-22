@@ -141,7 +141,7 @@ An image pyramid is represented as:
   }
   ```
 
-- `Pyramid<'a>` – a top‑down collection where `levels[0]` is always
+- `Pyramid<'a>` – a top‑down collection where `levels[0]` is
   the base image (scale 1.0), and subsequent levels are downsampled
   copies:
 
@@ -207,15 +207,17 @@ pub fn build_pyramid<'a>(
 ) -> Pyramid<'a>
 ```
 
-It always includes the base image as level 0, then repeatedly:
+It takes the base image as level 0, then repeatedly:
 
 1. halves the width and height (integer division by 2),
 2. checks against `min_size` and `num_levels`,
 3. ensures the appropriate buffer exists in `PyramidBuffers`,
 4. calls `downsample_2x_box` to fill the next level.
 
-If `num_levels == 0` or the base image is already smaller than
-`min_size`, the function returns an empty pyramid.
+If `num_levels == 0` or either side of the base image is already smaller
+than `min_size`, the function returns a pyramid with no levels. The
+detector treats that like a pyramid with only the base level and runs
+single-scale ([§7.2.2](#722-multiscale-workflow-under-detectordetect)).
 
 ### 7.1.5 Downsampling and feature combinations
 
@@ -304,12 +306,11 @@ pipeline on each `detect` / `detect_u8` call is:
 
 1. **Build the pyramid** using the multiscale settings and the
    detector's owned buffers.
-   - If the resulting pyramid is empty (e.g., base too small), return
-     an empty corner set.
-2. **Single‑scale special case** – if the pyramid has only one level:
-   - run `chess_response_u8` on the base level,
-   - run the detector on the response to get raw `Corner` values,
-   - convert them with `describe_corners`,
+2. **Single‑scale special case** – if the pyramid has no level below the
+   base image (`levels = 1`, or an image too small to halve):
+   - run the active detector on the base image to get `Corner` values,
+     exactly as `MultiscaleConfig::SingleScale` does,
+   - merge and convert them with `describe_corners`,
    - return descriptors directly.
 3. **Coarse detection**:
    - take the smallest level in the pyramid (`pyramid.levels.last()`),
@@ -395,10 +396,10 @@ measurements show a recall or latency problem.
 
 ### 7.3.2 `min_size` and pyramid coverage
 
-`min_size` limits how small the smallest level can be. If the base
-image is small (e.g., smaller than `min_size`), the pyramid may end
-up with a single level regardless of `levels`, effectively falling
-back to single‑scale.
+`min_size` limits how small the smallest level can be. If the short side
+of the base image is below `2 * min_size`, no second level fits and the
+detector runs single‑scale regardless of `levels`, also when the image is
+smaller than `min_size` itself.
 
 Recommendations:
 
@@ -439,7 +440,7 @@ are already good.
 
 `merge_radius` controls the distance (in base pixels) used to merge
 refined corners. If two corners fall within this radius of each other,
-only the stronger one is kept.
+only the stronger one is kept. `0` turns merging off.
 
 Guidelines:
 

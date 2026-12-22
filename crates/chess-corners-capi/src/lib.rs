@@ -236,12 +236,14 @@ pub struct cc_result {
 pub struct cc_config {
     /// One of the `CC_STRATEGY_*` constants.
     pub strategy: cc_strategy_t,
-    /// Acceptance threshold. ChESS reads it as an absolute response floor;
-    /// Radon as a fraction of the per-frame maximum.
+    /// Acceptance threshold, finite and `>= 0`. ChESS reads it as an
+    /// absolute response floor; Radon as a fraction (at most `1`) of the
+    /// per-frame maximum.
     pub threshold: f32,
     /// Non-maximum-suppression half-radius in working-resolution pixels.
     pub nms_radius: u32,
-    /// Minimum positive-response neighbours required to accept a candidate.
+    /// Minimum positive-response neighbours required to accept a candidate:
+    /// at most the `(2·nms_radius + 1)² − 1` the window holds.
     pub min_cluster_size: u32,
     /// One of the `CC_IMAGE_REFINER_*` constants. Applies to either
     /// strategy.
@@ -255,6 +257,7 @@ pub struct cc_config {
     /// Cross-level duplicate-suppression radius in base-image pixels.
     /// After coarse-level seeds are refined into the base image, refined
     /// positions within this radius are merged into one output corner.
+    /// Finite and `>= 0`; `0` turns merging off.
     pub merge_radius: f32,
     /// Pre-pipeline integer upscale factor. `0` disables upscaling (the
     /// explicit off-state); `2`, `3`, or `4` upscale by that factor before
@@ -321,8 +324,9 @@ pub enum cc_status {
     CC_ERR_DIMENSION_MISMATCH,
     /// The upscale configuration was invalid.
     CC_ERR_UPSCALE,
-    /// The configuration was invalid (e.g. an enum tag was out of range, or
-    /// a known noise σ was negative or not finite).
+    /// The configuration was invalid (e.g. an enum tag was out of range, a
+    /// Radon threshold was above `1`, or a known noise σ was negative or not
+    /// finite).
     CC_ERR_INVALID_CONFIG,
     /// A panic was trapped at the FFI boundary.
     CC_ERR_PANIC,
@@ -718,6 +722,72 @@ mod tests {
             convert::to_detector_config(&cfg),
             Err(cc_status::CC_ERR_INVALID_CONFIG)
         );
+    }
+
+    /// Values no detector can run are `CC_ERR_INVALID_CONFIG` from the
+    /// detect call; an invalid upscale factor keeps its own status.
+    #[test]
+    fn invalid_values_are_rejected_by_detect() {
+        let detect = |cfg: &cc_config| {
+            let pixels = [0u8; 16 * 16];
+            let mut out = cc_result {
+                corners: ptr::null_mut(),
+                len: 0,
+                has_noise_sigma: 0,
+                noise_sigma: 0.0,
+            };
+            // SAFETY: `pixels` holds 16 * 16 bytes; `cfg` and `out` are live.
+            let status = unsafe { cc_detect_u8(pixels.as_ptr(), 16, 16, cfg, &mut out) };
+            // SAFETY: `out` is untouched on error and owned by the library
+            // on success; both are valid to free.
+            unsafe { cc_result_free(&mut out) };
+            status
+        };
+        type Edit = fn(&mut cc_config);
+        let cases: [(cc_config, Edit, cc_status); 8] = [
+            (cc_config_chess(), |_| {}, cc_status::CC_OK),
+            (
+                cc_config_chess(),
+                |c| c.merge_radius = 0.0,
+                cc_status::CC_OK,
+            ),
+            (
+                cc_config_chess(),
+                |c| c.strategy = CC_STRATEGY_RADON,
+                cc_status::CC_ERR_INVALID_CONFIG,
+            ),
+            (
+                cc_config_chess(),
+                |c| c.threshold = f32::NAN,
+                cc_status::CC_ERR_INVALID_CONFIG,
+            ),
+            (
+                cc_config_radon(),
+                |c| c.threshold = 1.5,
+                cc_status::CC_ERR_INVALID_CONFIG,
+            ),
+            (
+                cc_config_chess(),
+                |c| c.merge_radius = -1.0,
+                cc_status::CC_ERR_INVALID_CONFIG,
+            ),
+            (
+                cc_config_chess(),
+                |c| c.nms_radius = 0,
+                cc_status::CC_ERR_INVALID_CONFIG,
+            ),
+            (
+                cc_config_chess(),
+                |c| c.upscale_factor = 9,
+                cc_status::CC_ERR_UPSCALE,
+            ),
+        ];
+        for (i, (mut cfg, edit, expected)) in cases.into_iter().enumerate() {
+            edit(&mut cfg);
+            assert_eq!(detect(&cfg), expected, "case {i}");
+        }
+        // A zero-initialised config is usable.
+        assert_eq!(detect(&convert::zeroed_config()), cc_status::CC_OK);
     }
 
     #[test]

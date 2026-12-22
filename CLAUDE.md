@@ -157,7 +157,7 @@ Optional pre-pipeline **integer bilinear upscaling** (`chess_corners::upscale`, 
 | `simd` | core, facade | Portable SIMD (nightly only) |
 | `image` | facade (default) | `image::GrayImage` integration |
 | `tracing` | core, facade | Structured logging spans |
-| `radon-sat-u32` | core | `u32` Radon summed-area table (half the memory, wider SIMD lanes; limits images to roughly 16 MP) instead of the default `i64` |
+| `radon-sat-u32` | core | `u32` Radon summed-area table (half the memory; exact up to a 16.8-million-pixel side) instead of the default `i64` |
 | `schemars` | core, facade | Derive `JsonSchema` for the detector config types (used by `xtask emit-schemas`) |
 | `par_pyramid` | facade, box-image-pyramid | SIMD/rayon in pyramid downsampling |
 | `cli` | facade | CLI-only deps (clap, anyhow, serde, tracing-subscriber) |

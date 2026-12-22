@@ -83,22 +83,27 @@ let cfg = DetectorConfig::chess()
         d.nms_radius = 2;
         d.min_cluster_size = 2;
     });
-// Or switch to the Radon strategy (the image refiner stays):
-let cfg = cfg.with_radon(|_| {});
+// Or switch to the Radon strategy (the image refiner stays). Radon reads
+// the threshold as a fraction of the frame's maximum response:
+let cfg = cfg.with_radon(|_| {}).with_threshold(0.28);
 ```
 
 Three guarantees follow from this shape:
 
 1. **One place per knob.** `cfg.strategy.chess.ring = ChessRing::Broad`
    is the only way to request the wider ChESS ring.
-2. **Every combination is valid.** Each detector tunes its own subpixel
+2. **Every refiner works with both detectors.** Each detector tunes its own subpixel
    localizer in its strategy config (ChESS center of mass, Radon peak
    fit); the optional image refiner (`DetectorConfig::refiner`) reads
-   only the image, so every `ImageRefiner` works with both detectors.
+   only the image.
 3. **Symmetric encoding.** `MultiscaleConfig`, `UpscaleConfig`, and
    `ImageRefiner` use the same enum-with-payload shape, so the JSON and
    binding surface stays uniform. (`threshold` is a plain number, so it
    carries no tag.)
+
+`Detector::new` and `Detector::set_config` reject values that make no
+sense, such as a Radon threshold above `1`; `DetectorConfig::validate` runs
+the same check on its own.
 
 ## Descriptor output
 

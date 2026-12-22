@@ -7,6 +7,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `DetectorConfig::validate` checks a config without building a detector, and
+  `ChessError` has a variant for each value it rejects.
+
+### Changed
+
+- `Detector::new` and `Detector::set_config` (and the Python, WASM and C
+  bindings and the CLI) reject configs that could only fail or return no
+  corners: a negative or non-finite `threshold`, a Radon `threshold` above
+  `1`, a pyramid with `levels = 0`, a negative or non-finite `merge_radius`, a
+  `min_cluster_size` larger than the suppression window holds, a negative
+  center-of-mass radius, a saddle-point radius below `1`, and negative or
+  non-finite saddle-point values. In particular, a ChESS config switched to
+  Radon needs its own threshold: `cfg.with_radon(|_| {}).with_threshold(0.28)`.
+- Python: `Detector(cfg)` and `Detector.apply_config(cfg)` raise `ConfigError`,
+  a subclass of the `ValueError` they raised before.
+- The CLI accepts `merge_radius`, `refinement_radius` and `min_size` of `0`,
+  as the library does.
+
+### Fixed
+
+- Multiscale detection on an image whose short side is below the pyramid's
+  `min_size` (128 in the presets) returned no corners. It now detects at full
+  resolution, like the single-scale presets.
+- Images smaller than the ChESS sampling ring, empty ones included, caused a
+  panic; they now have no corners.
+- `Detector::detect_u8_roi` and `detect_roi` misread ROI bounds of 2³¹ and
+  above. Every bound is now clamped to the image.
+- A small `merge_radius` could exhaust memory. Merging now needs memory
+  proportional to the number of corners only.
+- Python: `from_dict` and `from_json` wrapped integers outside a field's range
+  (`levels: 256` became `0`). They now raise `ConfigError` naming the key, as
+  they do for numbers beyond the 32-bit float range.
+- WASM: the RGBA entry points and `diagnosticsResponse` trapped on a buffer
+  whose length does not match the image size. They now throw an error, and
+  sizes whose product exceeds 32 bits are rejected everywhere.
+- The `radon-sat-u32` feature rejected images above about 16 megapixels. It
+  now accepts any image up to 16.8 million pixels on the longer side of the
+  Radon working image.
+
 ## Past releases
 
 Detailed notes for prior releases live under `docs/changelog/`.

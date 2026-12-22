@@ -52,7 +52,7 @@ impl CenterOfMassConfig {
         reject_unknown_keys(&dict, &["radius"], "center_of_mass")?;
         let mut cfg = Self::new();
         if let Some(v) = extract_int(&dict, "radius", "center_of_mass")? {
-            cfg.inner.radius = v as i32;
+            cfg.inner.radius = v;
         }
         Ok(cfg)
     }
@@ -157,16 +157,16 @@ impl SaddlePointConfig {
         )?;
         let mut cfg = Self::new();
         if let Some(v) = extract_int(&dict, "radius", "saddle_point")? {
-            cfg.inner.radius = v as i32;
+            cfg.inner.radius = v;
         }
         if let Some(v) = extract_float(&dict, "det_margin", "saddle_point")? {
-            cfg.inner.det_margin = v as f32;
+            cfg.inner.det_margin = v;
         }
         if let Some(v) = extract_float(&dict, "max_offset", "saddle_point")? {
-            cfg.inner.max_offset = v as f32;
+            cfg.inner.max_offset = v;
         }
         if let Some(v) = extract_float(&dict, "min_abs_det", "saddle_point")? {
-            cfg.inner.min_abs_det = v as f32;
+            cfg.inner.min_abs_det = v;
         }
         Ok(cfg)
     }

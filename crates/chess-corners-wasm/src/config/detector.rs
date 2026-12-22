@@ -300,7 +300,9 @@ impl DetectorConfig {
     }
 
     /// Return a copy of this config with Radon strategy fields patched
-    /// from a plain JS options object.
+    /// from a plain JS options object. The threshold is kept: start from
+    /// `DetectorConfig.radon()`, or set it to a fraction too, because a
+    /// detector rejects a ChESS threshold above 1 under Radon.
     ///
     /// Accepted keys (all optional):
     /// - `rayRadius`: integer

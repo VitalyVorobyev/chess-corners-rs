@@ -227,6 +227,46 @@ assert.throws(() => estimateNoiseSigmaRgba(board, size, size));
 assert.equal(estimateNoiseSigma(new Uint8Array(4 * 4).fill(128), 4, 4), undefined);
 assert.throws(() => estimateNoiseSigma(board, size + 1, size));
 
+// Every entry point checks its buffer length, including sizes whose product
+// wraps to zero in 32 bits, and leaves the detector usable.
+{
+  const det = ChessDetector.withConfig(DetectorConfig.chess().withUncertainty(Uncertainty.propagated()));
+  const wrap = 65536;
+  const empty = new Uint8Array(0);
+  for (const name of ["detect", "diagnosticsResponse", "diagnosticsRadonHeatmap"]) {
+    assert.throws(() => det[name](board, size + 1, size), (e) => String(e).includes("length mismatch"), name);
+    assert.throws(() => det[name](empty, wrap, wrap), (e) => String(e).includes("length mismatch"), name);
+  }
+  for (const name of ["detectRgba", "diagnosticsResponseRgba", "diagnosticsRadonHeatmapRgba"]) {
+    assert.throws(() => det[name](board, size, size), (e) => String(e).includes("RGBA buffer holds"), name);
+    assert.throws(() => det[name](empty, wrap, wrap), (e) => String(e).includes("RGBA buffer holds"), name);
+  }
+  assert.throws(() => estimateNoiseSigma(empty, wrap, wrap), (e) => String(e).includes("length mismatch"));
+  assert.ok(det.detectRgba(rgba, size, size).length > 0);
+  assert.ok(det.positionCovariance().length > 0);
+  assert.throws(() => det.detectRgba(board, size, size));
+  assert.equal(det.positionCovariance().length, 0, "cleared by a failed detectRgba");
+  assert.equal(det.diagnosticsResponse(board, size, size).length, size * size);
+  assert.ok(det.diagnosticsResponseRgba(rgba, size, size).some((v) => v > 0));
+  // An image smaller than the detector's ring has no corners.
+  assert.equal(det.detect(new Uint8Array(16), 4, 4).length, 0);
+}
+
+// An invalid config throws at construction and by `applyConfig`, which then
+// keeps the current one.
+for (const [json, needle] of [
+  ['{"strategy": {"radon": {}}}', "fraction"],
+  ['{"threshold": -1}', "threshold"],
+  ['{"merge_radius": -1}', "merge_radius"],
+  ['{"multiscale": {"pyramid": {"levels": 0, "min_size": 128, "refinement_radius": 3}}}', "levels"],
+]) {
+  const cfg = DetectorConfig.fromJson(json);
+  assert.throws(() => ChessDetector.withConfig(cfg), (e) => String(e).includes(needle), json);
+  const det = new ChessDetector();
+  assert.throws(() => det.applyConfig(cfg), (e) => String(e).includes(needle), json);
+  assert.equal(det.getConfig().toJson(), default_detector_config_json());
+}
+
 // The noise σ behind a detection's covariances: estimated, supplied, or none.
 saddle.applyConfig(DetectorConfig.fromJson('{"uncertainty": {"propagated": {"noise": "estimate"}}}'));
 assert.equal(saddle.noiseSigma(), undefined, "cleared by applyConfig");

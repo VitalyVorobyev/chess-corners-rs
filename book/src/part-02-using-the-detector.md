@@ -21,7 +21,7 @@ active strategy variant.
 | `upscale`             | `UpscaleConfig::Disabled` or `UpscaleConfig::Fixed(factor)` (`factor ∈ {2, 3, 4}`). Pre-pipeline bilinear upscaling for low-resolution inputs.    |
 | `refiner`             | `Option<ImageRefiner>`: `None` (default) keeps the detector's own subpixel localizer; `ImageRefiner::SaddlePoint(_)` refines the corners of either detector on the image ([Part V](part-05-refiners.md)). |
 | `orientation_method`  | `OrientationMethod::RingFit` (default) or `DiskFit`. Drives the two-axis descriptor fit on both detectors; `without_orientation()` skips the fit and leaves each descriptor's `axes` as `None`. |
-| `merge_radius`        | Duplicate-suppression distance (base-image pixels) for the final cross-scale merge step.                                                          |
+| `merge_radius`        | Duplicate-suppression distance (base-image pixels) for the final cross-scale merge step; `0` turns merging off.                                   |
 | `uncertainty`         | `Off` (default: no `position_covariance`, and no noise estimate) or `Propagated { noise }` (every localizer reports one; positions unchanged). `noise` is `NoiseLevel::Estimate` (estimate per image) or `NoiseLevel::Known(σ)`, the image's pixel-noise σ in gray levels; it turns each covariance into px² ([Part VIII](part-08-uncertainty.md)). |
 
 Inside `DetectionParams` (set via `DetectorConfig.detection`):
@@ -116,6 +116,12 @@ let corners = detector.detect(&img)?;
 `DetectorConfig::radon()` builds a `DetectionStrategy::Radon(RadonConfig)`
 with the paper's published defaults. The output type is the same
 `Vec<CornerDescriptor>`.
+
+To switch an existing ChESS config with `with_radon`, set the threshold
+too: `cfg.with_radon(|_| {}).with_threshold(0.28)`. The ChESS value is an
+absolute floor, and `Detector::new` rejects a Radon threshold above `1`.
+`DetectorConfig::validate` runs the same check without building a
+detector.
 
 Try Radon when ChESS's 16-sample ring does not seed enough corners,
 especially on the small-cell, blur, and low-contrast cases covered by
@@ -424,7 +430,8 @@ The JSON summary echoes the configuration under `detector`, next to
 the image size and the corners.
 
 In JSON, `threshold` is written as a bare number (ChESS: absolute
-response floor; Radon: fraction of the per-frame maximum), and
+response floor; Radon: fraction of the per-frame maximum; when omitted it
+is the ChESS default `30`, so a Radon config must set it), and
 `orientation_method` may be `null` to skip the orientation fit — in
 which case each corner record in the output JSON carries `axes: null`.
 

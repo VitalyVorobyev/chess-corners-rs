@@ -204,7 +204,7 @@ The same algorithm config schema is used by Rust, Python, docs, and the CLI:
 }
 ```
 
-Switch to the Radon strategy by replacing the `strategy` object and setting the shared detection params:
+Switch to the Radon strategy by replacing the `strategy` object and setting the threshold (a fraction of the frame's maximum response) and the shared detection params:
 
 ```json
 {
@@ -216,11 +216,15 @@ Switch to the Radon strategy by replacing the `strategy` object and setting the 
       "peak_fit": "gaussian"
     }
   },
+  "threshold": 0.28,
   "detection": { "nms_radius": 4, "min_cluster_size": 2 }
 }
 ```
 
-Unknown keys are rejected with a clear `ConfigError`.
+Unknown keys, and integers outside a field's range, are rejected with a
+`ConfigError` that names the key. `Detector(cfg)` and `apply_config(cfg)`
+raise `ConfigError` for values that make no sense, such as a Radon
+threshold above `1`.
 
 ## Example runners
 

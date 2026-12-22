@@ -28,6 +28,7 @@
 use box_image_pyramid::PyramidBuffers;
 use chess_corners_core::{ChessBuffers, RadonBuffers};
 
+use crate::error::image_dims;
 use crate::multiscale::{self, Frame};
 use crate::upscale::{self, UpscaleBuffers};
 use crate::{ChessError, CornerDescriptor, DetectorConfig, Roi, Uncertainty};
@@ -52,11 +53,8 @@ impl Detector {
     ///
     /// # Errors
     ///
-    /// Returns [`ChessError::Upscale`] when the [`DetectorConfig::upscale`]
-    /// configuration is invalid, and [`ChessError::InvalidNoiseSigma`] when
-    /// the known noise level of [`DetectorConfig::uncertainty`]
-    /// ([`NoiseLevel::Known`](crate::NoiseLevel::Known)) is negative or not
-    /// finite.
+    /// Returns the error of [`DetectorConfig::validate`] when the config is
+    /// invalid.
     pub fn new(cfg: DetectorConfig) -> Result<Self, ChessError> {
         cfg.validate()?;
         Ok(Self {
@@ -71,8 +69,8 @@ impl Detector {
 
     /// Build a detector with the default config.
     pub fn with_default() -> Self {
-        // DetectorConfig::default() always has a valid upscale config
-        // (`Off`), so `new` cannot fail here.
+        // `DetectorConfig::default()` passes `validate`, so `new` cannot
+        // fail here.
         Self::new(DetectorConfig::default()).expect("default DetectorConfig is always valid")
     }
 
@@ -85,9 +83,8 @@ impl Detector {
     ///
     /// # Errors
     ///
-    /// Returns [`ChessError::Upscale`] when the new config's upscale
-    /// section is invalid, and [`ChessError::InvalidNoiseSigma`] when its
-    /// noise level is negative or not finite.
+    /// Returns the error of [`DetectorConfig::validate`] when the new config
+    /// is invalid; the detector then keeps its current one.
     pub fn set_config(&mut self, cfg: DetectorConfig) -> Result<(), ChessError> {
         cfg.validate()?;
         self.cfg = cfg;
@@ -122,15 +119,7 @@ impl Detector {
         width: u32,
         height: u32,
     ) -> Result<Frame, ChessError> {
-        let src_w = width as usize;
-        let src_h = height as usize;
-        let expected = src_w * src_h;
-        if img.len() != expected {
-            return Err(ChessError::DimensionMismatch {
-                expected,
-                actual: img.len(),
-            });
-        }
+        let (src_w, src_h) = image_dims(img, width, height)?;
 
         let factor = self.cfg.upscale.effective_factor();
         if factor <= 1 {
@@ -241,15 +230,7 @@ impl Detector {
         roi: Roi,
     ) -> Result<Vec<CornerDescriptor>, ChessError> {
         self.last_noise_sigma = None;
-        let src_w = width as usize;
-        let src_h = height as usize;
-        let expected = src_w * src_h;
-        if img.len() != expected {
-            return Err(ChessError::DimensionMismatch {
-                expected,
-                actual: img.len(),
-            });
-        }
+        let (src_w, src_h) = image_dims(img, width, height)?;
 
         let view =
             ImageView::from_u8_slice(src_w, src_h, img).expect("dimensions were checked above");

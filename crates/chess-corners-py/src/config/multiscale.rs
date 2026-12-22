@@ -260,13 +260,13 @@ impl MultiscaleConfig {
                 refinement_radius: 3,
             };
             if let Some(v) = extract_int(&pdict, "levels", "multiscale.pyramid")? {
-                cfg.levels = v as u8;
+                cfg.levels = v;
             }
             if let Some(v) = extract_int(&pdict, "min_size", "multiscale.pyramid")? {
-                cfg.min_size = v as usize;
+                cfg.min_size = v;
             }
             if let Some(v) = extract_int(&pdict, "refinement_radius", "multiscale.pyramid")? {
-                cfg.refinement_radius = v as u32;
+                cfg.refinement_radius = v;
             }
             return Ok(cfg);
         }

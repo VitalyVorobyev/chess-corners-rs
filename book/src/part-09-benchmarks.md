@@ -249,9 +249,9 @@ How the Radon pipeline uses the `rayon` and `simd` features:
 3. **`upsample_bilinear_2x`** runs row-parallel, and the four
    independent cumulative sums are built in parallel with
    `rayon::join`.
-4. **`merge_corners_simple`** buckets candidates on a uniform grid
-   whose cell size is the merge radius, so merging is close to linear
-   in the number of candidates. This matters on synthetic chessboards
+4. **`merge_corners_simple`** hashes candidates by grid cell, with cells
+   the size of the merge radius, so merging is close to linear in the
+   number of candidates and its memory does not depend on the image size. This matters on synthetic chessboards
    and low-contrast frames, where Radon emits thousands of candidates.
 5. **NMS and the peak fit** in `detect_peaks_from_radon` run
    row-parallel under `rayon`, with per-row results concatenated in row

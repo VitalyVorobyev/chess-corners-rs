@@ -11,7 +11,7 @@ use pyo3::types::{PyDict, PyString, PyType};
 
 use super::multiscale::MultiscaleConfig;
 use super::parse::{
-    config_error, extract_float, json_dumps, json_loads, reject_unknown_keys, require_dict,
+    config_error, extract_float, json_dumps, json_loads, reject_unknown_keys, require_dict, to_f32,
     ChessRing, OnRefinerReject, OrientationMethod, PeakFitMode,
 };
 use super::refiners::{CenterOfMassConfig, ImageRefiner};
@@ -234,7 +234,9 @@ impl DetectorConfig {
     /// Return a new `DetectorConfig` with the Radon strategy fields updated
     /// from the provided keyword arguments. If the current strategy is ChESS,
     /// it is replaced with a default `RadonConfig` before applying kwargs.
-    /// Top-level fields (threshold, multiscale, etc.) are preserved.
+    /// Top-level fields (threshold, multiscale, etc.) are preserved. Start
+    /// from `DetectorConfig.radon()`, or set `threshold` to a fraction too:
+    /// `Detector` rejects a ChESS threshold above 1 under Radon.
     ///
     /// Accepted kwargs: `ray_radius`, `image_upsample`,
     /// `response_blur_radius`, `peak_fit`. The shared NMS / clustering
@@ -470,11 +472,7 @@ impl DetectorConfig {
             cfg.strategy = Py::new(py, DetectionStrategy::from_dict(&cls, py, &value)?)?;
         }
         if let Some(value) = dict.get_item("threshold")? {
-            cfg.threshold = value
-                .extract::<f64>()
-                .map(|v| v as f32)
-                .or_else(|_| value.extract::<f32>())
-                .map_err(|_| config_error("threshold must be a number"))?;
+            cfg.threshold = to_f32(&value, "config.threshold")?;
         }
         if let Some(value) = dict.get_item("detection")? {
             let cls = py.get_type::<DetectionParams>();
@@ -504,7 +502,7 @@ impl DetectorConfig {
             }
         }
         if let Some(v) = extract_float(&dict, "merge_radius", "config")? {
-            cfg.merge_radius = v as f32;
+            cfg.merge_radius = v;
         }
         if let Some(value) = dict.get_item("uncertainty")? {
             let cls = py.get_type::<Uncertainty>();

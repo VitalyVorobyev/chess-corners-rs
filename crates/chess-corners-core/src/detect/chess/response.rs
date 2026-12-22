@@ -83,6 +83,14 @@ fn ring_from_params(params: &ChessParams) -> (RingOffsets, &'static [(i32, i32);
     (ring, ring.offsets())
 }
 
+/// Half-open pixel ranges `(x0, y0, x1, y1)` whose full ring of radius `r`
+/// lies inside a `w × h` image, or `None` when no pixel qualifies
+/// (`w <= 2r` or `h <= 2r`).
+#[inline]
+fn ring_interior(w: usize, h: usize, r: usize) -> Option<(usize, usize, usize, usize)> {
+    (w > 2 * r && h > 2 * r).then(|| (r, r, w - r, h - r))
+}
+
 /// Compute the dense ChESS response for an 8-bit grayscale image.
 ///
 /// The response at each valid pixel center is computed from a 16‑sample ring
@@ -136,7 +144,9 @@ fn ring_from_params(params: &ChessParams) -> (RingOffsets, &'static [(i32, i32);
 ///
 /// Internally the image is processed row‑by‑row, but only pixels whose
 /// full ring lies inside the image bounds are evaluated; border pixels
-/// are left at zero in the returned [`ResponseMap`].
+/// are left at zero in the returned [`ResponseMap`]. An image too small to
+/// hold one ring (`w` or `h` at most twice the ring radius, zero included)
+/// gives an all-zero map.
 ///
 /// - Without any features, `chess_response_u8` uses a straightforward
 ///   nested `for y { for x { ... } }` scalar loop and relies on the
@@ -246,16 +256,19 @@ pub fn chess_response_u8_patch(
 
     let patch_w = x1 - x0;
     let patch_h = y1 - y0;
-    let mut data = vec![0.0f32; patch_w * patch_h];
-
     let (ring_kind, ring) = ring_from_params(params);
-    let r = ring_kind.radius() as i32;
+    let mut map = ResponseMap {
+        w: patch_w,
+        h: patch_h,
+        data: vec![0.0f32; patch_w * patch_h],
+        chess_ring: Some(ring_kind),
+    };
 
     // Safe region for ring centers in *global* image coordinates
-    let gx0 = r as usize;
-    let gy0 = r as usize;
-    let gx1 = img_w - r as usize;
-    let gy1 = img_h - r as usize;
+    let Some((gx0, gy0, gx1, gy1)) = ring_interior(img_w, img_h, ring_kind.radius() as usize)
+    else {
+        return map;
+    };
 
     for py in 0..patch_h {
         let gy = y0 + py;
@@ -270,7 +283,7 @@ pub fn chess_response_u8_patch(
             continue;
         }
 
-        let row = &mut data[py * patch_w..(py + 1) * patch_w];
+        let row = &mut map.data[py * patch_w..(py + 1) * patch_w];
         let rel_start = row_gx0 - x0;
         let rel_end = row_gx1 - x0;
         let dst_row = &mut row[rel_start..rel_end];
@@ -286,12 +299,7 @@ pub fn chess_response_u8_patch(
         }
     }
 
-    ResponseMap {
-        w: patch_w,
-        h: patch_h,
-        data,
-        chess_ring: Some(ring_kind),
-    }
+    map
 }
 
 #[cfg(not(feature = "rayon"))]
@@ -302,18 +310,20 @@ fn compute_response_sequential(
     params: &ChessParams,
 ) -> ResponseMap {
     let (ring_kind, ring) = ring_from_params(params);
-    let r = ring_kind.radius() as i32;
-
-    let mut data = vec![0.0f32; w * h];
+    let mut map = ResponseMap {
+        w,
+        h,
+        data: vec![0.0f32; w * h],
+        chess_ring: Some(ring_kind),
+    };
 
     // only evaluate where full ring fits
-    let x0 = r as usize;
-    let y0 = r as usize;
-    let x1 = w - r as usize;
-    let y1 = h - r as usize;
+    let Some((x0, y0, x1, y1)) = ring_interior(w, h, ring_kind.radius() as usize) else {
+        return map;
+    };
 
     for y in y0..y1 {
-        let row = &mut data[y * w..(y + 1) * w];
+        let row = &mut map.data[y * w..(y + 1) * w];
         let dst_row = &mut row[x0..x1];
 
         #[cfg(feature = "simd")]
@@ -327,12 +337,7 @@ fn compute_response_sequential(
         }
     }
 
-    ResponseMap {
-        w,
-        h,
-        data,
-        chess_ring: Some(ring_kind),
-    }
+    map
 }
 
 #[cfg(all(test, feature = "simd"))]
@@ -343,49 +348,50 @@ fn compute_response_sequential_scalar(
     params: &ChessParams,
 ) -> ResponseMap {
     let (ring_kind, ring) = ring_from_params(params);
-    let r = ring_kind.radius() as i32;
-
-    let mut data = vec![0.0f32; w * h];
+    let mut map = ResponseMap {
+        w,
+        h,
+        data: vec![0.0f32; w * h],
+        chess_ring: Some(ring_kind),
+    };
 
     // only evaluate where full ring fits
-    let x0 = r as usize;
-    let y0 = r as usize;
-    let x1 = w - r as usize;
-    let y1 = h - r as usize;
+    let Some((x0, y0, x1, y1)) = ring_interior(w, h, ring_kind.radius() as usize) else {
+        return map;
+    };
 
     for y in y0..y1 {
-        let row = &mut data[y * w..(y + 1) * w];
+        let row = &mut map.data[y * w..(y + 1) * w];
         let dst_row = &mut row[x0..x1];
         compute_row_range_scalar(img, w, y as i32, ring, dst_row, x0, x1);
     }
 
-    ResponseMap {
-        w,
-        h,
-        data,
-        chess_ring: Some(ring_kind),
-    }
+    map
 }
 
 #[cfg(feature = "rayon")]
 fn compute_response_parallel(img: &[u8], w: usize, h: usize, params: &ChessParams) -> ResponseMap {
     let (ring_kind, ring) = ring_from_params(params);
-    let r = ring_kind.radius() as i32;
-    let mut data = vec![0.0f32; w * h];
+    let mut map = ResponseMap {
+        w,
+        h,
+        data: vec![0.0f32; w * h],
+        chess_ring: Some(ring_kind),
+    };
 
-    // ring margin
-    let x0 = r as usize;
-    let y0 = r as usize;
-    let x1 = w - r as usize;
-    let y1 = h - r as usize;
+    // only evaluate where full ring fits
+    let Some((x0, y0, x1, y1)) = ring_interior(w, h, ring_kind.radius() as usize) else {
+        return map;
+    };
 
     // Parallelize over rows. We keep the exact same logic and write
     // each row's slice independently.
-    data.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
-        let y_i = y as i32;
-        if y_i < y0 as i32 || y_i >= y1 as i32 {
+    let rows = map.data.par_chunks_mut(w).enumerate();
+    rows.for_each(|(y, row)| {
+        if !(y0..y1).contains(&y) {
             return;
         }
+        let y_i = y as i32;
 
         let dst_row = &mut row[x0..x1];
 
@@ -400,12 +406,7 @@ fn compute_response_parallel(img: &[u8], w: usize, h: usize, params: &ChessParam
         }
     });
 
-    ResponseMap {
-        w,
-        h,
-        data,
-        chess_ring: Some(ring_kind),
-    }
+    map
 }
 
 // Fallback stub: when the `rayon` feature is off, `chess_response_u8` takes
@@ -688,6 +689,52 @@ mod tests {
         let params = ChessParams::default();
         let roi = Roi::new(0, 0, 2, 2).unwrap();
         let _ = chess_response_u8_patch(&img, 4, 4, &params, roi);
+    }
+
+    /// An image with no room for one ring has no valid centre: the map keeps
+    /// the image (or patch) size and is all zero.
+    #[test]
+    fn images_smaller_than_the_ring_give_a_zero_map() {
+        for (use_radius10, r) in [(false, 5usize), (true, 10)] {
+            let params = ChessParams {
+                use_radius10,
+                ..ChessParams::default()
+            };
+            for (w, h) in [
+                (0, 0),
+                (0, 64),
+                (64, 0),
+                (1, 1),
+                (4, 4),
+                (r, 100),
+                (8, 100),
+                (100, 8),
+                (2 * r, 100),
+                (100, 2 * r),
+            ] {
+                let img: Vec<u8> = (0..w * h).map(|i| (i * 37 % 251) as u8).collect();
+                let map = chess_response_u8(&img, w, h, &params);
+                assert_eq!((map.width(), map.height()), (w, h));
+                assert_eq!(map.data(), vec![0.0; w * h], "{w}x{h}, r={r}");
+                #[cfg(feature = "simd")]
+                assert_eq!(
+                    chess_response_u8_scalar(&img, w, h, &params).data(),
+                    map.data()
+                );
+                if let Some(roi) = Roi::new(0, 0, w, h) {
+                    let patch = chess_response_u8_patch(&img, w, h, &params, roi);
+                    assert_eq!((patch.width(), patch.height()), (w, h));
+                    assert_eq!(patch.data(), map.data(), "patch {w}x{h}, r={r}");
+                }
+            }
+            // One pixel more and exactly one centre is evaluated.
+            let side = 2 * r + 1;
+            let mut img = vec![0u8; side * side];
+            img[r * side + r] = 200;
+            let map = chess_response_u8(&img, side, side, &params);
+            assert_eq!(map.data().iter().filter(|v| **v != 0.0).count(), 1);
+            assert!(map.at(r, r) < 0.0);
+        }
     }
 
     #[test]

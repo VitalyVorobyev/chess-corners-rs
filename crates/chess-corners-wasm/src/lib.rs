@@ -44,7 +44,7 @@
 pub mod config;
 
 use chess_corners::{
-    diagnostics::{chess_response_u8, radon_heatmap_u8, ResponseMap},
+    diagnostics::{radon_heatmap_u8, ResponseMap},
     Detector as RsDetector, DetectorConfig as RsDetectorConfig,
 };
 use wasm_bindgen::prelude::*;
@@ -108,14 +108,8 @@ pub fn estimate_noise_sigma_rgba(
     width: u32,
     height: u32,
 ) -> Result<Option<f32>, JsValue> {
-    let expected = 4 * width as usize * height as usize;
-    if pixels.len() != expected {
-        return Err(JsValue::from_str(&format!(
-            "RGBA buffer holds {} bytes, expected 4 * width * height = {expected}",
-            pixels.len()
-        )));
-    }
-    estimate_noise_sigma(&rgba_to_gray(pixels, width, height), width, height)
+    let gray = rgba_to_gray(pixels, width, height).map_err(JsValue::from)?;
+    estimate_noise_sigma(&gray, width, height)
 }
 
 /// Camel-case alias for [`estimate_noise_sigma_rgba`].
@@ -128,17 +122,22 @@ pub fn estimate_noise_sigma_rgba_alias(
     estimate_noise_sigma_rgba(pixels, width, height)
 }
 
-/// Convert RGBA pixels to grayscale using BT.601 luminance weights.
-fn rgba_to_gray(rgba: &[u8], width: u32, height: u32) -> Vec<u8> {
-    let npix = (width * height) as usize;
-    let mut gray = Vec::with_capacity(npix);
-    for i in 0..npix {
-        let r = rgba[4 * i] as f32;
-        let g = rgba[4 * i + 1] as f32;
-        let b = rgba[4 * i + 2] as f32;
-        gray.push((0.299 * r + 0.587 * g + 0.114 * b) as u8);
+/// Convert RGBA pixels to grayscale using BT.601 luminance weights. An
+/// error message when `rgba` does not hold `4 * width * height` bytes.
+fn rgba_to_gray(rgba: &[u8], width: u32, height: u32) -> Result<Vec<u8>, String> {
+    // `4 * width * height` can exceed `u32`, wasm's `usize`, and even `u64`.
+    let expected = 4 * u128::from(width) * u128::from(height);
+    if rgba.len() as u128 != expected {
+        return Err(format!(
+            "RGBA buffer holds {} bytes, expected 4 * width * height = {expected}",
+            rgba.len()
+        ));
     }
-    gray
+    let gray = rgba.as_chunks::<4>().0.iter().map(|&[r, g, b, _]| {
+        let [r, g, b] = [r, g, b].map(f32::from);
+        (0.299 * r + 0.587 * g + 0.114 * b) as u8
+    });
+    Ok(gray.collect())
 }
 
 /// Stateful ChESS / Radon corner detector for use from JavaScript.
@@ -205,7 +204,8 @@ impl ChessDetector {
 
     /// Create a detector seeded from a typed [`DetectorConfig`]. Every
     /// public Rust facade field is reachable through the typed tree;
-    /// see the module docs for the cell-sharing semantics.
+    /// see the module docs for the cell-sharing semantics. Throws a JS
+    /// error string if the config is invalid.
     #[wasm_bindgen(js_name = withConfig)]
     pub fn with_config(config: &DetectorConfig) -> Result<ChessDetector, JsValue> {
         let snapshot = config.snapshot();
@@ -232,13 +232,14 @@ impl ChessDetector {
     /// Replace the detector's configuration with the given typed
     /// [`DetectorConfig`]. Resizes pyramid scratch buffers if the
     /// multiscale settings changed.
+    /// Throws a JS error string if the config is
+    /// invalid; the detector then keeps its current one.
     #[wasm_bindgen(js_name = applyConfig)]
     pub fn apply_config(&mut self, config: &DetectorConfig) -> Result<(), JsValue> {
         let snapshot = config.snapshot();
         // Covariances of a detection under the previous config no longer
         // describe this detector's output.
-        self.last_position_covariance.clear();
-        self.last_noise_sigma = None;
+        self.clear_uncertainty();
         self.inner
             .set_config(snapshot)
             .map_err(|e| JsValue::from_str(&e.to_string()))
@@ -256,7 +257,7 @@ impl ChessDetector {
     /// less reliable axis), not a calibrated error bound.
     ///
     /// Throws a JS error string if the pixel buffer length does not match
-    /// `width * height` or if the upscale configuration is invalid.
+    /// `width * height`.
     pub fn detect(
         &mut self,
         pixels: &[u8],
@@ -264,8 +265,7 @@ impl ChessDetector {
         height: u32,
     ) -> Result<js_sys::Float32Array, JsValue> {
         // Cleared first, so a failed detection leaves no stale covariances.
-        self.last_position_covariance.clear();
-        self.last_noise_sigma = None;
+        self.clear_uncertainty();
         let corners = self
             .inner
             .detect_u8(pixels, width, height)
@@ -278,8 +278,7 @@ impl ChessDetector {
     /// Position covariance of the corners returned by the most recent
     /// `detect` / `detectRgba` call, in the same order: a `Float32Array`
     /// with stride 3 per corner, `[xx, xy, yy, ...]`, in px². All three are
-    /// `NaN` for a corner without one — every localizer except the ML
-    /// refiner reports it under `Uncertainty.propagated()`; none does under
+    /// `NaN` for a corner without one — every localizer reports it under `Uncertainty.propagated()`; none does under
     /// `Uncertainty.off()` (the default) or on upscaled input. Empty before
     /// the first detection, after a failed one, and after `applyConfig`.
     #[wasm_bindgen(js_name = positionCovariance)]
@@ -304,14 +303,16 @@ impl ChessDetector {
 
     /// Detect corners from RGBA pixels (e.g. from canvas `getImageData`).
     ///
-    /// Converts to grayscale internally, then detects.
+    /// Converts to grayscale internally, then detects. Throws if the buffer
+    /// length does not match `4 * width * height`.
     pub fn detect_rgba(
         &mut self,
         pixels: &[u8],
         width: u32,
         height: u32,
     ) -> Result<js_sys::Float32Array, JsValue> {
-        let gray = rgba_to_gray(pixels, width, height);
+        self.clear_uncertainty();
+        let gray = rgba_to_gray(pixels, width, height).map_err(JsValue::from)?;
         self.detect(&gray, width, height)
     }
 
@@ -341,19 +342,23 @@ impl ChessDetector {
     /// debugging and visualization, not part of the normal detection
     /// result (use `detect` / `detect_rgba` for that).
     ///
-    /// Returns a `Float32Array` in row-major order (width x height).
+    /// Returns a `Float32Array` in row-major order (width x height). Throws
+    /// if the buffer length does not match `width * height`.
     pub fn diagnostics_response(
         &mut self,
         pixels: &[u8],
         width: u32,
         height: u32,
-    ) -> js_sys::Float32Array {
-        let params = self.inner.config().chess_params();
-        let resp = chess_response_u8(pixels, width as usize, height as usize, &params);
+    ) -> Result<js_sys::Float32Array, JsValue> {
+        let resp = self
+            .inner
+            .diagnostics()
+            .chess_response_u8(pixels, width, height)
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
         let arr = js_sys::Float32Array::new_with_length(resp.data().len() as u32);
         arr.copy_from(resp.data());
         self.last_response = Some(resp);
-        arr
+        Ok(arr)
     }
 
     /// Camel-case alias for JavaScript callers.
@@ -363,21 +368,22 @@ impl ChessDetector {
         pixels: &[u8],
         width: u32,
         height: u32,
-    ) -> js_sys::Float32Array {
+    ) -> Result<js_sys::Float32Array, JsValue> {
         self.diagnostics_response(pixels, width, height)
     }
 
     /// Compute the response map from RGBA pixels.
     ///
     /// Opt-in diagnostic: intermediate detector data for debugging and
-    /// visualization, not part of the normal detection result.
+    /// visualization, not part of the normal detection result. Throws if the
+    /// buffer length does not match `4 * width * height`.
     pub fn diagnostics_response_rgba(
         &mut self,
         pixels: &[u8],
         width: u32,
         height: u32,
-    ) -> js_sys::Float32Array {
-        let gray = rgba_to_gray(pixels, width, height);
+    ) -> Result<js_sys::Float32Array, JsValue> {
+        let gray = rgba_to_gray(pixels, width, height).map_err(JsValue::from)?;
         self.diagnostics_response(&gray, width, height)
     }
 
@@ -388,7 +394,7 @@ impl ChessDetector {
         pixels: &[u8],
         width: u32,
         height: u32,
-    ) -> js_sys::Float32Array {
+    ) -> Result<js_sys::Float32Array, JsValue> {
         self.diagnostics_response_rgba(pixels, width, height)
     }
 
@@ -485,7 +491,7 @@ impl ChessDetector {
         width: u32,
         height: u32,
     ) -> Result<js_sys::Float32Array, JsValue> {
-        let gray = rgba_to_gray(pixels, width, height);
+        let gray = rgba_to_gray(pixels, width, height).map_err(JsValue::from)?;
         self.diagnostics_radon_heatmap(&gray, width, height)
     }
 
@@ -558,6 +564,14 @@ impl ChessDetector {
     }
 }
 
+impl ChessDetector {
+    /// Forget the position covariances and noise σ of the last detection.
+    fn clear_uncertainty(&mut self) {
+        self.last_position_covariance.clear();
+        self.last_noise_sigma = None;
+    }
+}
+
 /// Flat array stride per corner: `[x, y, response,
 /// axis0_angle, axis0_fitStdError, axis1_angle, axis1_fitStdError]`. Each
 /// `*_fitStdError` is the least-squares standard error of the axis fit in
@@ -618,6 +632,19 @@ impl DetectorConfig {
 mod tests {
     use super::*;
     use chess_corners::{CornerDescriptor, PositionCovariance};
+
+    #[test]
+    fn rgba_to_gray_checks_the_buffer_length() {
+        let rgba = [255, 255, 255, 0, 0, 0, 0, 255, 100, 100, 100, 9];
+        assert_eq!(rgba_to_gray(&rgba, 3, 1).unwrap(), [255, 0, 100]);
+        assert!(rgba_to_gray(&[], 0, 7).unwrap().is_empty());
+        // Short, long, and sizes whose product wraps to zero in 32 or 64 bits.
+        for (w, h) in [(3, 2), (2, 1), (1 << 16, 1 << 16), (1 << 31, 1 << 31)] {
+            let err = rgba_to_gray(&rgba, w, h).unwrap_err();
+            assert!(err.contains("RGBA buffer holds 12 bytes"), "{err}");
+            assert!(rgba_to_gray(&[], w, h).is_err());
+        }
+    }
 
     #[test]
     fn covariances_flatten_with_nan_for_absent() {

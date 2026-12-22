@@ -31,13 +31,15 @@ pub struct DetectionParams {
     /// Non-maximum-suppression half-radius, in working-resolution pixels
     /// (integer `>= 0`). Only the highest-response pixel within this radius
     /// is kept: reduce when corners are packed closer than `2·nms_radius`
-    /// pixels, increase to suppress near-duplicates on blurry images.
+    /// pixels, increase to suppress near-duplicates on blurry images. `0`
+    /// turns suppression off and requires `min_cluster_size = 0`.
     #[cfg_attr(feature = "schemars", schemars(extend("x-unit" = "px")))]
     pub nms_radius: u32,
     /// Minimum number of positive-response neighbours within the NMS
     /// window that a candidate must have to be accepted (integer `>= 0`,
-    /// unitless count). Increase to suppress isolated noise peaks, at the
-    /// cost of possibly missing weak corners near image boundaries.
+    /// at most the window's `(2·nms_radius + 1)² − 1` neighbours).
+    /// Increase to suppress isolated noise peaks, at the cost of possibly
+    /// missing weak corners near image boundaries.
     pub min_cluster_size: u32,
 }
 
@@ -48,6 +50,21 @@ impl Default for DetectionParams {
             nms_radius: ChessParams::DEFAULT_NMS_RADIUS,
             min_cluster_size: ChessParams::DEFAULT_MIN_CLUSTER_SIZE,
         }
+    }
+}
+
+impl DetectionParams {
+    /// Reject a cluster size larger than the window it is counted in: such
+    /// a config accepts no candidate on any image.
+    fn validate(self) -> Result<(), ChessError> {
+        let side = 2 * u64::from(self.nms_radius) + 1;
+        if u64::from(self.min_cluster_size) > side.saturating_mul(side) - 1 {
+            return Err(ChessError::UnreachableClusterSize {
+                nms_radius: self.nms_radius,
+                min_cluster_size: self.min_cluster_size,
+            });
+        }
+        Ok(())
     }
 }
 
@@ -172,6 +189,7 @@ pub struct DetectorConfig {
     /// refined positions within this radius are merged into one corner:
     /// increase if you see duplicates of the same physical corner, decrease
     /// if distinct corners closer than `2·merge_radius` pixels get merged.
+    /// `0` turns merging off.
     #[cfg_attr(feature = "schemars", schemars(range(min = 0.0)))]
     #[cfg_attr(feature = "schemars", schemars(extend("x-unit" = "px")))]
     pub merge_radius: f32,
@@ -269,6 +287,10 @@ impl DetectorConfig {
     }
 
     /// Mirror of [`Self::with_chess`] for the Radon strategy.
+    ///
+    /// Start from [`Self::radon`], or set a fraction with
+    /// [`Self::with_threshold`] too: a ChESS config's absolute threshold is
+    /// kept and, above `1`, rejected by [`Self::validate`].
     pub fn with_radon<F: FnOnce(&mut RadonConfig)>(mut self, f: F) -> Self {
         let mut radon = match self.strategy {
             DetectionStrategy::Radon(r) => r,
@@ -389,10 +411,94 @@ impl DetectorConfig {
         params
     }
 
-    /// Check the fields [`Detector`](crate::Detector) validates up front:
-    /// the upscale factor and the noise level.
-    pub(crate) fn validate(&self) -> Result<(), ChessError> {
+    /// Check that the detector can run this config.
+    ///
+    /// [`Detector::new`](crate::Detector::new) and
+    /// [`Detector::set_config`](crate::Detector::set_config) call it; call it
+    /// yourself to check a config, for example one read from JSON, before
+    /// building a detector. Setters, builders and deserialization accept
+    /// any value of the right type.
+    ///
+    /// Only the active strategy is checked, and values documented as clamped
+    /// ([`RadonConfig::image_upsample`], [`RadonConfig::ray_radius`]) are
+    /// accepted.
+    ///
+    /// ```
+    /// use chess_corners::{ChessError, DetectorConfig};
+    ///
+    /// // The ChESS preset's threshold is an absolute response floor.
+    /// let cfg = DetectorConfig::chess().with_radon(|r| r.ray_radius = 6);
+    /// assert!(matches!(
+    ///     cfg.validate(),
+    ///     Err(ChessError::RadonThresholdAboveOne(_))
+    /// ));
+    /// assert!(cfg.with_threshold(0.28).validate().is_ok());
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// - [`ChessError::InvalidThreshold`] when [`Self::threshold`] is
+    ///   negative or not finite.
+    /// - [`ChessError::RadonThresholdAboveOne`] when it exceeds `1` under the
+    ///   Radon strategy.
+    /// - [`ChessError::UnreachableClusterSize`] when
+    ///   [`DetectionParams::min_cluster_size`] exceeds the
+    ///   `(2·nms_radius + 1)² − 1` neighbours there are to count.
+    /// - [`ChessError::ZeroPyramidLevels`] for a [`MultiscaleConfig::Pyramid`]
+    ///   with `levels = 0`.
+    /// - [`ChessError::Upscale`] for an upscale factor outside `{2, 3, 4}`.
+    /// - [`ChessError::InvalidMergeRadius`] when [`Self::merge_radius`] is
+    ///   negative or not finite.
+    /// - [`ChessError::InvalidCenterOfMassRadius`] for a negative
+    ///   [`ChessConfig::center_of_mass`] radius under the ChESS strategy.
+    /// - [`ChessError::InvalidSaddlePointRadius`] for a saddle-point radius
+    ///   below `1`, and [`ChessError::InvalidSaddlePointValue`] for another
+    ///   [`SaddlePointConfig`](crate::SaddlePointConfig) value that is
+    ///   negative or not finite.
+    /// - [`ChessError::InvalidNoiseSigma`] for a known noise level
+    ///   ([`NoiseLevel::Known`](crate::NoiseLevel::Known)) that is negative
+    ///   or not finite.
+    pub fn validate(&self) -> Result<(), ChessError> {
+        let non_negative = |v: f32| v.is_finite() && v >= 0.0;
+
+        if !non_negative(self.threshold) {
+            return Err(ChessError::InvalidThreshold(self.threshold));
+        }
+        match self.strategy {
+            DetectionStrategy::Chess(chess) => {
+                let radius = chess.center_of_mass.radius;
+                if radius < 0 {
+                    return Err(ChessError::InvalidCenterOfMassRadius(radius));
+                }
+            }
+            DetectionStrategy::Radon(_) => {
+                if self.threshold > 1.0 {
+                    return Err(ChessError::RadonThresholdAboveOne(self.threshold));
+                }
+            }
+        }
+        self.detection.validate()?;
+        if matches!(self.multiscale, MultiscaleConfig::Pyramid { levels: 0, .. }) {
+            return Err(ChessError::ZeroPyramidLevels);
+        }
         self.upscale.validate()?;
+        if !non_negative(self.merge_radius) {
+            return Err(ChessError::InvalidMergeRadius(self.merge_radius));
+        }
+        if let Some(ImageRefiner::SaddlePoint(saddle)) = self.refiner {
+            if saddle.radius < 1 {
+                return Err(ChessError::InvalidSaddlePointRadius(saddle.radius));
+            }
+            for (field, value) in [
+                ("det_margin", saddle.det_margin),
+                ("max_offset", saddle.max_offset),
+                ("min_abs_det", saddle.min_abs_det),
+            ] {
+                if !non_negative(value) {
+                    return Err(ChessError::InvalidSaddlePointValue { field, value });
+                }
+            }
+        }
         self.uncertainty.validate()
     }
 

@@ -64,14 +64,14 @@
       "properties": {
         "min_cluster_size": {
           "default": 2,
-          "description": "Minimum number of positive-response neighbours within the NMS\nwindow that a candidate must have to be accepted (integer `>= 0`,\nunitless count). Increase to suppress isolated noise peaks, at the\ncost of possibly missing weak corners near image boundaries.",
+          "description": "Minimum number of positive-response neighbours within the NMS\nwindow that a candidate must have to be accepted (integer `>= 0`,\nat most the window's `(2·nms_radius + 1)² − 1` neighbours).\nIncrease to suppress isolated noise peaks, at the cost of possibly\nmissing weak corners near image boundaries.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
         },
         "nms_radius": {
           "default": 2,
-          "description": "Non-maximum-suppression half-radius, in working-resolution pixels\n(integer `>= 0`). Only the highest-response pixel within this radius\nis kept: reduce when corners are packed closer than `2·nms_radius`\npixels, increase to suppress near-duplicates on blurry images.",
+          "description": "Non-maximum-suppression half-radius, in working-resolution pixels\n(integer `>= 0`). Only the highest-response pixel within this radius\nis kept: reduce when corners are packed closer than `2·nms_radius`\npixels, increase to suppress near-duplicates on blurry images. `0`\nturns suppression off and requires `min_cluster_size = 0`.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer",
@@ -152,7 +152,7 @@
                   "type": "integer"
                 },
                 "min_size": {
-                  "description": "Minimum short-edge length of a pyramid level, in pixels. The\npyramid stops once the next level would fall below this size.",
+                  "description": "Minimum short-edge length of a pyramid level, in pixels. The\npyramid stops once the next level would fall below this size.\nAn image with no room for a second level is detected at full\nresolution, as under `SingleScale`.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer",
@@ -414,7 +414,7 @@
     },
     "merge_radius": {
       "default": 3.0,
-      "description": "Advanced tuning. Merge radius for cross-level and cross-seed\nduplicate suppression, in base-image pixels (`>= 0`, default `3.0`).\nAfter coarse-level seeds are refined into the base image, any two\nrefined positions within this radius are merged into one corner:\nincrease if you see duplicates of the same physical corner, decrease\nif distinct corners closer than `2·merge_radius` pixels get merged.",
+      "description": "Advanced tuning. Merge radius for cross-level and cross-seed\nduplicate suppression, in base-image pixels (`>= 0`, default `3.0`).\nAfter coarse-level seeds are refined into the base image, any two\nrefined positions within this radius are merged into one corner:\nincrease if you see duplicates of the same physical corner, decrease\nif distinct corners closer than `2·merge_radius` pixels get merged.\n`0` turns merging off.",
       "format": "float",
       "minimum": 0.0,
       "type": "number",
