@@ -31,15 +31,24 @@ int main() {
 
     try {
         const std::vector<chess_corners::Corner> corners =
-            chess_corners::detect(image, width, height, chess_corners::Config::chess());
+            chess_corners::detect(image, width, height, chess_corners::Config::balanced());
         std::printf("chess-corners: detected %zu corners\n", corners.size());
+
+        // The other levels trade speed for the smallest square they find.
+        // Without an image refiner each detector keeps its own localizer.
+        for (const chess_corners::Config& config :
+             {chess_corners::Config::fast(), chess_corners::Config::thorough(),
+              chess_corners::Config().without_refiner()}) {
+            if (chess_corners::detect(image, width, height, config).size() < 49) {
+                return 1;
+            }
+        }
 
         // Every localizer reports each corner's position covariance (px^2)
         // under `Uncertainty::propagated` (the default is off). This
         // synthetic board has no noise to estimate, so supply the sensor
         // noise level.
-        chess_corners::Config saddle = chess_corners::Config::chess();
-        saddle.refiner = CC_IMAGE_REFINER_SADDLE_POINT;
+        chess_corners::Config saddle = chess_corners::Config::balanced();
         saddle.uncertainty = chess_corners::Uncertainty::propagated(1.0f);
         std::size_t with_cov = 0;
         std::optional<float> noise_sigma;
@@ -55,11 +64,10 @@ int main() {
             return 1;
         }
 
-        // Radon keeps its peak fit by default; the same image refiner
-        // refines its peaks on request. Switching the uncertainty off drops
-        // the covariances and leaves positions unchanged.
+        // The Radon preset refines its peaks with the same image refiner.
+        // Switching the uncertainty off drops the covariances and leaves
+        // positions unchanged.
         chess_corners::Config radon = chess_corners::Config::radon();
-        radon.refiner = CC_IMAGE_REFINER_SADDLE_POINT;
         radon.uncertainty = chess_corners::Uncertainty::propagated(1.0f);
         const std::vector<chess_corners::Corner> radon_corners =
             chess_corners::detect(image, width, height, radon);

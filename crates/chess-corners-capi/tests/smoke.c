@@ -189,18 +189,17 @@ int main(void) {
         return 8;
     }
 
-    /* Every preset and a zero-initialised config run no image refiner; the
-     * saddle-point refiner applies to Radon too, and an unknown tag is
+    /* The ChESS preset and a zero-initialised config run no image refiner; the
+     * Radon preset runs the saddle-point one, and an unknown tag is
      * rejected. */
     cc_config radon = cc_config_radon();
-    if (radon.refiner != CC_IMAGE_REFINER_NONE ||
+    if (radon.refiner != CC_IMAGE_REFINER_SADDLE_POINT ||
         cc_config_chess().refiner != CC_IMAGE_REFINER_NONE ||
         zeroed.refiner != CC_IMAGE_REFINER_NONE) {
-        fprintf(stderr, "default config runs an image refiner\n");
+        fprintf(stderr, "a preset has the wrong image refiner\n");
         free(img);
         return 9;
     }
-    radon.refiner = CC_IMAGE_REFINER_SADDLE_POINT;
     cc_result radon_out = {NULL, 0, 0, 0.0f};
     if (cc_detect_u8(img, w, h, &radon, &radon_out) != CC_OK || radon_out.len == 0) {
         fprintf(stderr, "Radon saddle-point detection failed\n");
@@ -224,6 +223,39 @@ int main(void) {
         fprintf(stderr, "noise estimate on a saturated board\n");
         free(img);
         return 11;
+    }
+
+    /* Each level detects; the default is the balanced one. */
+    const cc_config levels[3] = {cc_config_fast(), cc_config_balanced(),
+                                 cc_config_thorough()};
+    for (size_t i = 0; i < 3; ++i) {
+        cc_result level_out = {NULL, 0, 0, 0.0f};
+        const cc_status level_st = cc_detect_u8(img, w, h, &levels[i], &level_out);
+        const size_t found = level_out.len;
+        cc_result_free(&level_out);
+        if (level_st != CC_OK || found < 49) {
+            fprintf(stderr, "level %zu found %zu corners\n", i, found);
+            free(img);
+            return 13;
+        }
+    }
+    if (cc_config_default().refiner_radius != levels[1].refiner_radius ||
+        levels[0].pyramid_levels != 2) {
+        fprintf(stderr, "a level preset has the wrong fields\n");
+        free(img);
+        return 13;
+    }
+
+    /* A value for a stage that is off is rejected, not ignored. */
+    cc_config no_refiner = cc_config_balanced();
+    no_refiner.refiner = CC_IMAGE_REFINER_NONE;
+    cc_config no_pyramid = cc_config_fast();
+    no_pyramid.multiscale = 0;
+    if (cc_detect_u8(img, w, h, &no_refiner, &ignored) != CC_ERR_INVALID_CONFIG ||
+        cc_detect_u8(img, w, h, &no_pyramid, &ignored) != CC_ERR_INVALID_CONFIG) {
+        fprintf(stderr, "a setting of a disabled stage was not rejected\n");
+        free(img);
+        return 14;
     }
 
     free(img);

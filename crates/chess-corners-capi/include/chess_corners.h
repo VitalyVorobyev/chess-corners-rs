@@ -40,8 +40,8 @@ typedef enum cc_status {
   CC_ERR_UPSCALE,
   /**
    * The configuration was invalid (e.g. an enum tag was out of range, a
-   * Radon threshold was above `1`, or a known noise σ was negative or not
-   * finite).
+   * Radon threshold was above `1`, `refiner_radius` was set without a
+   * refiner, or a known noise σ was negative or not finite).
    */
   CC_ERR_INVALID_CONFIG,
   /**
@@ -60,9 +60,8 @@ typedef uint32_t cc_strategy_t;
  *
  * Each detector places its corners with its own subpixel localizer (the
  * ChESS center of mass, the Radon peak fit); an image refiner refines them
- * further on the input image, for either strategy. Refiner tuning is not
- * exposed over the flat ABI; the selected refiner runs with its library
- * defaults.
+ * further on the input image, for either strategy. `cc_config::refiner_radius`
+ * sets its window; the rest of its tuning keeps the library defaults.
  */
 typedef uint32_t cc_image_refiner_t;
 
@@ -106,10 +105,9 @@ typedef uint32_t cc_on_refiner_reject_t;
  *
  * Construct one with a preset (`cc_config_default`, `cc_config_chess`, …)
  * and tweak the exposed fields. Every `DetectorConfig` knob is
- * representable here except two that fall back to library defaults:
- * localizer and refiner tuning (only the image refiner *kind* is exposed)
- * and the multiscale pyramid detail (level count, minimum size, refinement
- * radius) behind the on/off `multiscale` switch. A zero-initialised
+ * representable here except some that keep their library defaults: the
+ * localizers' tuning, the saddle-point refiner's acceptance limits, and the
+ * pyramid's minimum level size and refinement radius. A zero-initialised
  * `refiner` (`CC_IMAGE_REFINER_NONE`) keeps each detector's own localizer.
  *
  * Fields are grouped by applicability: `chess_ring` applies to the
@@ -139,7 +137,8 @@ typedef struct cc_config {
   uint32_t min_cluster_size;
   /**
    * One of the `CC_IMAGE_REFINER_*` constants. Applies to either
-   * strategy.
+   * strategy. Before selecting `CC_IMAGE_REFINER_NONE` in a preset that
+   * sets `refiner_radius`, set that field to `0`.
    */
   cc_image_refiner_t refiner;
   /**
@@ -147,9 +146,8 @@ typedef struct cc_config {
    */
   cc_orientation_method_t orientation_method;
   /**
-   * `0` runs single-scale detection; any non-zero value enables the
-   * strategy's preset coarse-to-fine pyramid (three levels for ChESS,
-   * two for Radon).
+   * `0` runs single-scale detection; any non-zero value enables
+   * coarse-to-fine detection on a pyramid of `pyramid_levels` levels.
    */
   uint32_t multiscale;
   /**
@@ -219,10 +217,28 @@ typedef struct cc_config {
    * One of the `CC_ON_REFINER_REJECT_*` constants (any other value is
    * `CC_ERR_INVALID_CONFIG`): what a ChESS detection does with a corner
    * the image refiner rejects or does not converge on. Applies to the
-   * ChESS strategy with an image refiner only. The presets and a
-   * zero-initialised config select `CC_ON_REFINER_REJECT_DROP`.
+   * ChESS strategy with an image refiner only. Every preset but
+   * `cc_config_thorough()` and a zero-initialised config select
+   * `CC_ON_REFINER_REJECT_DROP`.
    */
   cc_on_refiner_reject_t on_refiner_reject;
+  /**
+   * Number of pyramid levels, the full-resolution image included, when
+   * `multiscale` is non-zero: `2` to `255`, or `0` for the strategy's
+   * preset (three for ChESS, two for Radon). Each level halves the
+   * resolution, and detection starts on the smallest; levels whose shorter
+   * side would fall below 128 px are left out. `1`, a larger value, and any
+   * non-zero value while `multiscale` is `0` are `CC_ERR_INVALID_CONFIG`.
+   */
+  uint32_t pyramid_levels;
+  /**
+   * Half-size of the saddle-point refiner's window in pixels when `refiner`
+   * is `CC_IMAGE_REFINER_SADDLE_POINT`: `1` to `255`, or `0` for the
+   * refiner's default (`2`). The window is `2·refiner_radius + 1` pixels
+   * wide. A larger value, and any non-zero value while `refiner` is
+   * `CC_IMAGE_REFINER_NONE`, are `CC_ERR_INVALID_CONFIG`.
+   */
+  uint32_t refiner_radius;
 } cc_config;
 
 /**
@@ -351,13 +367,15 @@ typedef struct cc_result {
 #define CC_STRATEGY_RADON 1
 
 /**
- * No image refiner (the default): each detector keeps its own localizer.
+ * No image refiner (the zero-initialised value): each detector keeps its own
+ * localizer.
  */
 #define CC_IMAGE_REFINER_NONE 0
 
 /**
  * Saddle-point refiner. Under ChESS it replaces the center of mass, starts
- * from the integer peak and drops a corner it rejects; under Radon it
+ * from the integer peak and drops a corner it rejects (unless
+ * `cc_config::on_refiner_reject` keeps it); under Radon it
  * starts from the peak fit, and a corner whose refinement does not
  * converge keeps its peak-fit position and covariance.
  */
@@ -411,7 +429,7 @@ typedef struct cc_result {
 
 /**
  * Drop a rejected corner and keep a non-converged one at its integer-grid
- * fit (the default, and the zero-initialised value).
+ * fit (the zero-initialised value).
  */
 #define CC_ON_REFINER_REJECT_DROP 0
 
@@ -436,30 +454,76 @@ extern "C" {
 #endif // __cplusplus
 
 /**
- * Default configuration (single-scale ChESS). Its `uncertainty` is
- * `CC_UNCERTAINTY_OFF`, like every preset. Start from this or a strategy
+ * Default configuration: `cc_config_balanced()`. Its `uncertainty` is
+ * `CC_UNCERTAINTY_OFF`, like every preset. Start from this or another
  * preset rather than a zero-initialised `cc_config`, whose threshold and
  * NMS fields are zero.
  */
 struct cc_config cc_config_default(void);
 
 /**
- * Single-scale ChESS preset.
+ * ChESS seeded at half resolution: the fastest level, for squares of about
+ * 14 px and up.
+ *
+ * It finds at least 99% of the corners of synthetic chessboards with squares
+ * of 14 px or more, sharp or under Gaussian blur of σ 1.5 px. ChArUco boards
+ * need larger squares: on real ones it finds 98%, 82%, 5% and 3% of the
+ * corners at squares of 87, 43, 22 and 11 px. The position error is about
+ * 0.014 px RMS per axis on sharp images and 0.025 px under that blur. The
+ * detector scans a quarter of the pixels, plus a small window around each
+ * corner.
+ */
+struct cc_config cc_config_fast(void);
+
+/**
+ * ChESS at full resolution: the default level, for squares of about 7 px and
+ * up.
+ *
+ * It finds at least 99% of the corners of synthetic chessboards with squares
+ * of 7 px or more, sharp or under Gaussian blur of σ 1.5 px. ChArUco boards
+ * need larger squares: on real ones it finds 99%, 100%, 82% and 3% of the
+ * corners at squares of 87, 43, 22 and 11 px. The position error is about
+ * 0.014 px RMS per axis on sharp images and 0.025 px under that blur. The
+ * detector scans every pixel once.
+ */
+struct cc_config cc_config_balanced(void);
+
+/**
+ * ChESS at double resolution: the slowest level, for squares of about 5 px
+ * and up.
+ *
+ * It finds at least 99% of the corners of synthetic chessboards with squares
+ * of 5 px or more, sharp or under Gaussian blur of σ 1.5 px. ChArUco boards
+ * need larger squares: on real ones it finds 96%, 100%, 100% and 80% of the
+ * corners at squares of 87, 43, 22 and 11 px. The position error is about
+ * 0.014 px RMS per axis on sharp images and 0.035 px under that blur: the
+ * extra work finds smaller squares, not better positions. The detector
+ * processes 4 times the pixels of `cc_config_balanced()`.
+ */
+struct cc_config cc_config_thorough(void);
+
+/**
+ * The ChESS detector alone: single-scale, with no image refiner.
  */
 struct cc_config cc_config_chess(void);
 
 /**
- * Three-level coarse-to-fine ChESS preset.
+ * Three-level coarse-to-fine ChESS preset without an image refiner.
+ *
+ * Deprecated: use `cc_config_fast()`. To keep this exact configuration, set
+ * `multiscale = 1` in `cc_config_chess()`.
  */
 struct cc_config cc_config_chess_multiscale(void);
 
 /**
- * Single-scale Radon preset.
+ * Single-scale Radon preset, with the saddle-point refiner at its default
+ * radius.
  */
 struct cc_config cc_config_radon(void);
 
 /**
- * Two-level coarse-to-fine Radon preset.
+ * Two-level coarse-to-fine Radon preset, with the saddle-point refiner at its
+ * default radius.
  */
 struct cc_config cc_config_radon_multiscale(void);
 

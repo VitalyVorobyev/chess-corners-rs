@@ -23,7 +23,7 @@
 use chess_corners::{
     ChessError, ChessRing, CornerDescriptor, DetectionStrategy, DetectorConfig, ImageRefiner,
     MultiscaleConfig, NoiseLevel, OnRefinerReject, OrientationMethod, PeakFitMode, RadonConfig,
-    Uncertainty, UpscaleConfig,
+    SaddlePointConfig, Uncertainty, UpscaleConfig,
 };
 
 use crate::{
@@ -37,15 +37,15 @@ use crate::{
 
 /// Convert a flat [`cc_config`] into a facade [`DetectorConfig`].
 ///
-/// The flat config carries every `DetectorConfig` knob except localizer and
-/// refiner tuning (only the image refiner *kind* is exposed) and the
-/// multiscale pyramid detail behind the on/off switch. Strategy-specific
-/// fields that do not apply to the active strategy (`chess_ring` under
-/// Radon; the Radon geometry under ChESS) are ignored.
+/// The flat config carries every `DetectorConfig` knob except the ones
+/// [`cc_config`] documents as fixed. Strategy-specific fields that do not
+/// apply to the active strategy (`chess_ring` under Radon; the Radon geometry
+/// under ChESS) are ignored.
 ///
-/// Returns [`cc_status::CC_ERR_INVALID_CONFIG`] on an unknown enum tag and
-/// [`cc_status::CC_ERR_UPSCALE`] on an invalid `upscale_factor`. The other
-/// values are checked by `Detector::new` (see [`map_error`]).
+/// Returns [`cc_status::CC_ERR_INVALID_CONFIG`] on an unknown enum tag, a
+/// `pyramid_levels` or `refiner_radius` out of range or set for a stage that
+/// is off, and [`cc_status::CC_ERR_UPSCALE`] on an invalid `upscale_factor`.
+/// The other values are checked by `Detector::new` (see [`map_error`]).
 pub(crate) fn to_detector_config(cfg: &cc_config) -> Result<DetectorConfig, cc_status> {
     let orientation_method: Option<OrientationMethod> = match cfg.orientation_method {
         CC_ORIENTATION_RING_FIT => Some(OrientationMethod::RingFit),
@@ -54,9 +54,14 @@ pub(crate) fn to_detector_config(cfg: &cc_config) -> Result<DetectorConfig, cc_s
         _ => return Err(cc_status::CC_ERR_INVALID_CONFIG),
     };
 
-    let refiner = match cfg.refiner {
-        CC_IMAGE_REFINER_NONE => None,
-        CC_IMAGE_REFINER_SADDLE_POINT => Some(ImageRefiner::saddle_point()),
+    let refiner = match (cfg.refiner, u8::try_from(cfg.refiner_radius)) {
+        (CC_IMAGE_REFINER_NONE, Ok(0)) => None,
+        (CC_IMAGE_REFINER_SADDLE_POINT, Ok(0)) => Some(ImageRefiner::saddle_point()),
+        (CC_IMAGE_REFINER_SADDLE_POINT, Ok(radius)) => {
+            let mut saddle_point = SaddlePointConfig::default();
+            saddle_point.radius = i32::from(radius);
+            Some(ImageRefiner::SaddlePoint(saddle_point))
+        }
         _ => return Err(cc_status::CC_ERR_INVALID_CONFIG),
     };
 
@@ -120,11 +125,29 @@ pub(crate) fn to_detector_config(cfg: &cc_config) -> Result<DetectorConfig, cc_s
         _ => return Err(cc_status::CC_ERR_INVALID_CONFIG),
     };
 
-    // `multiscale` switches on the strategy's preset pyramid.
-    let multiscale = match (cfg.multiscale != 0, &base.strategy) {
-        (false, _) => MultiscaleConfig::SingleScale,
-        (true, DetectionStrategy::Radon(_)) => DetectorConfig::radon_multiscale().multiscale,
-        (true, _) => DetectorConfig::chess_multiscale().multiscale,
+    // `multiscale` switches on the strategy's preset pyramid; `pyramid_levels`
+    // changes its number of levels.
+    let multiscale = match (
+        cfg.multiscale != 0,
+        cfg.pyramid_levels,
+        preset_pyramid(&base.strategy),
+    ) {
+        (false, 0, _) => MultiscaleConfig::SingleScale,
+        (true, 0, preset) => preset,
+        (
+            true,
+            2..,
+            MultiscaleConfig::Pyramid {
+                min_size,
+                refinement_radius,
+                ..
+            },
+        ) => {
+            let levels =
+                u8::try_from(cfg.pyramid_levels).map_err(|_| cc_status::CC_ERR_INVALID_CONFIG)?;
+            MultiscaleConfig::pyramid(levels, min_size, refinement_radius)
+        }
+        _ => return Err(cc_status::CC_ERR_INVALID_CONFIG),
     };
     let mut base = base
         .with_threshold(cfg.threshold)
@@ -143,14 +166,23 @@ pub(crate) fn to_detector_config(cfg: &cc_config) -> Result<DetectorConfig, cc_s
     })
 }
 
+/// The pyramid `cc_config::multiscale` selects for `strategy` when
+/// `cc_config::pyramid_levels` is `0`.
+fn preset_pyramid(strategy: &DetectionStrategy) -> MultiscaleConfig {
+    match strategy {
+        DetectionStrategy::Radon(_) => DetectorConfig::radon_multiscale().multiscale,
+        _ => MultiscaleConfig::pyramid_default(),
+    }
+}
+
 /// Flatten a facade [`DetectorConfig`] into a [`cc_config`].
 ///
-/// Every exposed knob is carried faithfully; only localizer and refiner
-/// tuning and the multiscale pyramid detail are reduced (to the image
-/// refiner kind and an on/off switch respectively). Strategy-specific fields that do not apply
-/// to the active strategy are filled with their strategy defaults so the
-/// flat struct is always fully populated, and round-trip back through
-/// [`to_detector_config`] to the original config.
+/// Every exposed knob is carried faithfully, so a preset round-trips back
+/// through [`to_detector_config`] to the original config. `pyramid_levels` and
+/// `refiner_radius` stay `0` where that already selects the config's value.
+/// Strategy-specific fields that do not apply to the active strategy are
+/// filled with their strategy defaults so the flat struct is always fully
+/// populated.
 pub(crate) fn flatten(config: &DetectorConfig) -> cc_config {
     let (strategy, chess_ring, on_refiner_reject) = match config.strategy {
         DetectionStrategy::Chess(c) => (
@@ -171,9 +203,14 @@ pub(crate) fn flatten(config: &DetectorConfig) -> cc_config {
             CC_ON_REFINER_REJECT_DROP,
         ),
     };
-    let refiner: cc_image_refiner_t = match config.refiner {
-        None => CC_IMAGE_REFINER_NONE,
-        Some(ImageRefiner::SaddlePoint(_)) => CC_IMAGE_REFINER_SADDLE_POINT,
+    let (refiner, refiner_radius): (cc_image_refiner_t, u32) = match config.refiner {
+        None => (CC_IMAGE_REFINER_NONE, 0),
+        Some(ImageRefiner::SaddlePoint(c)) if c.radius == SaddlePointConfig::default().radius => {
+            (CC_IMAGE_REFINER_SADDLE_POINT, 0)
+        }
+        Some(ImageRefiner::SaddlePoint(c)) => {
+            (CC_IMAGE_REFINER_SADDLE_POINT, c.radius.unsigned_abs())
+        }
         // `ImageRefiner` is `#[non_exhaustive]`: a variant added to the
         // facade without a C encoding is a bug, never mapped to another one
         // (the presets trap the panic).
@@ -185,9 +222,13 @@ pub(crate) fn flatten(config: &DetectorConfig) -> cc_config {
         DetectionStrategy::Radon(r) => r,
         _ => RadonConfig::default(),
     };
-    let multiscale = match config.multiscale {
-        MultiscaleConfig::SingleScale => 0,
-        _ => 1,
+    let (multiscale, pyramid_levels) = match config.multiscale {
+        MultiscaleConfig::SingleScale => (0, 0),
+        pyramid if pyramid == preset_pyramid(&config.strategy) => (1, 0),
+        MultiscaleConfig::Pyramid { levels, .. } => (1, u32::from(levels)),
+        // A variant without a C encoding is a bug, never mapped to another
+        // one (the presets trap the panic).
+        other => panic!("multiscale {other:?} has no C encoding"),
     };
     let orientation_method = match config.orientation_method {
         None => CC_ORIENTATION_NONE,
@@ -233,6 +274,8 @@ pub(crate) fn flatten(config: &DetectorConfig) -> cc_config {
         noise_sigma,
         uncertainty,
         on_refiner_reject,
+        pyramid_levels,
+        refiner_radius,
     }
 }
 
@@ -354,5 +397,7 @@ pub(crate) fn zeroed_config() -> cc_config {
         noise_sigma: 0.0,
         uncertainty: CC_UNCERTAINTY_OFF,
         on_refiner_reject: CC_ON_REFINER_REJECT_DROP,
+        pyramid_levels: 0,
+        refiner_radius: 0,
     }
 }
