@@ -15,7 +15,8 @@ cameras by the token. Target: ChArUco 22 x 22 squares, 1.35 mm squares,
 1.0125 mm markers, DICT_4X4_1000, non-legacy layout.
 
 Everything derived from the images is written to ``out/`` next to this file
-(gitignored), or to ``$RV_OUT`` when set.
+(gitignored), or to ``$RV_OUT`` when set. ``$RV_SADDLE_RADIUS`` sets the
+window radius of the saddle-point localizers (default 2) for ``detect.py``.
 
 Conventions: image pixels with the origin at the top-left pixel *centre*
 (OpenCV, and the chess-corners detector); board frame from
@@ -158,6 +159,14 @@ def board_jacobian(R, t, X, intr, h: float = 1e-3) -> np.ndarray:
 _DET: dict = {}
 
 
+def _saddle_point():
+    import chess_corners as cc
+
+    cfg = cc.SaddlePointConfig()
+    cfg.radius = int(os.environ.get("RV_SADDLE_RADIUS", 2))
+    return cc.ImageRefiner.saddle_point(cfg)
+
+
 def _detector(name: str):
     import chess_corners as cc
 
@@ -165,10 +174,10 @@ def _detector(name: str):
         if name in ("Radon", "Radon+SP"):
             cfg = cc.DetectorConfig.radon().without_orientation().with_uncertainty(cc.Uncertainty.propagated())
             if name == "Radon+SP":
-                cfg.refiner = cc.ImageRefiner.saddle_point()
+                cfg.refiner = _saddle_point()
         else:
             cfg = cc.DetectorConfig.chess().without_orientation().with_uncertainty(cc.Uncertainty.propagated())
-            cfg.refiner = {"CoM": None, "SaddlePoint": cc.ImageRefiner.saddle_point()}[name]
+            cfg.refiner = {"CoM": None, "SaddlePoint": _saddle_point()}[name]
         _DET[name] = cc.Detector(cfg)
     return _DET[name]
 

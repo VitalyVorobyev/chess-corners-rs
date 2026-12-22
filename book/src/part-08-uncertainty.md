@@ -347,7 +347,7 @@ medians. Corners are matched within 2 px, so large errors count.
 - **Points below the diagonal** are the limits of §8.5: the Radon peak
   fit on blurred corners (\\(\hat\sigma_0^2\\) up to 5.9), SaddlePoint
   under strong illumination
-  shading (1.7) and CenterOfMass on sharp boards rotated 8° (1.6).
+  shading (1.7; higher with a larger window, §8.5) and CenterOfMass on sharp boards rotated 8° (1.6).
 
 `Radon + SaddlePoint` gives the same numbers as `SaddlePoint` wherever
 its refinement converges: the re-centred fit reaches the same position
@@ -405,7 +405,11 @@ covariance carries best.
   `SaddlePoint` by about 0.07 px per 1%-per-pixel of local illumination
   gradient (CenterOfMass and `cornerSubPix` similarly), 0.02–0.10 px in
   the conditions tested. The floor covers this except under strong local
-  shading (±15% over five cells: \\(\hat\sigma_0^2\\) 1.7). The Radon peak
+  shading (±15% over five cells: \\(\hat\sigma_0^2\\) 1.7). A larger
+  `SaddlePoint` window collects more of the gradient: with `radius: 3`
+  instead of the default 2, the same shading gives 2–7, so σ is too small
+  by up to 2.6×. Without shading the covariance holds at both radii, on
+  synthetic boards and on the real set of §8.4.2. The Radon peak
   fit is insensitive to shading and is the better localizer there. A
   coma that is the same across the image shifts every corner by about
   the same amount, which a calibration absorbs as a small image shift;

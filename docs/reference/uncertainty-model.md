@@ -142,6 +142,26 @@ have σ̂₀² 2.2–6.6 at radius 3 against 1.1–2.2 at radius 2, the only cel
 above 1. The noise term alone holds as well as at radius 2 (`mc_sweep`:
 normalized scatter 0.99–1.02 against 0.99–1.06).
 
+On the real stereo ChArUco set (`detect.py` with `RV_SADDLE_RADIUS`, both
+radii on the same corners, rig calibration, floor unchanged) the two agree.
+σ̂₀² is that of the local remainder, dof-corrected; the tail columns are the
+share of its whitened squared norm beyond the 95 / 99 / 99.9% quantiles of
+χ²(2):
+
+| set | corners | radius | calibration RMS / CV px | local remainder px | σ̂₀² | σ̂₀² x-fold | tails % |
+|---|---|---|---|---|---|---|---|
+| all | 9 471 | 2 | .3532 / .3537 | .0535 | 0.522 | 0.647 | 1.57 / 0.91 / 0.64 |
+| all | 9 471 | 3 | .3534 / .3539 | .0538 | 0.531 | 0.657 | 1.63 / 0.93 / 0.69 |
+| chess (blurred included) | 13 429 | 2 | .4081 / .4085 | .0815 | 0.980 | 1.149 | 4.96 / 2.52 / 1.38 |
+| chess (blurred included) | 13 429 | 3 | .4047 / .4052 | .0754 | 0.959 | 1.144 | 4.45 / 2.23 / 1.25 |
+
+The ratio of σ̂₀² at radius 3 to radius 2 is 1.02 on **all** (95% interval
+over views 1.00–1.03) and 0.98 on **chess** (0.92–1.02). The real-data floor
+dominates both, so one set of constants serves both radii. The floor was
+fitted on this set at radius 2, so this compares the radii; it does not
+validate the floor. Strong local shading remains the limit, and a tighter one
+at radius 3 (σ̂₀² 2.2–6.6 above).
+
 ## Systematic-model ablation and held-out floor (UQ-36, UQ-37, UQ-38)
 
 ### Pre-registered criteria
