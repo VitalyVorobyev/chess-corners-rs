@@ -127,6 +127,21 @@ conditions at three noise levels, whose medians are higher (SP 0.47, CoM
 0.53, Förstner 0.84, Radon 1.02); on the Gaussian grids alone this harness
 gives SP 0.14–0.15, CoM 0.29–0.32, Förstner 0.49–0.51, Radon 0.59–0.60.
 
+**SaddlePoint at window radius 3.** The model's constants were fitted at
+radius 2. On the same cells at radius 3 (σₙ supplied, medians 0.30 → 0.23):
+
+| cells | n | radius 2: median / 90th / max | radius 3: median / 90th / max |
+|---|---|---|---|
+| Gaussian and lens-blur grids | 108 | 0.146 / 0.89 / 1.01 | 0.088 / 0.70 / 0.85 |
+| other optics (audit) | 81 | 0.474 / 1.34 / 2.2 | 0.437 / 2.24 / 6.6 |
+| all | 189 | 0.299 / 0.96 / 2.2 | 0.225 / 0.80 / 6.6 |
+
+It stays conservative on every grid, by about 1.1× more in σ in the median
+(σ̂₀² ratio 0.79). The exception is the ±15% shading wave: its nine cells
+have σ̂₀² 2.2–6.6 at radius 3 against 1.1–2.2 at radius 2, the only cells
+above 1. The noise term alone holds as well as at radius 2 (`mc_sweep`:
+normalized scatter 0.99–1.02 against 0.99–1.06).
+
 ## Systematic-model ablation and held-out floor (UQ-36, UQ-37, UQ-38)
 
 ### Pre-registered criteria

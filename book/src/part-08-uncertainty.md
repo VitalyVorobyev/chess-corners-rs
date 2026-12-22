@@ -124,7 +124,7 @@ is a larger part of the work. The default, `Off`, does not pay it.
 | `uncertainty` is `Off` | Use `Uncertainty::Propagated`. |
 | ChESS `SaddlePoint` re-centring did not converge for this corner | The position is the single integer-grid fit, which is biased. Leave the corner out, or give it a weight well below its neighbours'. A Radon corner keeps its peak fit and that fit's covariance instead. |
 | The noise estimate declined (too few edge-free areas, or JPEG input; §8.3.2) | Every corner of the frame lacks a covariance. Supply the noise level (`NoiseLevel::Known`, §8.6.2). |
-| `upscale` is active | Interpolation correlates the noise of the upscaled pixels, so no covariance is reported. |
+| `upscale` is active and the detector's own localizer placed the corner | Interpolation correlates the noise of the upscaled pixels. Set an image refiner: it fits the input's own pixels, so its covariance holds. |
 
 ## 8.3 How it is computed
 
@@ -585,7 +585,8 @@ or estimated, so you can audit them or re-scale their noise term:
 `detector.noiseSigma()` (JS), `cc_result.has_noise_sigma` / `noise_sigma`
 (C) and the optional `noise_sigma` out-parameter of
 `chess_corners::detect` (C++). It is absent when no corner has a
-covariance (`Off`, upscaled input, or an estimate that declined).
+covariance (`Off`, upscaled input without an image refiner, or an estimate
+that declined).
 
 ### 8.6.3 The fast path
 

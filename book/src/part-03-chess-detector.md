@@ -308,8 +308,8 @@ Fields:
   gives the model). Every localizer reports it when
   `DetectorConfig::uncertainty` is `Propagated` (the default is `Off`); the
   detector scales it by the image noise level that `Propagated` carries,
-  estimated per image or supplied, and leaves it `None` on upscaled
-  input. [Part VIII](part-08-uncertainty.md)
+  estimated per image or supplied. On upscaled input only an image refiner
+  reports it. [Part VIII](part-08-uncertainty.md)
   covers what it describes and how to use it.
 
 The axis convention:

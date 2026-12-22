@@ -133,8 +133,8 @@ Each detection is a `CornerDescriptor` with:
   `Uncertainty::Propagated { noise }`; it is `None` under the default
   `Off`. The noise level is estimated from each image with
   `NoiseLevel::Estimate` (`estimate_noise_sigma_u8` returns the same
-  estimate), or supplied with `NoiseLevel::Known(σ)`; it is `None` on
-  upscaled input.
+  estimate), or supplied with `NoiseLevel::Known(σ)`. On upscaled input
+  only the image refiner reports it.
   `Detector::last_noise_sigma` returns the σ the most recent detection
   used.
 

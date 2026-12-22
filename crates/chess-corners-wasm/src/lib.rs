@@ -278,9 +278,11 @@ impl ChessDetector {
     /// Position covariance of the corners returned by the most recent
     /// `detect` / `detectRgba` call, in the same order: a `Float32Array`
     /// with stride 3 per corner, `[xx, xy, yy, ...]`, in px². All three are
-    /// `NaN` for a corner without one — every localizer reports it under `Uncertainty.propagated()`; none does under
-    /// `Uncertainty.off()` (the default) or on upscaled input. Empty before
-    /// the first detection, after a failed one, and after `applyConfig`.
+    /// `NaN` for a corner without one — every localizer reports it under
+    /// `Uncertainty.propagated()`; none does under `Uncertainty.off()` (the
+    /// default), and on upscaled input only an image refiner does. Empty
+    /// before the first detection, after a failed one, and after
+    /// `applyConfig`.
     #[wasm_bindgen(js_name = positionCovariance)]
     pub fn position_covariance(&self) -> js_sys::Float32Array {
         let arr = js_sys::Float32Array::new_with_length(self.last_position_covariance.len() as u32);
@@ -293,7 +295,7 @@ impl ChessDetector {
     /// otherwise the per-image estimate (what `estimateNoiseSigma` returns
     /// for the same image). `undefined` when no corner of the most recent
     /// detection has a covariance (`Uncertainty.off()`, the default, or
-    /// upscaled input) or the
+    /// upscaled input without an image refiner) or the
     /// estimate declined; also before the first detection, after a failed
     /// one, and after `applyConfig`.
     #[wasm_bindgen(js_name = noiseSigma)]

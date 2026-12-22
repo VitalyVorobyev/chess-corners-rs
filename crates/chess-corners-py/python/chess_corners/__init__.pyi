@@ -343,8 +343,8 @@ class Detections:
         """``(N, 2, 2)`` float32 array of per-corner position covariance in px²
         (``[[xx, xy], [xy, yy]]``). Rows are ``NaN`` for corners without one:
         every localizer reports it under ``Uncertainty.propagated()``; none
-        does under ``Uncertainty.off()``
-        (the default) or on upscaled input. The covariance includes a
+        does under ``Uncertainty.off()`` (the default), and on upscaled input
+        only an image refiner does. The covariance includes a
         per-localizer floor measured on real images that usually dominates
         it there; weighting by it has not been shown to beat uniform
         weighting on real data."""
@@ -357,7 +357,7 @@ class Detections:
         ``Uncertainty.propagated(...)``, otherwise the per-image estimate
         (what ``estimate_noise_sigma`` returns for the same image). ``None``
         when no corner has a covariance (``Uncertainty.off()``, the default;
-        upscaled input) or the estimate declined."""
+        upscaled input without an image refiner) or the estimate declined."""
         ...
 
     def __len__(self) -> int: ...

@@ -187,9 +187,9 @@ pub struct cc_corner {
     pub has_orientation: u8,
     /// `1` when `position_covariance` is set. Under
     /// `CC_UNCERTAINTY_PROPAGATED` every localizer reports one (a ChESS
-    /// saddle-point refinement only when it converged); none does under
-    /// `CC_UNCERTAINTY_OFF` or when the input is upscaled
-    /// (`upscale_factor` other than `0`).
+    /// saddle-point refinement only when it converged), except that on
+    /// upscaled input (`upscale_factor` other than `0`) only an image
+    /// refiner does. None does under `CC_UNCERTAINTY_OFF`.
     pub has_position_covariance: u8,
 }
 
@@ -205,8 +205,8 @@ pub struct cc_result {
     /// Number of corners pointed to by `corners`.
     pub len: usize,
     /// `1` when `noise_sigma` is set: at least one corner has a position
-    /// covariance. `0` under `CC_UNCERTAINTY_OFF`, on upscaled input, or
-    /// when the noise estimate declined.
+    /// covariance. `0` under `CC_UNCERTAINTY_OFF`, on upscaled input
+    /// without an image refiner, or when the noise estimate declined.
     pub has_noise_sigma: u32,
     /// Image noise σ in gray levels the corners' position covariances were
     /// computed with: `cc_config::noise_sigma` when supplied, otherwise the

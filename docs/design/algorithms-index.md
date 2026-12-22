@@ -30,7 +30,7 @@ by" lists the downstream stages. Paths are relative to the repo root.
 | **C1** | Position covariance in px² (`σ²·C + f²I`) | Descriptors | `crates/chess-corners/src/multiscale.rs` (`describe`), `Corner::position_covariance` | III | — | refiner covariance + σ → `CornerDescriptor::position_covariance` | output |
 | **X1** | Corner descriptors (axes, response) | Descriptors | `crates/chess-corners-core/src/orientation/descriptor.rs` | VI | `rayon` | corners + image → `CornerDescriptor[]` | output |
 | **S1** | Box pyramid 2× downsample | Scale | `crates/box-image-pyramid/src/lib.rs` | VII | `par_pyramid` | `u8` image → pyramid levels | S3 |
-| **S2** | Integer bilinear upscale (×2/3/4) | Scale | `crates/chess-corners/src/upscale.rs` | VII | — | low-res `u8` → upscaled `u8` | S1, R1/R2 |
+| **S2** | Integer bilinear upscale (×2/3/4) | Scale | `crates/chess-corners/src/upscale.rs` | VII | — | low-res `u8` → upscaled `u8` | S1, R1/R2, O1/O2 |
 | **S3** | Multiscale coarse-to-fine pipeline | Orchestration | `crates/chess-corners/src/multiscale.rs` | VII | — | image → `CornerDescriptor[]` | output |
 
 ## Interconnection DAG
@@ -60,6 +60,10 @@ u8 image
                        ▼
                     output
 ```
+
+With S2 active, everything up to the detector's own localizer (F1, Radon peak
+fit) and the orientation fit read the upscaled copy. F3, the merge, N1 and C1
+work on the input image. The seeds of S1's coarse level skip F3.
 
 ## Crate × stage map
 
