@@ -44,3 +44,8 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 wasm-bindgen = "0.2"
 wasm-bindgen-test = "0.3"
+
+# Rendering the exact synthetic boards dominates the debug test runs that use
+# them; the detector crates stay unoptimized.
+[profile.dev.package.chess-corners-testutil]
+opt-level = 3

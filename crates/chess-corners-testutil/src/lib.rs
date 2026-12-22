@@ -24,12 +24,18 @@
 //!   Radon-vs-ChESS variant.
 //! - [`optical_chessboard`] — a board on any [`Lattice`] (rotated, sheared)
 //!   formed as a camera forms it: Gaussian lens blur, then exact
-//!   integration over each pixel. Corners sit exactly on the lattice; the
-//!   fixture for refiner accuracy and covariance calibration.
+//!   integration over each pixel. Corners sit exactly on the lattice
+//!   ([`Lattice::corners_within`] lists them); the fixture for refiner
+//!   accuracy and covariance calibration.
 //! - [`lattice_area_chessboard`] / [`area_chessboard`] — the same lattice
 //!   with an ideally sharp lens (exact pixel area of the hard pattern).
 //!   Blurring its output with [`gaussian_blur`] is *not* a camera: it keeps
 //!   the aliasing of the sharp edges.
+//!
+//! ## Images without a board
+//!
+//! - [`textured_image`] — multi-scale random texture; every corner reported
+//!   on it is false.
 //!
 //! ## Metrics
 //!
@@ -48,6 +54,7 @@ mod angles;
 mod boards;
 mod lattice;
 mod noise;
+mod texture;
 
 pub use angles::line_delta;
 pub use boards::{
@@ -56,3 +63,4 @@ pub use boards::{
 };
 pub use lattice::{area_chessboard, lattice_area_chessboard, optical_chessboard, Lattice};
 pub use noise::{add_gaussian_noise, add_signal_dependent_noise, gaussian_blur};
+pub use texture::textured_image;
