@@ -3,7 +3,7 @@
 //! [`DenseDetector`] is the contract the multiscale orchestrator drives
 //! over: each implementor computes a dense per-pixel response over an
 //! [`ImageView`] (stage 1) and extracts subpixel corner peaks from it
-//! (stage 2); [`DenseDetector::refine_peaks_on_image`] then gives the
+//! (stage 2); [`DenseDetector::localize_peaks`] then gives the
 //! peaks their final position: the ChESS center-of-mass localizer, or an
 //! image refiner on either detector.
 //!
@@ -32,10 +32,7 @@
 
 use super::{
     chess::{
-        detect::{
-            detect_peaks_from_response_with_refine_radius, refine_corners_on_image,
-            refine_corners_on_image_with_fallback,
-        },
+        detect::{detect_peaks_from_response_with_refine_radius, refine_corners},
         response::{chess_response_u8, chess_response_u8_patch, Roi},
     },
     radon::{
@@ -45,6 +42,7 @@ use super::{
     },
     Corner,
 };
+use crate::frame::FrameMap;
 use crate::imageview::ImageView;
 use crate::refine::{refine_each, CornerRefiner, RefineContext, RefineStatus};
 use crate::{ChessParams, ResponseMap};
@@ -65,10 +63,10 @@ mod private {
 /// orchestrator can amortise allocations across frames.
 ///
 /// Each detector has its own subpixel localizer on its response map:
-/// ChESS's center of mass runs through [`Self::refine_peaks_on_image`];
+/// ChESS's center of mass runs through [`Self::localize_peaks`];
 /// Radon's peak fit runs inside [`Self::detect_corners`]. An optional
 /// image refiner (see [`RefinerKind`](crate::RefinerKind)) also runs
-/// through [`Self::refine_peaks_on_image`], in place of ChESS's center of
+/// through [`Self::localize_peaks`], in place of ChESS's center of
 /// mass and on top of Radon's peak fit.
 ///
 /// # Toolchain
@@ -169,48 +167,64 @@ pub trait DenseDetector: private::Sealed {
         let _ = (corners, params);
     }
 
-    /// Detector-specific safety border (in **base-image pixels**) the
-    /// orchestrator must keep around each seed when carving an ROI.
-    /// Typically the sum of the detector's response-support radius
-    /// (e.g. ChESS ring radius, Radon ray radius) and its NMS
-    /// half-window — i.e. the minimum margin needed for
-    /// [`Self::compute_response_patch`] + [`Self::detect_corners`] to
-    /// return a non-trivial peak inside the ROI.
+    /// Margin (in **base-image pixels**) inside the border of an ROI where
+    /// [`Self::compute_response_patch`] + [`Self::detect_corners`] return no
+    /// peak: an ROI must reach this far past the area it is meant to search,
+    /// except where it ends at the image border.
+    ///
+    /// ChESS computes the response of every ROI pixel from the full image,
+    /// so this is the NMS radius. Radon sees the ROI's pixels only, which
+    /// adds its ray support and the pixel of its peak fit.
     fn roi_border(&self, params: &Self::Params) -> i32;
 
-    /// Give the peaks produced by [`Self::detect_corners`] their final
-    /// position with `refiner`.
+    /// Give `peaks`, as [`Self::detect_corners`] returned them for
+    /// `response`, their final position with `refiner`, in the frame of
+    /// `image`.
     ///
-    /// ChESS peaks sit on integer pixels: ChESS forwards its
-    /// [`ResponseMap`] together with the image to
-    /// [`crate::refine_corners_on_image`], so both its center-of-mass
-    /// localizer and an image refiner apply, seeded at the integer peak,
-    /// and drops the corners the refiner does not accept.
+    /// `frame` places the response (the fine frame) relative to `image` (the
+    /// coarse frame), so the peaks may come from an upscaled copy of `image`
+    /// or from a tile of it: they are mapped to `image` first, an image
+    /// refiner fits `image`'s own pixels, and the center of mass reads the
+    /// response where it is.
+    ///
+    /// ChESS peaks sit on integer pixels, so ChESS drops the ones `refiner`
+    /// does not accept. With a `fallback`, a peak `refiner` rejects or does
+    /// not converge on takes `fallback`'s result instead, as in
+    /// [`crate::refine_corners_on_image_with_fallback`]; the facade passes
+    /// the center-of-mass localizer, so an image refiner then never costs a
+    /// corner the center of mass would have kept.
     ///
     /// Radon peaks are already subpixel (the peak fit). Its
-    /// [`RadonResponseView`] is not a [`ResponseMap`] in the peak
-    /// positions' frame, so the refiner sees only the image and starts
-    /// from the peak fit. A corner keeps its peak-fit position (and
-    /// covariance) unless the refiner converges on it — the saddle-point
-    /// refiner does so when its re-centred fit converged — and is never
-    /// dropped. The center-of-mass refiner, which reads the response map,
-    /// converges on no Radon peak.
+    /// [`RadonResponseView`] is not a [`ResponseMap`], so the refiner sees
+    /// only the image and starts from the peak fit. A corner keeps its
+    /// peak-fit position (and covariance) unless the refiner converges on it
+    /// — the saddle-point refiner does so when its re-centred fit converged —
+    /// and is never dropped, so `fallback` is not used. The center-of-mass
+    /// refiner, which reads the response map, converges on no Radon peak.
+    fn localize_peaks(
+        &self,
+        peaks: Vec<Corner>,
+        response: &Self::Response<'_>,
+        image: ImageView<'_>,
+        frame: FrameMap,
+        refiner: &mut dyn CornerRefiner,
+        fallback: Option<&mut dyn CornerRefiner>,
+    ) -> Vec<Corner>;
+
+    /// [`Self::localize_peaks`] for a response computed on `image` itself,
+    /// without a fallback.
     fn refine_peaks_on_image(
         &self,
         corners: Vec<Corner>,
         image: ImageView<'_>,
         response: &Self::Response<'_>,
         refiner: &mut dyn CornerRefiner,
-    ) -> Vec<Corner>;
+    ) -> Vec<Corner> {
+        self.localize_peaks(corners, response, image, FrameMap::IDENTITY, refiner, None)
+    }
 
-    /// [`Self::refine_peaks_on_image`], localizing the peaks `refiner`
-    /// rejects or does not converge on with `fallback` instead.
-    ///
-    /// ChESS refines each such peak with `fallback` from the integer peak
-    /// ([`crate::refine_corners_on_image_with_fallback`]); the facade
-    /// passes the center-of-mass localizer, so an image refiner then never
-    /// costs a corner the center of mass would have kept. Radon never drops
-    /// a peak, so the default ignores `fallback`.
+    /// [`Self::localize_peaks`] for a response computed on `image` itself,
+    /// with a fallback.
     fn refine_peaks_on_image_with_fallback(
         &self,
         corners: Vec<Corner>,
@@ -219,15 +233,21 @@ pub trait DenseDetector: private::Sealed {
         refiner: &mut dyn CornerRefiner,
         fallback: &mut dyn CornerRefiner,
     ) -> Vec<Corner> {
-        let _ = fallback;
-        self.refine_peaks_on_image(corners, image, response, refiner)
+        self.localize_peaks(
+            corners,
+            response,
+            image,
+            FrameMap::IDENTITY,
+            refiner,
+            Some(fallback),
+        )
     }
 
     /// Attach the peak fit's own position covariance to every corner of
     /// `corners` that still sits at the subpixel position
-    /// [`Self::detect_corners`] fitted, on the `image` (in the peaks' frame)
+    /// [`Self::detect_corners`] fitted, on the `image` (in the corners' frame)
     /// the response was computed from. Run it after
-    /// [`Self::refine_peaks_on_image`] (or in place of it, when no image
+    /// [`Self::localize_peaks`] (or in place of it, when no image
     /// refiner runs), once the response is no longer borrowed: it reuses
     /// `buffers`' scratch. Call it only when the position covariance is
     /// wanted.
@@ -269,7 +289,7 @@ pub struct ChessBuffers {
 /// ([`crate::detect_peaks_from_response_with_refine_radius`]). Its
 /// peaks sit on integer pixels; the center-of-mass localizer or an image
 /// refiner gives them a subpixel position through
-/// [`DenseDetector::refine_peaks_on_image`].
+/// [`DenseDetector::localize_peaks`].
 #[derive(Debug, Default, Clone, Copy)]
 pub struct ChessDetector;
 
@@ -333,40 +353,31 @@ impl DenseDetector for ChessDetector {
     }
 
     fn roi_border(&self, params: &Self::Params) -> i32 {
-        (params.ring_radius() as i32 + params.nms_radius as i32).max(0)
+        (params.nms_radius as i32).max(0)
     }
 
-    fn refine_peaks_on_image(
+    fn localize_peaks(
         &self,
-        corners: Vec<Corner>,
-        image: ImageView<'_>,
+        peaks: Vec<Corner>,
         response: &Self::Response<'_>,
+        image: ImageView<'_>,
+        frame: FrameMap,
         refiner: &mut dyn CornerRefiner,
+        fallback: Option<&mut dyn CornerRefiner>,
     ) -> Vec<Corner> {
-        // ChESS's response IS a `ResponseMap`, so we can forward it
-        // straight through. This restores the bit-for-bit numerical
-        // behaviour of the legacy fused path
-        // (`detect_corners_from_response_with_refiner`), which always
-        // passed `Some(resp)` to the refiner.
-        refine_corners_on_image(corners, Some(image), Some(response), refiner)
+        let mut ctx = RefineContext::new(Some(image), Some(response));
+        ctx.response_frame = frame;
+        refine_corners(corners_to_image(peaks, frame), ctx, refiner, fallback)
     }
+}
 
-    fn refine_peaks_on_image_with_fallback(
-        &self,
-        corners: Vec<Corner>,
-        image: ImageView<'_>,
-        response: &Self::Response<'_>,
-        refiner: &mut dyn CornerRefiner,
-        fallback: &mut dyn CornerRefiner,
-    ) -> Vec<Corner> {
-        refine_corners_on_image_with_fallback(
-            corners,
-            Some(image),
-            Some(response),
-            refiner,
-            fallback,
-        )
+/// Map the positions of `corners` from the fine frame of `frame` to its
+/// coarse one.
+fn corners_to_image(mut corners: Vec<Corner>, frame: FrameMap) -> Vec<Corner> {
+    for c in &mut corners {
+        [c.x, c.y] = frame.to_coarse([c.x, c.y]);
     }
+    corners
 }
 
 /// Zero-sized [`DenseDetector`] implementor for the whole-image
@@ -470,13 +481,16 @@ impl DenseDetector for RadonDetector {
         (((ray + nms + 1) + up - 1) / up).max(0)
     }
 
-    fn refine_peaks_on_image(
+    fn localize_peaks(
         &self,
-        mut corners: Vec<Corner>,
-        image: ImageView<'_>,
+        peaks: Vec<Corner>,
         _response: &Self::Response<'_>,
+        image: ImageView<'_>,
+        frame: FrameMap,
         refiner: &mut dyn CornerRefiner,
+        _fallback: Option<&mut dyn CornerRefiner>,
     ) -> Vec<Corner> {
+        let mut corners = corners_to_image(peaks, frame);
         // The working-resolution Radon response is not a `ResponseMap`
         // in the peaks' frame, so the refiner sees the image only. A
         // refined position replaces the peak fit only when the refiner

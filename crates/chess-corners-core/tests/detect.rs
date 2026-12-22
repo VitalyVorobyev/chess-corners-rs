@@ -1,6 +1,6 @@
 use chess_corners_core::{
-    chess_response_u8, chess_response_u8_patch, detect_corners_from_response, find_corners_u8,
-    ChessParams, ResponseMap, Roi,
+    chess_response_u8, chess_response_u8_patch, detect_corners_from_response,
+    detect_peaks_from_response_with_refine_radius, find_corners_u8, ChessParams, ResponseMap, Roi,
 };
 
 fn idx(w: usize, x: usize, y: usize) -> usize {
@@ -93,4 +93,49 @@ fn patch_response_matches_full_map_slice() {
             );
         }
     }
+}
+
+/// Peaks of an ROI's response are exactly the full-frame peaks that lie the
+/// NMS and refiner margin inside the ROI: none is lost to the ring radius,
+/// and no slope at the ROI edge passes for a maximum. Along the image border
+/// the ROI keeps the full-frame margin.
+#[test]
+fn patch_peaks_are_the_full_frame_peaks_inside_it() {
+    let (w, h) = (96usize, 80usize);
+    let refine_radius = 2;
+    let mut found = 0;
+    for (seed, use_radius10) in (1..=6).flat_map(|seed| [(seed, false), (seed, true)]) {
+        let img = chess_corners_testutil::textured_image(w, h, seed);
+        let mut params = ChessParams::default();
+        params.use_radius10 = use_radius10;
+        let margin = params.nms_radius as f32 + refine_radius as f32;
+        let peaks = |resp: &ResponseMap, (x0, y0): (usize, usize)| -> Vec<[u32; 3]> {
+            detect_peaks_from_response_with_refine_radius(resp, &params, refine_radius)
+                .iter()
+                .map(|c| [c.x + x0 as f32, c.y + y0 as f32, c.strength].map(f32::to_bits))
+                .collect()
+        };
+        let full = peaks(&chess_response_u8(&img, w, h, &params), (0, 0));
+        for (y0, y1) in [(0, 30), (17, 49), (50, h), (0, h)] {
+            for (x0, x1) in [(0, 25), (13, 41), (30, 60), (70, w), (0, w)] {
+                let roi = Roi::new(x0, y0, x1, y1).unwrap();
+                let patch = chess_response_u8_patch(&img, w, h, &params, roi);
+                // An ROI edge on the image border needs no margin of its own.
+                let inside = |v: f32, lo: usize, hi: usize, size: usize| {
+                    (lo == 0 || v >= lo as f32 + margin) && (hi == size || v < hi as f32 - margin)
+                };
+                let expected: Vec<_> = full
+                    .iter()
+                    .copied()
+                    .filter(|p| {
+                        inside(f32::from_bits(p[0]), x0, x1, w)
+                            && inside(f32::from_bits(p[1]), y0, y1, h)
+                    })
+                    .collect();
+                found += expected.len();
+                assert_eq!(peaks(&patch, (x0, y0)), expected, "{roi:?}");
+            }
+        }
+    }
+    assert!(found > 100, "{found} peaks compared");
 }

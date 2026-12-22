@@ -235,10 +235,11 @@ pub struct CornerDescriptor {
     /// systematic error ([`Corner::position_covariance`] gives the model).
     ///
     /// `None` when the localizer reports none (the uncertainty tier is off, a
-    /// saddle-point refinement on ChESS seeds that did not converge), when the image noise level is unknown (the estimate
-    /// declined and none was supplied), and when the corner was refined on
-    /// an upscaled copy of the input, whose interpolated noise is spatially
-    /// correlated.
+    /// saddle-point refinement on ChESS seeds that did not converge), when
+    /// the image noise level is unknown (the estimate declined and none was
+    /// supplied), and when the corner was localized on an upscaled copy of
+    /// the input, whose interpolated noise is spatially correlated, and not
+    /// refined on the input itself.
     pub position_covariance: Option<PositionCovariance>,
 }
 

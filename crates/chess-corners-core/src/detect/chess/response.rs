@@ -206,11 +206,12 @@ fn chess_response_u8_scalar(img: &[u8], w: usize, h: usize, params: &ChessParams
 /// coordinates relative to (x0, y0).
 ///
 /// Pixels where the ChESS ring would go out of bounds (w.r.t. the *full*
-/// image) are left at 0.0, and will be ignored by the detector because they
-/// lie inside the border margin. Internally this reuses the same scalar,
-/// SIMD, and optional `rayon` row kernels as [`chess_response_u8`], so ROI
-/// refinement benefits from the same feature combinations as the full-frame
-/// response path.
+/// image) are left at 0.0, and the detector ignores them. Every other pixel
+/// has its full-frame response, up to the ROI's edge.
+///
+/// Internally this reuses the same scalar, SIMD, and optional `rayon` row
+/// kernels as [`chess_response_u8`], so ROI refinement benefits from the same
+/// feature combinations as the full-frame response path.
 ///
 /// # Panics
 ///
@@ -251,6 +252,7 @@ pub fn chess_response_u8_patch(
             h: 0,
             data: Vec::new(),
             chess_ring: None,
+            valid: None,
         };
     }
 
@@ -262,6 +264,7 @@ pub fn chess_response_u8_patch(
         h: patch_h,
         data: vec![0.0f32; patch_w * patch_h],
         chess_ring: Some(ring_kind),
+        valid: Some([0; 4]),
     };
 
     // Safe region for ring centers in *global* image coordinates
@@ -269,6 +272,9 @@ pub fn chess_response_u8_patch(
     else {
         return map;
     };
+    let [vx0, vx1] = [gx0, gx1].map(|x| x.clamp(x0, x1) - x0);
+    let [vy0, vy1] = [gy0, gy1].map(|y| y.clamp(y0, y1) - y0);
+    map.valid = Some([vx0, vy0, vx1, vy1]);
 
     for py in 0..patch_h {
         let gy = y0 + py;
@@ -315,6 +321,7 @@ fn compute_response_sequential(
         h,
         data: vec![0.0f32; w * h],
         chess_ring: Some(ring_kind),
+        valid: None,
     };
 
     // only evaluate where full ring fits
@@ -353,6 +360,7 @@ fn compute_response_sequential_scalar(
         h,
         data: vec![0.0f32; w * h],
         chess_ring: Some(ring_kind),
+        valid: None,
     };
 
     // only evaluate where full ring fits
@@ -377,6 +385,7 @@ fn compute_response_parallel(img: &[u8], w: usize, h: usize, params: &ChessParam
         h,
         data: vec![0.0f32; w * h],
         chess_ring: Some(ring_kind),
+        valid: None,
     };
 
     // only evaluate where full ring fits

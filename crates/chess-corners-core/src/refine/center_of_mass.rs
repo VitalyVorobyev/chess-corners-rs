@@ -77,7 +77,9 @@ impl Default for CenterOfMassConfig {
 /// needs the image the response map was computed from in the
 /// [`RefineContext`] and a map produced by
 /// [`chess_response_u8`](crate::chess_response_u8) or
-/// [`chess_response_u8_patch`](crate::chess_response_u8_patch).
+/// [`chess_response_u8_patch`](crate::chess_response_u8_patch). It reports
+/// none for the response of an upscaled copy of the image, whose noise is
+/// spatially correlated.
 #[derive(Debug)]
 pub struct CenterOfMassRefiner {
     cfg: CenterOfMassConfig,
@@ -158,8 +160,10 @@ impl CornerRefiner for CenterOfMassRefiner {
             None => return RefineResult::unmoved(seed_xy, 0.0, RefineStatus::Rejected),
         };
 
-        let x = seed_xy[0].round() as i32;
-        let y = seed_xy[1].round() as i32;
+        let [x, y] = ctx
+            .response_frame
+            .to_fine(seed_xy)
+            .map(|v| v.round() as i32);
         let r = self.cfg.radius;
 
         let mut sx = 0.0;
@@ -186,8 +190,14 @@ impl CornerRefiner for CenterOfMassRefiner {
 
         if sw > 0.0 {
             let xy = [sx / sw, sy / sw];
-            let mut res = RefineResult::accepted(xy, sw);
-            if let (true, Some(img)) = (self.reports_covariance, ctx.image) {
+            let mut res = RefineResult::accepted(ctx.response_frame.to_coarse(xy), sw);
+            // The response of an upscaled copy sees interpolated, correlated
+            // noise, which the propagation does not model.
+            let translation = ctx.response_frame.translation();
+            if let (true, Some(mut img), Some([ox, oy])) =
+                (self.reports_covariance, ctx.image, translation)
+            {
+                img.origin = [img.origin[0] + ox, img.origin[1] + oy];
                 res.model = self.covariance(&img, resp, [x, y], xy, sw);
             }
             res
@@ -360,10 +370,7 @@ mod tests {
         resp.data[4 * 7 + 4] = 2.0;
 
         let mut refiner = propagated(CenterOfMassConfig { radius: 1 });
-        let ctx = RefineContext {
-            image: None,
-            response: Some(&resp),
-        };
+        let ctx = RefineContext::new(None, Some(&resp));
         let res = refiner.refine([3.0, 3.0], ctx);
         assert_eq!(res.status, RefineStatus::Accepted);
 
@@ -394,10 +401,7 @@ mod tests {
         resp.data[3 * 7 + 6] = 50.0;
 
         let mut refiner = propagated(CenterOfMassConfig { radius: 1 });
-        let ctx = RefineContext {
-            image: None,
-            response: Some(&resp),
-        };
+        let ctx = RefineContext::new(None, Some(&resp));
         let res = refiner.refine([3.2, 2.9], ctx);
         assert_eq!(res.status, RefineStatus::IllConditioned);
         assert_eq!([res.x, res.y], [3.2, 2.9]);

@@ -92,11 +92,14 @@ pub fn detect_corners_from_response_with_refiner(
 /// this stage — image-domain subpixel refinement runs separately in
 /// [`refine_corners_on_image`].
 ///
-/// The border margin accounts for the ring radius and the NMS window,
-/// plus `refine_radius` extra pixels so that an image-domain refiner
-/// with the given patch half-width can safely operate on every
-/// accepted peak. Pass `refine_radius = 0` when no downstream
-/// image-domain refiner needs the extra border.
+/// A peak keeps a margin of the NMS radius plus `refine_radius` pixels to
+/// the part of the map that holds responses, so its whole NMS window is
+/// evaluated and a refiner with that patch half-width can operate on it.
+/// Pass `refine_radius = 0` when no refiner needs the extra border. In a
+/// whole-image map, responses start a ring radius from the image border; in
+/// a [`chess_response_u8_patch`](crate::chess_response_u8_patch) map they
+/// reach the patch edge except where the patch touches that border, so an
+/// ROI finds exactly the full-frame peaks that lie this margin inside it.
 ///
 /// Used by the [`DenseDetector`](crate::DenseDetector) trait
 /// implementor for ChESS, which threads the refiner radius from the
@@ -127,23 +130,24 @@ pub fn detect_peaks_from_response_with_refine_radius(
     let thr = params.threshold.max(0.0);
 
     let nms_r = params.nms_radius as i32;
-    let ring_r = params.ring_radius() as i32;
+    let ring_r = params.ring_radius() as usize;
 
-    // We need to stay away from the borders enough to:
-    // - have a full NMS window
-    // - have a full refinement window (when chained with a refiner)
-    // The response map itself is valid in [ring_r .. w-ring_r), but
-    // we don't want to sample outside [0..w/h) during refinement.
-    let border = (ring_r + nms_r + refine_radius).max(0) as usize;
-
-    if w <= 2 * border || h <= 2 * border {
-        return Vec::new();
-    }
+    // Stay far enough inside the responses to have a full NMS window and a
+    // full refinement window.
+    let [vx0, vy0, vx1, vy1] = resp.valid.unwrap_or([
+        ring_r,
+        ring_r,
+        w.saturating_sub(ring_r),
+        h.saturating_sub(ring_r),
+    ]);
+    let margin = nms_r.saturating_add(refine_radius).max(0) as usize;
+    let xs = vx0 + margin..vx1.saturating_sub(margin);
+    let ys = vy0 + margin..vy1.saturating_sub(margin);
 
     let mut corners = Vec::new();
 
-    for y in border..(h - border) {
-        for x in border..(w - border) {
+    for y in ys {
+        for x in xs.clone() {
             let v = resp.at(x, y);
             if v <= thr {
                 continue;
@@ -195,21 +199,7 @@ pub fn refine_corners_on_image(
     response: Option<&ResponseMap>,
     refiner: &mut dyn CornerRefiner,
 ) -> Vec<Corner> {
-    if corners.is_empty() {
-        return Vec::new();
-    }
-
-    let ctx = RefineContext { image, response };
-    refine_each(refiner, ctx, &corners)
-        .into_iter()
-        .zip(&corners)
-        .filter(|(res, _)| res.status == RefineStatus::Accepted)
-        .map(|(res, c)| {
-            let mut refined = Corner::new(res.x, res.y, c.strength);
-            refined.model = res.model;
-            refined
-        })
-        .collect()
+    refine_corners(corners, RefineContext::new(image, response), refiner, None)
 }
 
 /// [`refine_corners_on_image`] with a second refiner for the peaks the first
@@ -239,19 +229,26 @@ pub fn refine_corners_on_image_with_fallback(
     refiner: &mut dyn CornerRefiner,
     fallback: &mut dyn CornerRefiner,
 ) -> Vec<Corner> {
-    if corners.is_empty() {
-        return Vec::new();
-    }
+    let ctx = RefineContext::new(image, response);
+    refine_corners(corners, ctx, refiner, Some(fallback))
+}
 
-    let ctx = RefineContext { image, response };
+/// [`refine_corners_on_image`], or
+/// [`refine_corners_on_image_with_fallback`] when `fallback` is given.
+pub(crate) fn refine_corners(
+    corners: Vec<Corner>,
+    ctx: RefineContext<'_>,
+    refiner: &mut dyn CornerRefiner,
+    fallback: Option<&mut dyn CornerRefiner>,
+) -> Vec<Corner> {
     let mut results = refine_each(refiner, ctx, &corners);
-    let unsettled: Vec<usize> = results
-        .iter()
-        .enumerate()
-        .filter(|(_, res)| !(res.status == RefineStatus::Accepted && res.converged))
-        .map(|(i, _)| i)
-        .collect();
-    if !unsettled.is_empty() {
+    if let Some(fallback) = fallback {
+        let unsettled: Vec<usize> = results
+            .iter()
+            .enumerate()
+            .filter(|(_, res)| !(res.status == RefineStatus::Accepted && res.converged))
+            .map(|(i, _)| i)
+            .collect();
         let retry: Vec<Corner> = unsettled.iter().map(|&i| corners[i].clone()).collect();
         for (i, res) in unsettled
             .into_iter()
@@ -532,10 +529,7 @@ mod tests {
         let params = ChessParams::default();
 
         let mut refiner = CenterOfMassRefiner::new(CenterOfMassConfig::default());
-        let ctx = RefineContext {
-            image: None,
-            response: Some(&resp),
-        };
+        let ctx = RefineContext::new(None, Some(&resp));
         let expected = refiner.refine([cx as f32, cy as f32], ctx);
         assert_eq!(expected.status, RefineStatus::Accepted);
 
