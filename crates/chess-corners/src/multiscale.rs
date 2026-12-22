@@ -5,9 +5,15 @@
 //!
 //! - run a single-scale detection when `pyramid.num_levels <= 1` or the
 //!   image is too small for a second level, or
-//! - build an image pyramid, run a coarse detector on the smallest
-//!   level, and refine each seed in the base image (coarse-to-fine)
-//!   before merging duplicates.
+//! - build an image pyramid, find seeds on the smallest level, and detect
+//!   around each seed in the base image (coarse-to-fine) before merging
+//!   duplicates.
+//!
+//! The dense detector may run on an upscaled copy of the input
+//! ([`FrameImages`]). Its peaks are mapped to the input before the image
+//! refiner runs, so everything after the peaks — image refinement, merging,
+//! the noise estimate, the covariance — is in input pixels; only the
+//! orientation fit samples the upscaled copy again.
 //!
 //! The generic driver [`detect_multiscale`] is parameterised over
 //! [`DenseDetector`], so both the ChESS and Radon detectors flow
@@ -22,7 +28,7 @@ use crate::{
 use box_image_pyramid::{build_pyramid, PyramidBuffers, PyramidParams};
 use chess_corners_core::{describe_corners, estimate_noise_sigma_u8, merge_corners_simple, Corner};
 use chess_corners_core::{
-    CenterOfMassConfig, CenterOfMassRefiner, CornerRefiner, ImageView, OrientationMethod,
+    CenterOfMassConfig, CenterOfMassRefiner, CornerRefiner, FrameMap, ImageView, OrientationMethod,
     RadonBuffers, RadonDetector, Refiner, RefinerKind, Roi,
 };
 use chess_corners_core::{ChessBuffers, ChessDetector, CornerDescriptor, DenseDetector};
@@ -46,11 +52,9 @@ pub(crate) struct CoarseToFineParams {
     pub pyramid: PyramidParams,
     /// ROI radius at the coarse level (ignored when `pyramid.num_levels <= 1`).
     /// Expressed in coarse-level pixels and automatically scaled to the base
-    /// image, with a minimum enforced to keep refinement away from borders.
+    /// image, with a minimum enforced so the ROI searches at least
+    /// [`MIN_SEARCH`] around the seed.
     pub refinement_radius: u32,
-    /// Radius (in base-image pixels) used to merge near-duplicate refined
-    /// corners after coarse-to-fine refinement.
-    pub merge_radius: f32,
 }
 
 impl Default for CoarseToFineParams {
@@ -61,9 +65,42 @@ impl Default for CoarseToFineParams {
             // default 3-level pyramid this maps to roughly a 12px radius
             // (~25px window) at the base resolution.
             refinement_radius: 3,
-            // merge duplicates within ~3 pixels
-            merge_radius: 3.0,
         }
+    }
+}
+
+/// The images of one frame: the caller's `input`, and the `detection` image
+/// the dense detector and the orientation fit read — the input itself, or a
+/// copy of it upscaled `upscale` times.
+#[derive(Clone, Copy)]
+pub(crate) struct FrameImages<'a> {
+    input: ImageView<'a>,
+    detection: ImageView<'a>,
+    upscale: u32,
+}
+
+impl<'a> FrameImages<'a> {
+    /// Detect on the input itself.
+    pub(crate) fn unscaled(input: ImageView<'a>) -> Self {
+        Self {
+            input,
+            detection: input,
+            upscale: 1,
+        }
+    }
+
+    /// Detect on `detection`, the input upscaled `upscale` times.
+    pub(crate) fn upscaled(input: ImageView<'a>, detection: ImageView<'a>, upscale: u32) -> Self {
+        Self {
+            input,
+            detection,
+            upscale,
+        }
+    }
+
+    /// The map between the input (coarse) and the detection image (fine).
+    fn map(&self) -> FrameMap {
+        FrameMap::new(self.upscale as f32)
     }
 }
 
@@ -98,42 +135,34 @@ fn refiner_radius(refiner: Option<&FinalRefiner>) -> i32 {
     refiner.map_or(0, FinalRefiner::radius)
 }
 
-/// Refine `peaks` on `image` with `refiner`, or return them unchanged
-/// when no image refiner is configured.
-fn refine_peaks<D: DenseDetector>(
+/// Give the peaks of `response` their final position, in the input frame,
+/// with `refiner` when one runs. `origin` is the pixel of the detection image
+/// the response starts at.
+fn localize<D: DenseDetector>(
     detector: &D,
     peaks: Vec<Corner>,
-    image: ImageView<'_>,
     response: &D::Response<'_>,
+    images: &FrameImages<'_>,
+    origin: [i32; 2],
     refiner: Option<&mut FinalRefiner>,
 ) -> Vec<Corner> {
+    let frame = images.map().with_origin(origin);
     match refiner {
-        Some(FinalRefiner {
+        Some(FinalRefiner { refiner, fallback }) => detector.localize_peaks(
+            peaks,
+            response,
+            images.input,
+            frame,
             refiner,
-            fallback: Some(fallback),
-        }) => {
-            detector.refine_peaks_on_image_with_fallback(peaks, image, response, refiner, fallback)
+            fallback.as_mut().map(|f| f as &mut dyn CornerRefiner),
+        ),
+        None => {
+            let mut corners = peaks;
+            for c in &mut corners {
+                [c.x, c.y] = frame.to_coarse([c.x, c.y]);
+            }
+            corners
         }
-        Some(FinalRefiner {
-            refiner,
-            fallback: None,
-        }) => detector.refine_peaks_on_image(peaks, image, response, refiner),
-        None => peaks,
-    }
-}
-
-/// Attach the detector's own peak-fit covariance (Radon) to the corners
-/// the image refiner left at their peak, when `covariance` is wanted.
-fn attach_peak_covariance<D: DenseDetector>(
-    detector: &D,
-    corners: &mut [Corner],
-    image: ImageView<'_>,
-    params: &D::Params,
-    buffers: &mut D::Buffers,
-    covariance: bool,
-) {
-    if covariance {
-        detector.attach_peak_covariance(corners, image, params, buffers);
     }
 }
 
@@ -146,92 +175,63 @@ fn attach_peak_covariance<D: DenseDetector>(
 pub(crate) struct Frame {
     pub(crate) corners: Vec<CornerDescriptor>,
     /// The image noise σ, in gray levels, the corners' position covariances
-    /// were computed with: `None` when no corner carries one (`Uncertainty::Off`,
-    /// upscaled input, or no localizer reported one) or the estimate declined.
+    /// were computed with: `None` when no corner carries one
+    /// (`Uncertainty::Off`, or no localizer reported one) or the estimate
+    /// declined.
     pub(crate) noise_sigma: Option<f32>,
 }
+
 // ---------------------------------------------------------------------------
 // Shared coarse-to-fine pipeline
 // ---------------------------------------------------------------------------
 
-/// A base-image ROI `(x0, y0, x1, y1)`, half-open, in pixels.
+/// An ROI `(x0, y0, x1, y1)` of the detection image, half-open, in pixels.
 type RoiBounds = (i32, i32, i32, i32);
 
-/// Pre-computed parameters for per-seed ROI refinement.
-struct RoiContext {
-    inv_scale: f32,
-    border: i32,
-    safe_margin: i32,
-    roi_r: i32,
-    base_w_i: i32,
-    base_h_i: i32,
+/// Least distance from a projected seed, in base-image pixels, at which an
+/// ROI still finds peaks: more than one pixel of a half-resolution level. On
+/// noisy, low-contrast boards a distance of 2 loses corners single-scale
+/// detection finds; one above 2.5 gains none and finds more texture.
+const MIN_SEARCH: f32 = 2.5;
+
+/// Carves the base-image ROI around each coarse seed.
+struct RoiCarver {
+    /// Between the seeds' pyramid level (coarse) and the base image (fine).
+    level: FrameMap,
+    /// Half-width of the ROI, at most the longer image side.
+    reach: f32,
+    width: i32,
+    height: i32,
 }
 
-impl RoiContext {
-    /// Compute a clamped, validated ROI around a coarse seed projected to base
-    /// image coordinates. Returns `None` if the seed is too close to the border
-    /// or the resulting ROI is too small.
-    fn compute_roi(&self, c: &Corner) -> Option<RoiBounds> {
-        let cx = (c.x * self.inv_scale).round() as i32;
-        let cy = (c.y * self.inv_scale).round() as i32;
-
-        if cx < self.safe_margin
-            || cy < self.safe_margin
-            || cx >= self.base_w_i - self.safe_margin
-            || cy >= self.base_h_i - self.safe_margin
-        {
-            return None;
+impl RoiCarver {
+    /// `scale` is the pyramid level's size relative to `base`; `border` the
+    /// margin inside the ROI where no peak is found.
+    fn new(base: ImageView<'_>, scale: f32, border: i32, refinement_radius: u32) -> Self {
+        let inv_scale = 1.0 / scale;
+        let (width, height) = (base.width() as i32, base.height() as i32);
+        Self {
+            level: FrameMap::new(inv_scale),
+            reach: (refinement_radius as f32 * inv_scale)
+                .max(border as f32 + MIN_SEARCH)
+                .min(width.max(height) as f32),
+            width,
+            height,
         }
-
-        let mut x0 = cx - self.roi_r;
-        let mut y0 = cy - self.roi_r;
-        let mut x1 = cx + self.roi_r + 1;
-        let mut y1 = cy + self.roi_r + 1;
-
-        let min_xy = self.border;
-        let max_x = self.base_w_i - self.border;
-        let max_y = self.base_h_i - self.border;
-
-        if x0 < min_xy {
-            x0 = min_xy;
-        }
-        if y0 < min_xy {
-            y0 = min_xy;
-        }
-        if x1 > max_x {
-            x1 = max_x;
-        }
-        if y1 > max_y {
-            y1 = max_y;
-        }
-
-        if x1 - x0 <= 2 * self.border || y1 - y0 <= 2 * self.border {
-            return None;
-        }
-
-        Some((x0, y0, x1, y1))
     }
-}
 
-fn make_roi_context(
-    base: ImageView<'_>,
-    coarse_scale: f32,
-    detector_border: i32,
-    refine_border: i32,
-    cf: &CoarseToFineParams,
-) -> RoiContext {
-    let border = (detector_border + refine_border).max(0);
-    let safe_margin = border + 1;
-    let roi_r_base = (cf.refinement_radius as f32 / coarse_scale).ceil() as i32;
-    let min_roi_r = border + 2;
-
-    RoiContext {
-        inv_scale: 1.0 / coarse_scale,
-        border,
-        safe_margin,
-        roi_r: roi_r_base.max(min_roi_r),
-        base_w_i: base.width() as i32,
-        base_h_i: base.height() as i32,
+    /// The pixels within `reach` of the seed, clamped to the image. The seed
+    /// of a pyramid level projects between base pixels, so the ROI is
+    /// centred on that position rather than on a pixel.
+    fn roi(&self, seed: &Corner) -> RoiBounds {
+        let range = |centre: f32, size: i32| {
+            let first = (centre - self.reach).ceil() as i32;
+            let last = (centre + self.reach).floor() as i32;
+            (first.max(0), (last + 1).min(size))
+        };
+        let [x, y] = self.level.to_fine([seed.x, seed.y]);
+        let ((x0, x1), (y0, y1)) = (range(x, self.width), range(y, self.height));
+        (x0, y0, x1, y1)
     }
 }
 
@@ -240,111 +240,132 @@ fn make_roi_context(
 // ---------------------------------------------------------------------------
 
 /// The detection stages one frame runs: full-view detection, coarse seeding,
-/// and per-seed ROI refinement. The owned [`Refiner`] (if any) and `buffers`
-/// are reused across coarse seeds and every ROI, matching the "no per-corner
+/// and detection around the seeds. The owned [`Refiner`] (if any) and
+/// `buffers` are reused across every ROI, matching the "no per-corner
 /// allocation" contract; under `rayon` the ROIs run in parallel jobs, each
 /// with buffers and a refiner of its own.
 struct FrameStages<'a, D: DenseDetector> {
-    detector: &'a D,
-    params: &'a D::Params,
+    pass: DetectionPass<'a, D>,
     buffers: &'a mut D::Buffers,
     refiner: Option<FinalRefiner>,
-    /// Builds each parallel ROI job's own refiner.
-    #[cfg(feature = "rayon")]
     shape: &'a DetectorShape,
-    refine_border: i32,
-    /// Whether the localizers report a covariance for final corners.
-    covariance: bool,
 }
 
-/// The per-seed ROI pass over `base`: everything but the scratch, so one
-/// value serves every ROI and every worker.
-struct RoiPass<'a, D: DenseDetector> {
+/// What every detection on one frame shares: everything but the scratch, so
+/// one value serves every ROI and every worker.
+struct DetectionPass<'a, D: DenseDetector> {
     detector: &'a D,
     params: &'a D::Params,
+    images: FrameImages<'a>,
+    /// Extra margin the refiners need around a peak.
     refine_border: i32,
-    /// Whether the detector attaches its own peak covariance.
-    covariance: bool,
-    base: ImageView<'a>,
 }
 
-impl<D: DenseDetector> RoiPass<'_, D> {
-    /// Corners of the ROI `roi` of `base`: patch response → peaks →
-    /// image-domain refinement (and the detector's own peak covariance
-    /// when `covariance` is set). Positions are patch-local.
-    fn corners(
+impl<D: DenseDetector> DetectionPass<'_, D> {
+    /// Corners of the whole detection image: response → peaks →
+    /// localization. Positions are in the input frame.
+    fn full(&self, buffers: &mut D::Buffers, refiner: Option<&mut FinalRefiner>) -> Vec<Corner> {
+        let (detector, params) = (self.detector, self.params);
+        let resp = detector.compute_response(self.images.detection, params, buffers);
+        let peaks = detector.detect_corners(&resp, params, self.refine_border);
+        localize(detector, peaks, &resp, &self.images, [0, 0], refiner)
+    }
+
+    /// Corners of the tile `roi` of the detection image whose detected peak
+    /// lies in `keep`: response → peaks → localization. Positions are in the
+    /// input frame.
+    fn tile(
         &self,
         buffers: &mut D::Buffers,
         refiner: Option<&mut FinalRefiner>,
         roi: RoiBounds,
+        keep: RoiBounds,
     ) -> Vec<Corner> {
-        let (detector, params, base) = (self.detector, self.params, self.base);
-        let (x0, y0, _x1, _y1) = roi;
-        let resp = detector.compute_response_patch(base, roi, params, buffers);
-        let peaks = detector.detect_corners(&resp, params, self.refine_border);
-        if peaks.is_empty() {
-            return Vec::new();
-        }
-        // Image-domain refinement over the base image with origin [x0, y0]:
-        // the refiner sees patch-local seed coords and samples base pixels
-        // at (cx + x0, cy + y0).
-        let patch_image =
-            ImageView::with_origin(base.width(), base.height(), base.data(), [x0, y0])
-                .expect("base image dimensions must match buffer length");
-        let mut out = refine_peaks(detector, peaks, patch_image, &resp, refiner);
-        drop(resp);
-        attach_peak_covariance(
-            detector,
-            &mut out,
-            patch_image,
-            params,
-            buffers,
-            self.covariance,
-        );
-        out
+        let (detector, params) = (self.detector, self.params);
+        let origin = [roi.0, roi.1];
+        let resp = detector.compute_response_patch(self.images.detection, roi, params, buffers);
+        let mut peaks = detector.detect_corners(&resp, params, self.refine_border);
+        peaks.retain(|c| {
+            let [x, y] = [c.x + origin[0] as f32, c.y + origin[1] as f32];
+            x >= keep.0 as f32 && x < keep.2 as f32 && y >= keep.1 as f32 && y < keep.3 as f32
+        });
+        localize(detector, peaks, &resp, &self.images, origin, refiner)
     }
 }
 
-impl<D> FrameStages<'_, D>
+impl<'a, D> FrameStages<'a, D>
 where
     D: DenseDetector + Sync,
     D::Params: Sync,
 {
-    /// Response → peaks → localization over a full view, reporting a
-    /// covariance when `covariance` is set. Positions are in the view's own
-    /// frame.
-    fn detect(&mut self, view: ImageView<'_>, covariance: bool) -> Vec<Corner> {
-        let (detector, params) = (self.detector, self.params);
-        let resp = detector.compute_response(view, params, self.buffers);
-        let peaks = detector.detect_corners(&resp, params, self.refine_border);
-        let mut out = refine_peaks(detector, peaks, view, &resp, self.refiner.as_mut());
-        drop(resp);
-        attach_peak_covariance(detector, &mut out, view, params, self.buffers, covariance);
-        out
+    fn new(
+        images: FrameImages<'a>,
+        detector: &'a D,
+        params: &'a D::Params,
+        buffers: &'a mut D::Buffers,
+        shape: &'a DetectorShape,
+    ) -> Self {
+        // The refiner widens the margins only when one runs, so the
+        // peak-fit-only Radon path keeps its full area near the border.
+        let refiner = shape.refiner();
+        Self {
+            pass: DetectionPass {
+                detector,
+                params,
+                images,
+                refine_border: refiner_radius(refiner.as_ref()),
+            },
+            buffers,
+            refiner,
+            shape,
+        }
     }
 
-    /// Coarse seeds over the coarsest pyramid level: the same detector and
-    /// image-domain refiner as [`Self::detect`]; seeds only carve ROIs, so no
-    /// covariance is computed. Positions are in the coarse-level frame.
-    fn detect_seeds(&mut self, view: ImageView<'_>) -> Vec<Corner> {
-        let covariance = self.covariance;
-        self.refiner = self.refiner.take().map(|r| r.with_covariance(false));
-        let seeds = self.detect(view, false);
-        self.refiner = self.refiner.take().map(|r| r.with_covariance(covariance));
-        seeds
+    /// Margin inside an ROI's border where no peak is found.
+    fn roi_border(&self) -> i32 {
+        self.pass.detector.roi_border(self.pass.params) + self.pass.refine_border
     }
 
-    /// Refine every ROI `(x0, y0, x1, y1)` of `rois` on `base` (bounds in
-    /// base-image pixels), returning one corner list per ROI, in ROI order.
-    /// Corner positions are **patch-local** (origin at the ROI's top-left).
-    fn refine_rois(&mut self, base: ImageView<'_>, rois: &[RoiBounds]) -> Vec<Vec<Corner>> {
-        let pass = RoiPass {
-            detector: self.detector,
-            params: self.params,
-            refine_border: self.refine_border,
-            covariance: self.covariance,
-            base,
-        };
+    /// Corners of the whole detection image.
+    fn detect(&mut self) -> Vec<Corner> {
+        self.pass.full(self.buffers, self.refiner.as_mut())
+    }
+
+    /// The corners of the pyramid level `level`, in its own frame, placed by
+    /// the detector's own localizer. They only place ROIs, which find and
+    /// localize the corners themselves, so the image refiner does not run: a
+    /// peak it rejected here would lose the corner.
+    fn seeds(&mut self, level: ImageView<'_>) -> Vec<Corner> {
+        let (detector, params) = (self.pass.detector, self.pass.params);
+        let resp = detector.compute_response(level, params, self.buffers);
+        let peaks = detector.detect_corners(&resp, params, 0);
+        match self.shape.own_refiner() {
+            Some(mut own) => {
+                detector.localize_peaks(peaks, &resp, level, FrameMap::IDENTITY, &mut own, None)
+            }
+            None => peaks,
+        }
+    }
+
+    /// Corners of the ROI `roi` of the detection image, detected on a tile
+    /// that extends past it by the detection margin: `roi` keeps every
+    /// corner the whole image has there.
+    fn detect_in(&mut self, roi: RoiBounds) -> Vec<Corner> {
+        let border = self.roi_border();
+        let image = self.pass.images.detection;
+        let tile = (
+            (roi.0 - border).max(0),
+            (roi.1 - border).max(0),
+            (roi.2 + border).min(image.width() as i32),
+            (roi.3 + border).min(image.height() as i32),
+        );
+        self.pass
+            .tile(self.buffers, self.refiner.as_mut(), tile, roi)
+    }
+
+    /// Corners of every tile of `rois`, in ROI order.
+    fn detect_rois(&mut self, rois: &[RoiBounds]) -> Vec<Corner> {
+        let pass = &self.pass;
         // Each ROI's corners depend only on its pixels, so a parallel job
         // with fresh buffers and refiner returns what the frame's own would;
         // `collect` keeps seed order.
@@ -352,52 +373,45 @@ where
         {
             use rayon::prelude::*;
             let shape = self.shape;
-            rois.par_iter()
+            let per_roi: Vec<Vec<Corner>> = rois
+                .par_iter()
                 .map_init(
                     || (D::Buffers::default(), shape.refiner()),
-                    |(buffers, refiner), &roi| pass.corners(buffers, refiner.as_mut(), roi),
+                    |(buffers, refiner), &roi| pass.tile(buffers, refiner.as_mut(), roi, roi),
                 )
-                .collect()
+                .collect();
+            per_roi.into_iter().flatten().collect()
         }
         #[cfg(not(feature = "rayon"))]
         {
+            let (buffers, refiner) = (&mut *self.buffers, &mut self.refiner);
             rois.iter()
-                .map(|&roi| pass.corners(self.buffers, self.refiner.as_mut(), roi))
+                .flat_map(|&roi| pass.tile(buffers, refiner.as_mut(), roi, roi))
                 .collect()
         }
+    }
+
+    /// Merge `corners` (input frame) and lift them into the frame's
+    /// descriptors.
+    fn finish(self, mut corners: Vec<Corner>) -> Frame {
+        let shape = self.shape;
+        let images = &self.pass.images;
+        let mut merged = merge_corners_simple(&mut corners, shape.merge_radius);
+        // The detector's own peak-fit covariance (Radon) for the corners the
+        // image refiner left at their peak. Like every noise covariance it
+        // holds only for the pixels the caller supplied: interpolation
+        // correlates the noise of an upscaled image.
+        if shape.uncertainty.propagates() && images.upscale == 1 {
+            let (detector, params) = (self.pass.detector, self.pass.params);
+            detector.attach_peak_covariance(&mut merged, images.input, params, self.buffers);
+        }
+        shape.describe(images, merged)
     }
 }
 
 // ---------------------------------------------------------------------------
 // Generic multiscale orchestrator (driven by DenseDetector)
 // ---------------------------------------------------------------------------
-
-/// The refiner that gives a detected peak its final position.
-#[derive(Clone, Debug)]
-enum Localizer {
-    /// ChESS's own localizer: the center of mass of its response map.
-    CenterOfMass(CenterOfMassConfig),
-    /// An image refiner.
-    Image(RefinerKind),
-    /// An image refiner, with ChESS's center of mass for the peaks it
-    /// rejects or does not converge on.
-    ImageOverCenterOfMass(RefinerKind, CenterOfMassConfig),
-}
-
-impl Localizer {
-    /// The refiner, reporting a covariance when `covariance` is set.
-    fn build(&self, covariance: bool) -> FinalRefiner {
-        let center_of_mass = |cfg| Refiner::CenterOfMass(CenterOfMassRefiner::new(cfg));
-        let (refiner, fallback) = match self {
-            Self::CenterOfMass(cfg) => (center_of_mass(*cfg), None),
-            Self::Image(kind) => (Refiner::from_kind(kind.clone()), None),
-            Self::ImageOverCenterOfMass(kind, cfg) => {
-                (Refiner::from_kind(kind.clone()), Some(center_of_mass(*cfg)))
-            }
-        };
-        FinalRefiner { refiner, fallback }.with_covariance(covariance)
-    }
-}
 
 /// The core image refiner `refiner` selects: the one place the facade lowers
 /// [`DetectorConfig::refiner`].
@@ -411,35 +425,55 @@ fn core_image_refiner(refiner: Option<ImageRefiner>) -> Option<RefinerKind> {
 /// sampling + orientation + post-detection merge). Lets the generic
 /// orchestrator stay parameter-symmetric over [`DenseDetector`].
 struct DetectorShape {
-    /// The refiner that gives the detected peaks their final position: the
-    /// image refiner when one is set, else ChESS's center of mass. `None`
-    /// keeps the peaks as detected (Radon's peak fit).
-    localizer: Option<Localizer>,
+    /// ChESS's own localizer, the center of mass of its response map. `None`
+    /// for Radon, whose peaks come placed by its peak fit.
+    center_of_mass: Option<CenterOfMassConfig>,
+    /// The image refiner that gives the peaks their final position instead.
+    image_refiner: Option<RefinerKind>,
+    /// What happens to a ChESS peak the image refiner rejects.
+    on_refiner_reject: OnRefinerReject,
     descriptor_ring_radius: u32,
     orientation_method: Option<OrientationMethod>,
     uncertainty: Uncertainty,
-    /// Merge radius for the single-scale (no-pyramid) and ROI paths. The
-    /// pyramid branches read [`CoarseToFineParams::merge_radius`], which
-    /// the config lowering keeps equal to this value.
+    /// Merge radius, in input-image pixels.
     merge_radius: f32,
 }
 
 impl DetectorShape {
-    /// The final refiner, reporting a covariance when the frame's
-    /// uncertainty propagates one.
-    fn refiner(&self) -> Option<FinalRefiner> {
-        self.localizer
-            .as_ref()
-            .map(|l| l.build(self.uncertainty.propagates()))
+    /// The detector's own localizer, when it runs apart from the peak
+    /// detection.
+    fn own_refiner(&self) -> Option<Refiner> {
+        self.center_of_mass
+            .map(|cfg| Refiner::CenterOfMass(CenterOfMassRefiner::new(cfg)))
     }
 
-    /// Lift merged corners into descriptors over the refinement image `view`
-    /// (orientation fit per [`describe_corners`]), and attach each corner's
-    /// position covariance in px² when the noise level is available.
-    /// `uncertainty` is the frame's position-uncertainty work: the
-    /// detector passes [`Uncertainty::Off`] for upscaled input, whose noise
-    /// is spatially correlated.
-    fn describe(&self, view: ImageView<'_>, corners: Vec<Corner>) -> Frame {
+    /// The refiner that gives the detected peaks their final position: the
+    /// image refiner when one is set, else the detector's own. `None` keeps
+    /// the peaks as detected. It reports a covariance when the frame's
+    /// uncertainty propagates one.
+    fn refiner(&self) -> Option<FinalRefiner> {
+        let refiners = match &self.image_refiner {
+            None => FinalRefiner {
+                refiner: self.own_refiner()?,
+                fallback: None,
+            },
+            Some(kind) => FinalRefiner {
+                refiner: Refiner::from_kind(kind.clone()),
+                fallback: match self.on_refiner_reject {
+                    OnRefinerReject::Drop => None,
+                    OnRefinerReject::KeepCenterOfMass => self.own_refiner(),
+                },
+            },
+        };
+        Some(refiners.with_covariance(self.uncertainty.propagates()))
+    }
+
+    /// Lift merged corners into descriptors, and attach each corner's
+    /// position covariance in px² when the noise level is available. The
+    /// orientation is fitted on the detection image, whose ring support the
+    /// corner was detected with (per [`describe_corners`]); positions and
+    /// the noise level are those of the input.
+    fn describe(&self, images: &FrameImages<'_>, corners: Vec<Corner>) -> Frame {
         let has_covariance = corners
             .iter()
             .any(|c| c.noise_covariance_per_unit_variance().is_some());
@@ -449,21 +483,32 @@ impl DetectorShape {
             Uncertainty::Propagated { noise } => match noise {
                 NoiseLevel::Known(sigma) => Some(sigma),
                 NoiseLevel::Estimate => {
-                    estimate_noise_sigma_u8(view.data(), view.width(), view.height())
+                    let input = images.input;
+                    estimate_noise_sigma_u8(input.data(), input.width(), input.height())
                 }
             },
         };
         // `describe_corners` keeps one descriptor per corner, in order.
         let covariances: Option<Vec<_>> =
             sigma.map(|s| corners.iter().map(|c| c.position_covariance(s)).collect());
+        let map = images.map();
+        let positions: Vec<[f32; 2]> = corners.iter().map(|c| [c.x, c.y]).collect();
+        let mut on_detection = corners;
+        for c in &mut on_detection {
+            [c.x, c.y] = map.to_fine([c.x, c.y]);
+        }
+        let detection = images.detection;
         let mut descriptors = describe_corners(
-            view.data(),
-            view.width(),
-            view.height(),
+            detection.data(),
+            detection.width(),
+            detection.height(),
             self.descriptor_ring_radius,
-            corners,
+            on_detection,
             self.orientation_method,
         );
+        for (d, xy) in descriptors.iter_mut().zip(positions) {
+            [d.x, d.y] = xy;
+        }
         if let Some(covariances) = covariances {
             for (d, cov) in descriptors.iter_mut().zip(covariances) {
                 d.position_covariance = cov;
@@ -479,9 +524,9 @@ impl DetectorShape {
 /// Generic multiscale corner detection driver.
 ///
 /// Runs a single-scale detection when `multiscale` is `None` or the
-/// pyramid has no level below the base image (one level requested, or the
-/// image too small to halve); otherwise detects seeds on the coarsest
-/// level and refines each seed inside a base-image ROI before merging
+/// pyramid has no level below the detection image (one level requested, or
+/// the image too small to halve); otherwise finds seeds on the coarsest
+/// level and detects inside a base-image ROI around each before merging
 /// duplicates and producing descriptors.
 ///
 /// The detector is selected through the [`DenseDetector`] trait, so
@@ -489,14 +534,14 @@ impl DetectorShape {
 /// stays inside [`DenseDetector::detect_corners`] (integer ChESS peaks,
 /// Radon peaks placed by its 3-point peak fit); the final refiner
 /// (ChESS's center of mass or an image refiner) runs as a separate
-/// post-detection stage via [`DenseDetector::refine_peaks_on_image`].
+/// post-detection stage via [`DenseDetector::localize_peaks`].
 ///
 /// `descriptor_ring_radius` and `orientation_method` are sourced from
 /// the ChESS-derived params even when the active detector is Radon —
 /// descriptor sampling and orientation are detector-agnostic stages
 /// downstream of peak extraction.
 fn detect_multiscale<D>(
-    base: ImageView<'_>,
+    images: FrameImages<'_>,
     detector: &D,
     params: &D::Params,
     detector_buffers: &mut D::Buffers,
@@ -508,24 +553,8 @@ where
     D: DenseDetector + Sync,
     D::Params: Sync,
 {
-    // The refiner widens the ROI margin only when one runs, so the
-    // peak-fit-only Radon path keeps its full seed area near the border.
-    let covariance = shape.uncertainty.propagates();
-    let refiner = shape.refiner();
-    let refine_border = refiner_radius(refiner.as_ref());
-    let mut stages = FrameStages {
-        detector,
-        params,
-        buffers: detector_buffers,
-        refiner,
-        #[cfg(feature = "rayon")]
-        shape,
-        refine_border,
-        covariance,
-    };
-
-    let base_view = ImageView::from_u8_slice(base.width(), base.height(), base.data())
-        .expect("base image dimensions must match buffer length");
+    let base = images.detection;
+    let mut stages = FrameStages::new(images, detector, params, detector_buffers, shape);
 
     let coarse_to_fine = multiscale.and_then(|cf| {
         let pyramid = build_pyramid(to_pyramid_view(base), &cf.pyramid, pyramid_buffers);
@@ -534,12 +563,10 @@ where
     });
 
     // Single-scale path: no pyramid requested, or the image is too small to
-    // be halved (its short side is below `2 * min_size`). Run the detector
-    // once on the full base view, merge, describe.
+    // be halved (its short side is below `2 * min_size`).
     let Some((cf, coarse_lvl)) = coarse_to_fine else {
-        let mut corners = stages.detect(base_view, covariance);
-        let merged = merge_corners_simple(&mut corners, shape.merge_radius);
-        return shape.describe(base_view, merged);
+        let corners = stages.detect();
+        return stages.finish(corners);
     };
 
     // --- Coarse-to-fine path ---
@@ -551,64 +578,42 @@ where
     let coarse_span = info_span!("coarse_detect", w = coarse_w, h = coarse_h).entered();
     // invariant: coarse level dimensions come from the pyramid which already validated them.
     let coarse_view = ImageView::from_u8_slice(coarse_w, coarse_h, coarse_lvl.img.data).unwrap();
-    let coarse_corners = stages.detect_seeds(coarse_view);
+    let seeds = stages.seeds(coarse_view);
     #[cfg(feature = "tracing")]
     drop(coarse_span);
 
-    if coarse_corners.is_empty() {
+    if seeds.is_empty() {
         return Frame::default();
     }
 
-    let roi_ctx = make_roi_context(
+    let carver = RoiCarver::new(
         base,
         coarse_lvl.scale,
-        detector.roi_border(params),
-        refine_border,
-        cf,
+        stages.roi_border(),
+        cf.refinement_radius,
     );
 
     #[cfg(feature = "tracing")]
-    let refine_span = info_span!(
-        "refine",
-        seeds = coarse_corners.len(),
-        roi_r = roi_ctx.roi_r
-    )
-    .entered();
+    let refine_span = info_span!("refine", seeds = seeds.len(), roi_r = carver.reach).entered();
 
-    let rois: Vec<RoiBounds> = coarse_corners
-        .iter()
-        .filter_map(|c| roi_ctx.compute_roi(c))
-        .collect();
-    let patches = stages.refine_rois(base, &rois);
-    let mut refined: Vec<Corner> = Vec::with_capacity(patches.iter().map(Vec::len).sum());
-    for (&(x0, y0, _x1, _y1), patch) in rois.iter().zip(patches) {
-        // Shift patch-local refined positions to base coords.
-        refined.extend(patch.into_iter().map(|mut pc| {
-            pc.x += x0 as f32;
-            pc.y += y0 as f32;
-            pc
-        }));
-    }
+    let rois: Vec<RoiBounds> = seeds.iter().map(|c| carver.roi(c)).collect();
+    let mut corners = stages.detect_rois(&rois);
 
     // Each ROI judged its peaks against itself; apply the frame-level
     // acceptance test to the union (see [`DenseDetector::retain_frame_peaks`]).
-    detector.retain_frame_peaks(&mut refined, params);
+    detector.retain_frame_peaks(&mut corners, params);
 
     #[cfg(feature = "tracing")]
     drop(refine_span);
 
     #[cfg(feature = "tracing")]
-    let merge_span = info_span!(
+    let _merge_span = info_span!(
         "merge",
-        merge_radius = cf.merge_radius,
-        candidates = refined.len()
+        merge_radius = shape.merge_radius,
+        candidates = corners.len()
     )
     .entered();
-    let merged = merge_corners_simple(&mut refined, cf.merge_radius);
-    #[cfg(feature = "tracing")]
-    drop(merge_span);
-
-    shape.describe(base_view, merged)
+    stages.finish(corners)
 }
 
 // ---------------------------------------------------------------------------
@@ -624,7 +629,7 @@ where
 trait StrategyPipeline {
     fn run<D>(
         self,
-        base: ImageView<'_>,
+        images: FrameImages<'_>,
         detector: &D,
         params: &D::Params,
         buffers: &mut D::Buffers,
@@ -641,9 +646,8 @@ trait StrategyPipeline {
 /// ChESS/Radon per-strategy configuration is assembled; entry points
 /// supply only the pipeline body.
 fn dispatch_strategy(
-    base: ImageView<'_>,
+    images: FrameImages<'_>,
     cfg: &DetectorConfig,
-    uncertainty: Uncertainty,
     chess_buffers: &mut ChessBuffers,
     radon_buffers: &mut RadonBuffers,
     pipeline: impl StrategyPipeline,
@@ -652,39 +656,33 @@ fn dispatch_strategy(
     match &cfg.strategy {
         DetectionStrategy::Chess(chess) => {
             let chess_params = cfg.chess_params();
-            let center_of_mass = chess_params.center_of_mass;
-            // An image refiner replaces the center of mass, which then runs
-            // only on the peaks the image refiner rejects or does not
-            // converge on, and only when asked to.
-            let localizer = match (image_refiner, chess.on_refiner_reject) {
-                (None, _) => Localizer::CenterOfMass(center_of_mass),
-                (Some(kind), OnRefinerReject::Drop) => Localizer::Image(kind),
-                (Some(kind), OnRefinerReject::KeepCenterOfMass) => {
-                    Localizer::ImageOverCenterOfMass(kind, center_of_mass)
-                }
-            };
             let shape = DetectorShape {
-                localizer: Some(localizer),
+                center_of_mass: Some(chess_params.center_of_mass),
+                image_refiner,
+                on_refiner_reject: chess.on_refiner_reject,
                 descriptor_ring_radius: chess_params.ring_radius(),
                 orientation_method: chess_params.orientation_method,
-                uncertainty,
+                uncertainty: cfg.uncertainty,
                 merge_radius: cfg.merge_radius,
             };
-            pipeline.run(base, &ChessDetector, &chess_params, chess_buffers, &shape)
+            pipeline.run(images, &ChessDetector, &chess_params, chess_buffers, &shape)
         }
         DetectionStrategy::Radon(_) => {
             let radon_params = cfg.radon_detector_params();
             let shape = DetectorShape {
-                localizer: image_refiner.map(Localizer::Image),
+                center_of_mass: None,
+                image_refiner,
+                // Radon never drops a peak.
+                on_refiner_reject: OnRefinerReject::Drop,
                 // Radon strategies don't carry a descriptor-ring knob;
                 // descriptors sample the canonical r=5 ring downstream.
                 // Orientation method is top-level on DetectorConfig.
                 descriptor_ring_radius: chess_corners_core::ChessParams::default().ring_radius(),
                 orientation_method: cfg.orientation_method,
-                uncertainty,
+                uncertainty: cfg.uncertainty,
                 merge_radius: cfg.merge_radius,
             };
-            pipeline.run(base, &RadonDetector, &radon_params, radon_buffers, &shape)
+            pipeline.run(images, &RadonDetector, &radon_params, radon_buffers, &shape)
         }
     }
 }
@@ -698,7 +696,7 @@ struct MultiscaleRun<'a> {
 impl StrategyPipeline for MultiscaleRun<'_> {
     fn run<D>(
         self,
-        base: ImageView<'_>,
+        images: FrameImages<'_>,
         detector: &D,
         params: &D::Params,
         buffers: &mut D::Buffers,
@@ -709,7 +707,7 @@ impl StrategyPipeline for MultiscaleRun<'_> {
         D::Params: Sync,
     {
         detect_multiscale(
-            base,
+            images,
             detector,
             params,
             buffers,
@@ -728,7 +726,7 @@ struct RoiRun {
 impl StrategyPipeline for RoiRun {
     fn run<D>(
         self,
-        base: ImageView<'_>,
+        images: FrameImages<'_>,
         detector: &D,
         params: &D::Params,
         buffers: &mut D::Buffers,
@@ -738,27 +736,24 @@ impl StrategyPipeline for RoiRun {
         D: DenseDetector + Sync,
         D::Params: Sync,
     {
-        detect_roi_generic(base, self.roi, detector, params, buffers, shape)
+        detect_roi_generic(images, self.roi, detector, params, buffers, shape)
     }
 }
 
 /// Detect corners through the generic orchestrator. The `cfg.strategy`
 /// selects between [`ChessDetector`] and [`RadonDetector`]; both
-/// flow through the same control flow. `uncertainty` selects the frame's
-/// position-covariance work and turns it into px².
+/// flow through the same control flow.
 pub(crate) fn detect_with_buffers(
-    base: ImageView<'_>,
+    images: FrameImages<'_>,
     cfg: &DetectorConfig,
-    uncertainty: Uncertainty,
     pyramid_buffers: &mut PyramidBuffers,
     chess_buffers: &mut ChessBuffers,
     radon_buffers: &mut RadonBuffers,
 ) -> Frame {
     let multiscale = cfg.coarse_to_fine_params();
     dispatch_strategy(
-        base,
+        images,
         cfg,
-        uncertainty,
         chess_buffers,
         radon_buffers,
         MultiscaleRun {
@@ -779,11 +774,9 @@ pub(crate) fn detect_roi_with_buffers(
     chess_buffers: &mut ChessBuffers,
     radon_buffers: &mut RadonBuffers,
 ) -> Frame {
-    // ROI detection runs on the input image itself (no upscaling).
     dispatch_strategy(
-        base,
+        FrameImages::unscaled(base),
         cfg,
-        cfg.uncertainty,
         chess_buffers,
         radon_buffers,
         RoiRun { roi },
@@ -792,102 +785,38 @@ pub(crate) fn detect_roi_with_buffers(
 
 /// Single-scale ROI corner detection.
 ///
-/// Carves an inflated ROI patch — the user ROI grown by the detector's
-/// peak-detection margin (response support + NMS + image-refiner
-/// half-width) and clamped to the image — so a corner sitting on the ROI
-/// edge is still fully inside the carved patch. It then runs the same
-/// response → peak → image-domain-refine composition one coarse-to-fine
-/// ROI tile uses ([`RoiPass::corners`]), keeps only peaks whose
-/// detected position lands inside the (un-inflated, clamped) `roi`,
-/// maps them into the base-image frame, and produces descriptors through
-/// the shared merge + describe stage.
+/// Detects on a tile that extends past the ROI by the detection margin (see
+/// [`FrameStages::detect_in`]), keeps the corners whose detected peak lies
+/// inside `roi`, clamped to the image, and produces descriptors through the
+/// shared merge + describe stage. The noise level is estimated over the
+/// whole image, so covariances match a full-frame run.
 ///
 /// A fully out-of-range or degenerate post-clamp ROI yields no corners.
-fn detect_roi_generic<D: DenseDetector>(
-    base: ImageView<'_>,
+fn detect_roi_generic<D>(
+    images: FrameImages<'_>,
     roi: Roi,
     detector: &D,
     params: &D::Params,
     detector_buffers: &mut D::Buffers,
     shape: &DetectorShape,
-) -> Frame {
-    let base_w = base.width() as i32;
-    let base_h = base.height() as i32;
-
-    // Clamp the requested ROI to image bounds; matches the multiscale
-    // ROI-carving behaviour. A degenerate post-clamp ROI has no interior.
+) -> Frame
+where
+    D: DenseDetector + Sync,
+    D::Params: Sync,
+{
     // The clamp comes before the cast: a bound may exceed `i32::MAX`.
+    let base = images.detection;
     let clamp_x = |x: usize| x.min(base.width()) as i32;
     let clamp_y = |y: usize| y.min(base.height()) as i32;
-    let (ux0, ux1) = (clamp_x(roi.x0()), clamp_x(roi.x1()));
-    let (uy0, uy1) = (clamp_y(roi.y0()), clamp_y(roi.y1()));
-    if ux1 <= ux0 || uy1 <= uy0 {
+    let (x0, x1) = (clamp_x(roi.x0()), clamp_x(roi.x1()));
+    let (y0, y1) = (clamp_y(roi.y0()), clamp_y(roi.y1()));
+    if x1 <= x0 || y1 <= y0 {
         return Frame::default();
     }
 
-    // The image-domain refiner widens the required margin only when one
-    // runs.
-    let mut refiner = shape.refiner();
-    let refine_border = refiner_radius(refiner.as_ref());
-    // Inflate by the full peak-detection margin so a corner on the ROI
-    // edge keeps `roi_border + refine_border` pixels of support inside the
-    // carved patch — the same margin `detect_corners` drops from the patch
-    // border — and is detected/refined bit-identically to the full frame.
-    let inflate = detector.roi_border(params) + refine_border;
-    let ix0 = (ux0 - inflate).max(0);
-    let iy0 = (uy0 - inflate).max(0);
-    let ix1 = (ux1 + inflate).min(base_w);
-    let iy1 = (uy1 + inflate).min(base_h);
-
-    // Dense response over the inflated patch; peaks are patch-local.
-    let resp =
-        detector.compute_response_patch(base, (ix0, iy0, ix1, iy1), params, detector_buffers);
-    let peaks = detector.detect_corners(&resp, params, refine_border);
-    if peaks.is_empty() {
-        return Frame::default();
-    }
-
-    // Keep only peaks whose detected position (mapped to the base frame)
-    // lies inside the clamped user ROI. This never emits a corner outside
-    // `roi`, regardless of how far the patch was inflated.
-    let kept: Vec<Corner> = peaks
-        .into_iter()
-        .filter(|c| {
-            let gx = c.x + ix0 as f32;
-            let gy = c.y + iy0 as f32;
-            gx >= ux0 as f32 && gx < ux1 as f32 && gy >= uy0 as f32 && gy < uy1 as f32
-        })
-        .collect();
-    if kept.is_empty() {
-        return Frame::default();
-    }
-
-    // Image-domain refinement over the base image with origin at the
-    // patch top-left: the refiner sees patch-local seeds and samples base
-    // pixels at (seed + origin), so its output matches the full-frame
-    // refiner.
-    let patch_image = ImageView::with_origin(base.width(), base.height(), base.data(), [ix0, iy0])
-        .expect("base image dimensions must match buffer length");
-    let mut refined = refine_peaks(detector, kept, patch_image, &resp, refiner.as_mut());
-    drop(resp);
-    attach_peak_covariance(
-        detector,
-        &mut refined,
-        patch_image,
-        params,
-        detector_buffers,
-        shape.uncertainty.propagates(),
-    );
-    // Shift patch-local refined positions back into the base frame.
-    for c in &mut refined {
-        c.x += ix0 as f32;
-        c.y += iy0 as f32;
-    }
-
-    let merged = merge_corners_simple(&mut refined, shape.merge_radius);
-    // The noise level is estimated over the whole image, so covariances
-    // match a full-frame run.
-    shape.describe(base, merged)
+    let mut stages = FrameStages::new(images, detector, params, detector_buffers, shape);
+    let corners = stages.detect_in((x0, y0, x1, y1));
+    stages.finish(corners)
 }
 
 #[cfg(test)]
@@ -901,7 +830,6 @@ mod tests {
         assert_eq!(cfg.pyramid.num_levels, 1);
         assert_eq!(cfg.pyramid.min_size, 128);
         assert_eq!(cfg.refinement_radius, 3);
-        assert_eq!(cfg.merge_radius, 3.0);
     }
 
     #[test]
@@ -913,7 +841,6 @@ mod tests {
         assert_eq!(cf.pyramid.num_levels, 3);
         assert_eq!(cf.pyramid.min_size, 128);
         assert_eq!(cf.refinement_radius, 3);
-        assert_eq!(cf.merge_radius, 3.0);
     }
 
     #[test]
@@ -926,14 +853,83 @@ mod tests {
         let mut chess_buffers = ChessBuffers::default();
         let mut radon_buffers = RadonBuffers::default();
         let corners = detect_with_buffers(
-            view,
+            FrameImages::unscaled(view),
             &cfg,
-            cfg.uncertainty,
             &mut pyramid,
             &mut chess_buffers,
             &mut radon_buffers,
         );
         assert!(corners.corners.is_empty());
         assert_eq!(corners.noise_sigma, None);
+    }
+
+    /// The ROI is centred on the seed's position in the base image: pixel
+    /// `c` of a level at 1/k covers base pixels `k·c .. k·c + k`.
+    #[test]
+    fn roi_is_centred_on_the_projected_seed() {
+        let pixels = vec![0u8; 400 * 300];
+        let base = ImageView::from_u8_slice(400, 300, &pixels).unwrap();
+        for k in [2, 4, 8] {
+            let carver = RoiCarver::new(base, 1.0 / k as f32, 4, 3);
+            let (x0, y0, x1, y1) = carver.roi(&Corner::new(12.0, 15.0, 1.0));
+            assert_eq!(x0 + x1, 2 * 12 * k + k, "1/{k}");
+            assert_eq!(y0 + y1, 2 * 15 * k + k, "1/{k}");
+            // It searches at least the refinement radius less the margin,
+            // and at least `MIN_SEARCH`.
+            let search = (x1 - x0) as f32 / 2.0 - 4.0;
+            assert!(search >= MIN_SEARCH.max(3.0 * k as f32 - 4.0), "1/{k}");
+        }
+    }
+
+    #[test]
+    fn roi_is_clamped_to_the_image() {
+        let pixels = vec![0u8; 40 * 30];
+        let base = ImageView::from_u8_slice(40, 30, &pixels).unwrap();
+        let roi = |radius, x, y| RoiCarver::new(base, 0.5, 4, radius).roi(&Corner::new(x, y, 1.0));
+        assert_eq!(roi(5, 0.0, 14.0), (0, 19, 11, 30));
+        for huge in [40, i32::MAX as u32, u32::MAX] {
+            assert_eq!(roi(huge, 19.0, 0.0), (0, 0, 40, 30));
+        }
+    }
+
+    /// Coarse-to-fine detection returns corners of the single-scale one: an
+    /// image refiner fits both in the same frame, so bit for bit, and no
+    /// seed is lost to it — a corner the pyramid finds without the refiner is
+    /// found with it whenever single-scale detection finds it.
+    #[test]
+    fn pyramid_corners_are_single_scale_corners() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testimages");
+        for name in ["small.png", "mid.png", "large.png"] {
+            let img = image::open(format!("{path}/{name}")).unwrap().to_luma8();
+            let detect = |cfg: DetectorConfig| {
+                crate::Detector::new(cfg.without_orientation())
+                    .unwrap()
+                    .detect_u8(img.as_raw(), img.width(), img.height())
+                    .unwrap()
+            };
+            let distance = |c: &CornerDescriptor, all: &[CornerDescriptor]| {
+                let d = all.iter().map(|o| (o.x - c.x).hypot(o.y - c.y));
+                d.fold(f32::INFINITY, f32::min)
+            };
+            let refined = |cfg: DetectorConfig| cfg.with_refiner(ImageRefiner::saddle_point());
+            let single = detect(DetectorConfig::chess());
+            let pyramid = detect(DetectorConfig::chess_multiscale());
+            assert!(
+                pyramid.iter().all(|c| distance(c, &single) < 1e-3),
+                "{name}"
+            );
+
+            let single = detect(refined(DetectorConfig::chess()));
+            let refined_pyramid = detect(refined(DetectorConfig::chess_multiscale()));
+            assert!(
+                refined_pyramid.iter().all(|c| distance(c, &single) == 0.0),
+                "{name}"
+            );
+            for c in &single {
+                if distance(c, &pyramid) < 1.0 {
+                    assert!(distance(c, &refined_pyramid) < 1.0, "{name}: {c:?}");
+                }
+            }
+        }
     }
 }

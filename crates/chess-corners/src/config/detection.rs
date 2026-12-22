@@ -170,7 +170,8 @@ pub struct DetectorConfig {
     pub multiscale: MultiscaleConfig,
     /// Pre-pipeline integer bilinear upscaling for low-resolution inputs.
     /// `Disabled` skips the stage; `Fixed(k)` upscales by the unitless
-    /// factor `k` in `{2, 3, 4}`. Output coordinates stay in input pixels.
+    /// factor `k` in `{2, 3, 4}`. Output coordinates stay in input pixels,
+    /// and [`refiner`](Self::refiner), when set, fits the input's own pixels.
     pub upscale: UpscaleConfig,
     /// Image-refinement stage, or `None` (the default) to keep the
     /// detector's own subpixel localizer: ChESS's center of mass, Radon's
@@ -184,11 +185,11 @@ pub struct DetectorConfig {
     /// that derive board geometry themselves.
     pub orientation_method: Option<OrientationMethod>,
     /// Advanced tuning. Merge radius for cross-level and cross-seed
-    /// duplicate suppression, in base-image pixels (`>= 0`, default `3.0`).
-    /// After coarse-level seeds are refined into the base image, any two
-    /// refined positions within this radius are merged into one corner:
-    /// increase if you see duplicates of the same physical corner, decrease
-    /// if distinct corners closer than `2·merge_radius` pixels get merged.
+    /// duplicate suppression, in pixels of the input image, also under
+    /// `upscale` (`>= 0`, default `3.0`). Any two final positions within this
+    /// radius are merged into one corner: increase if you see duplicates of
+    /// the same physical corner, decrease if distinct corners get merged.
+    /// Boards with squares of about 3 px need a radius of half a square.
     /// `0` turns merging off.
     #[cfg_attr(feature = "schemars", schemars(range(min = 0.0)))]
     #[cfg_attr(feature = "schemars", schemars(extend("x-unit" = "px")))]
@@ -523,7 +524,6 @@ impl DetectorConfig {
         pyramid.min_size = min_size;
         cfg.pyramid = pyramid;
         cfg.refinement_radius = refinement_radius;
-        cfg.merge_radius = self.merge_radius;
         Some(cfg)
     }
 }

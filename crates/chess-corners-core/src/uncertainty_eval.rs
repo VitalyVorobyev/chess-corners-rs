@@ -24,7 +24,8 @@ use std::path::PathBuf;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Localizer {
     CenterOfMass,
-    SaddlePoint,
+    /// The saddle-point refiner with this window radius (2: the default).
+    SaddlePoint(i32),
     RadonPeak,
     RadonSaddle,
 }
@@ -32,15 +33,24 @@ pub(crate) enum Localizer {
 impl Localizer {
     pub(crate) const ALL: [Localizer; 4] = [
         Localizer::CenterOfMass,
-        Localizer::SaddlePoint,
+        Localizer::SaddlePoint(2),
         Localizer::RadonPeak,
         Localizer::RadonSaddle,
     ];
 
+    /// Every localizer the sweeps measure: [`Self::ALL`], whose systematic
+    /// models were fitted, and the saddle-point refiner at radius 3, which
+    /// uses the radius-2 model.
+    const SWEPT: [Localizer; 5] = {
+        let [a, b, c, d] = Self::ALL;
+        [a, b, Localizer::SaddlePoint(3), c, d]
+    };
+
     pub(crate) fn name(self) -> &'static str {
         match self {
             Localizer::CenterOfMass => "CoM",
-            Localizer::SaddlePoint => "SaddlePoint",
+            Localizer::SaddlePoint(2) => "SaddlePoint",
+            Localizer::SaddlePoint(_) => "SaddlePoint3",
             Localizer::RadonPeak => "RadonPeak",
             Localizer::RadonSaddle => "RadonSaddle",
         }
@@ -86,8 +96,11 @@ pub(crate) fn localize(
         Localizer::CenterOfMass => Some(Refiner::CenterOfMass(CenterOfMassRefiner::new(
             CenterOfMassConfig::default(),
         ))),
-        Localizer::SaddlePoint => Some(Refiner::from_kind(RefinerKind::SaddlePoint(
-            SaddlePointConfig::default(),
+        Localizer::SaddlePoint(radius) => Some(Refiner::from_kind(RefinerKind::SaddlePoint(
+            SaddlePointConfig {
+                radius,
+                ..SaddlePointConfig::default()
+            },
         ))),
         _ => None,
     };
@@ -106,7 +119,7 @@ pub(crate) fn localize(
             }
             let mut corner = Corner::new(res.x, res.y, p.strength);
             corner.model = res.model;
-            let centre = if loc == Localizer::SaddlePoint {
+            let centre = if matches!(loc, Localizer::SaddlePoint(_)) {
                 [res.x.round(), res.y.round()]
             } else {
                 [p.x.round(), p.y.round()]
@@ -546,7 +559,7 @@ mod tests {
                 for &blur in &[0.5f32, 1.5, 2.5] {
                     let scene = optical(96, cell, rot, 90.0, blur, 3);
                     for &sigma in &[1.0f32, 2.0, 8.0] {
-                        for loc in Localizer::ALL {
+                        for loc in Localizer::SWEPT {
                             let (z, n) = mc_z_std(&scene, loc, sigma, 64, 2);
                             let cond = format!("cell{cell}_rot{rot}_blur{blur}");
                             println!(
@@ -562,7 +575,7 @@ mod tests {
         if let Some(scenes) = exported_scenes(|n| n.starts_with("mc_")) {
             for scene in &scenes {
                 for &sigma in &[1.0f32, 2.0, 8.0] {
-                    for loc in Localizer::ALL {
+                    for loc in Localizer::SWEPT {
                         let (z, n) = mc_z_std(scene, loc, sigma, 32, 2);
                         println!(
                             "synth      {:30} {:12} {sigma:4} {z:7.3} {n:6}",
@@ -595,7 +608,7 @@ mod tests {
         let mut run = |gen: &str, cond: &str, scene: &dyn Scene, draws: u64| {
             let (w, h) = scene.size();
             for &sigma in &[1.0f32, 2.0, 8.0] {
-                for loc in Localizer::ALL {
+                for loc in Localizer::SWEPT {
                     let (s_true, n, frac) =
                         sigma0_sq(scene, loc, sigma, draws, 5, &|_| Some(sigma));
                     let (s_est, _, _) =

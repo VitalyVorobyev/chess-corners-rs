@@ -88,7 +88,6 @@ fn chess_multiscale_preset_carries_pyramid_params() {
     assert_eq!(cf.pyramid.num_levels, 3);
     assert_eq!(cf.pyramid.min_size, 128);
     assert_eq!(cf.refinement_radius, 3);
-    assert_eq!(cf.merge_radius, 3.0);
 }
 
 #[test]
@@ -139,7 +138,6 @@ fn radon_multiscale_preset_carries_pyramid_params() {
     assert_eq!(cf.pyramid.num_levels, 2);
     assert_eq!(cf.pyramid.min_size, 128);
     assert_eq!(cf.refinement_radius, 3);
-    assert_eq!(cf.merge_radius, 3.0);
 }
 
 #[test]

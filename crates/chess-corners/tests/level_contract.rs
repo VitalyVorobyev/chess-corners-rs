@@ -151,10 +151,9 @@ fn check<const N: usize>(
 /// sheared board; 5 px, where `thorough` still works, is the smallest tested.
 ///
 /// Margins: at least 0.01 on recall (0.02 at low contrast), 25% on the RMS
-/// error, 0.005 on the false-corner rate. `thorough` has weaker bounds on
-/// blurred and low-contrast boards because its refiner works on the upscaled
-/// image, where a radius of 2 covers half the input pixels it does at 1×;
-/// tighten them when that changes.
+/// error, 0.005 on the false-corner rate. `thorough` has a wider bound on
+/// blurred boards: its refiner's window is 5×5 px, which fits the smallest
+/// cells, against 7×7 px for the other two.
 #[test]
 fn levels_reach_their_smallest_cell() {
     let contracts = [
@@ -177,9 +176,9 @@ fn levels_reach_their_smallest_cell() {
         (
             5,
             [
-                bounds(&SHARP, 0.99, 0.0210, 0.005),
-                bounds(&BLURRED, 0.98, 0.0775, 0.005),
-                bounds(&LOW_CONTRAST, 0.82, 0.205, 0.007),
+                bounds(&SHARP, 0.99, 0.0177, 0.005),
+                bounds(&BLURRED, 0.98, 0.0473, 0.005),
+                bounds(&LOW_CONTRAST, 0.97, 0.166, 0.0085),
             ],
         ),
     ];
@@ -193,11 +192,6 @@ fn levels_reach_their_smallest_cell() {
 /// A slower level finds at least as many corners as the next faster one, for
 /// every condition and cell size (pooled over the poses), to within 0.005:
 /// one or two corners of the boards with the fewest.
-///
-/// `thorough` misses that on two conditions, where `balanced` finds
-/// everything: it loses up to 0.018 of the defocused corners and up to 0.083
-/// of the low-contrast ones to refiner rejections (the detector itself finds
-/// them), so its tolerance there is wider.
 #[test]
 fn recall_does_not_drop_from_level_to_level() {
     let levels = levels::levels();
@@ -209,15 +203,9 @@ fn recall_does_not_drop_from_level_to_level() {
             pooled.recall()
         });
         eprintln!("{condition}, {cell} px: recall {recall:.4?}");
-        let thorough_tolerance = match condition {
-            "defocused" => 0.03,
-            "low_contrast" => 0.10,
-            _ => 0.005,
-        };
-        let tolerance = [0.005, thorough_tolerance];
         for i in 0..2 {
             assert!(
-                recall[i + 1] >= recall[i] - tolerance[i],
+                recall[i + 1] >= recall[i] - 0.005,
                 "{condition}, {cell} px: {} {:.4} < {} {:.4}",
                 levels[i + 1].0,
                 recall[i + 1],
@@ -250,14 +238,14 @@ fn detections_are_centred_on_the_truth() {
 }
 
 /// False corners on a texture without a board, per megapixel, within 25% of
-/// the measured 168, 2119 and 4627. The texture is busy and has full
+/// the measured 198, 2119 and 5669. The texture is busy and has full
 /// contrast, so these are high rates, for comparing the levels rather than
 /// for predicting a scene.
 #[test]
 fn levels_limit_false_corners_on_texture() {
     let seeds = [1, 2];
     let megapixels = (seeds.len() * TEXTURE_SIZE * TEXTURE_SIZE) as f64 / 1e6;
-    let max = [210.0, 2650.0, 5800.0];
+    let max = [250.0, 2650.0, 7100.0];
     for ((name, config), max) in levels::levels().into_iter().zip(max) {
         let config = config.without_orientation();
         let count: usize = seeds

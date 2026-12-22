@@ -1,12 +1,10 @@
 //! `ChessConfig::on_refiner_reject`: what a ChESS detection does with the
 //! corners the image refiner rejects or does not converge on.
 //!
-//! Single-scale, `KeepCenterOfMass` must keep every corner the image refiner
-//! converged on bit for bit, put every other corner at exactly the position
-//! the center of mass alone gives it, and lose none of the `Drop` corners.
-//! Under a pyramid the coarse seeds follow the same rule, so a seed the image
-//! refiner did not converge on moves to its center-of-mass position, and its
-//! base-image window with it; only corners found in such windows may differ.
+//! `KeepCenterOfMass` must keep every corner the image refiner converged on
+//! bit for bit, put every other corner at exactly the position the center of
+//! mass alone gives it, and lose none of the `Drop` corners — single-scale,
+//! and under a pyramid, whose seeds do not depend on the image refiner.
 //!
 //! The checks run with a propagated covariance: the saddle-point refiner
 //! reports one only on a corner it converged on, which tells those apart.
@@ -96,36 +94,19 @@ fn check(img: &image::GrayImage, base: DetectorConfig, name: &str) -> usize {
 
 #[test]
 fn keep_center_of_mass_localizes_the_unrefined_corners_and_changes_nothing_else() {
-    let mut localized = 0;
-    for name in ["small.png", "mid.png", "large.png"] {
-        let img = load(name);
-        localized += check(&img, DetectorConfig::chess(), name);
-    }
-    // The test images include peaks the saddle-point refiner rejects or does
-    // not converge on; otherwise this test would not exercise the fallback.
-    assert!(localized > 0, "no fallback corner was exercised");
-}
-
-#[test]
-fn under_a_pyramid_keep_center_of_mass_keeps_the_refined_corners() {
-    let pyramid = DetectorConfig::chess().with_multiscale(MultiscaleConfig::pyramid(3, 128, 3));
-    for name in ["small.png", "mid.png", "large.png"] {
-        let img = load(name);
-        let [_, drop_cfg, keep_cfg] = configs(pyramid);
-        let dropped = detect(&img, drop_cfg);
-        let kept = detect(&img, keep_cfg);
-        let kept_keys: HashSet<[u32; 2]> = kept.iter().map(key).collect();
-        let lost = converged_keys(&dropped)
+    for multiscale in [
+        MultiscaleConfig::SingleScale,
+        MultiscaleConfig::pyramid(3, 128, 3),
+    ] {
+        let base = DetectorConfig::chess().with_multiscale(multiscale);
+        let localized: usize = ["small.png", "mid.png", "large.png"]
+            .map(|name| check(&load(name), base, name))
             .iter()
-            .filter(|k| !kept_keys.contains(*k))
-            .count();
-        // Only the windows of moved seeds differ: at most 1% of the corners.
-        assert!(
-            lost * 100 <= dropped.len(),
-            "{name}: {lost} of {} refined corners lost",
-            dropped.len()
-        );
-        assert!(kept.len() >= dropped.len(), "{name}");
+            .sum();
+        // The test images include peaks the saddle-point refiner rejects or
+        // does not converge on; otherwise this test would not exercise the
+        // fallback.
+        assert!(localized > 0, "{multiscale:?}: no fallback corner");
     }
 }
 

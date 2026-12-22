@@ -159,7 +159,7 @@
                   "x-unit": "px"
                 },
                 "refinement_radius": {
-                  "description": "ROI half-radius at the coarse level used to refine each seed\ninto the base image, in coarse-level pixels (integer `>= 0`).",
+                  "description": "ROI half-radius at the coarse level used to refine each seed\ninto the base image, in coarse-level pixels (integer `>= 0`).\nSmall values are raised to keep a few base-image pixels of search\naround the seed.",
                   "format": "uint32",
                   "minimum": 0,
                   "type": "integer",
@@ -350,7 +350,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Image noise propagated through the localizer to first order, plus\nthe localizer's systematic-error model (from the corner's offset to\nthe localizer's fit window and the width of its edges). `noise` is\nthe image noise level that expresses the propagated part in px².\n\nEvery localizer reports a covariance. None is reported on upscaled\ninput (`DetectorConfig::upscale`):\ninterpolation correlates the noise of neighbouring pixels.\n\nThe systematic part includes a per-localizer floor measured on real\ncalibration images (about 0.05 px per axis for the saddle-point fit\nand the Radon peak fit, 0.07 center of mass). On real, well-exposed\nimages this floor is usually the largest part of the covariance, so\nthe reported σ varies little from corner to corner there. Weighting\na calibration by it has not been shown to beat uniform weighting on\nreal data. Errors shared by all corners of an image (defocus,\nlens-model error) are outside it. The floor was fitted on one camera\npair and is likely low for other optics. Within that pair the two\ncameras' own floors differed by up to 2×.",
+          "description": "Image noise propagated through the localizer to first order, plus\nthe localizer's systematic-error model (from the corner's offset to\nthe localizer's fit window and the width of its edges). `noise` is\nthe image noise level that expresses the propagated part in px².\n\nEvery localizer reports a covariance. On upscaled input\n(`DetectorConfig::upscale`) only\nthe image refiner does, because it reads the input's own pixels. A\ncorner placed by the detector's own localizer has none there:\ninterpolation correlates the noise of neighbouring pixels.\n\nThe systematic part includes a per-localizer floor measured on real\ncalibration images (about 0.05 px per axis for the saddle-point fit\nand the Radon peak fit, 0.07 center of mass). On real, well-exposed\nimages this floor is usually the largest part of the covariance, so\nthe reported σ varies little from corner to corner there. Weighting\na calibration by it has not been shown to beat uniform weighting on\nreal data. Errors shared by all corners of an image (defocus,\nlens-model error) are outside it. The floor was fitted on one camera\npair and is likely low for other optics. Within that pair the two\ncameras' own floors differed by up to 2×.",
           "properties": {
             "propagated": {
               "additionalProperties": false,
@@ -414,7 +414,7 @@
     },
     "merge_radius": {
       "default": 3.0,
-      "description": "Advanced tuning. Merge radius for cross-level and cross-seed\nduplicate suppression, in base-image pixels (`>= 0`, default `3.0`).\nAfter coarse-level seeds are refined into the base image, any two\nrefined positions within this radius are merged into one corner:\nincrease if you see duplicates of the same physical corner, decrease\nif distinct corners closer than `2·merge_radius` pixels get merged.\n`0` turns merging off.",
+      "description": "Advanced tuning. Merge radius for cross-level and cross-seed\nduplicate suppression, in pixels of the input image, also under\n`upscale` (`>= 0`, default `3.0`). Any two final positions within this\nradius are merged into one corner: increase if you see duplicates of\nthe same physical corner, decrease if distinct corners get merged.\nBoards with squares of about 3 px need a radius of half a square.\n`0` turns merging off.",
       "format": "float",
       "minimum": 0.0,
       "type": "number",
@@ -476,7 +476,7 @@
     "upscale": {
       "$ref": "#/$defs/UpscaleConfig",
       "default": "disabled",
-      "description": "Pre-pipeline integer bilinear upscaling for low-resolution inputs.\n`Disabled` skips the stage; `Fixed(k)` upscales by the unitless\nfactor `k` in `{2, 3, 4}`. Output coordinates stay in input pixels."
+      "description": "Pre-pipeline integer bilinear upscaling for low-resolution inputs.\n`Disabled` skips the stage; `Fixed(k)` upscales by the unitless\nfactor `k` in `{2, 3, 4}`. Output coordinates stay in input pixels,\nand `refiner`, when set, fits the input's own pixels."
     }
   },
   "title": "DetectorConfig",
