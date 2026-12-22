@@ -159,8 +159,8 @@ Anything requiring a post-1.0 breaking change; new detector algorithms.
 Additive accuracy work (`UQ-*`: new optional fields on `#[non_exhaustive]`
 types, new refiner outputs) is in scope. The C ABI is not semver-checked, so a
 `cc_corner` layout change bumps `cc_abi_version` instead.
-Stable-Rust SIMD was evaluated (`PERF-11`) and rejected: no stable backend
-matches the nightly `std::simd` path without regressing aarch64 below scalar or
-breaking the bit-exact pyramid, so `simd` stays nightly-only as an optional
-high-performance path and the stable scalar/autovec build is the supported
-portable baseline.
+Stable-Rust SIMD crates were evaluated (`PERF-11`) and rejected: none matches
+the nightly `std::simd` path without regressing aarch64 or breaking the
+bit-exact pyramid. `simd` stays an optional nightly feature, and the stable
+auto-vectorized build is the supported portable baseline; its ChESS kernel is
+the faster one on aarch64 (`PERF-20`, `PERF-21`).

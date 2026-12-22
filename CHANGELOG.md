@@ -30,6 +30,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a subclass of the `ValueError` they raised before.
 - The CLI accepts `merge_radius`, `refinement_radius` and `min_size` of `0`,
   as the library does.
+- ChESS detection is several times faster in builds without the nightly `simd`
+  feature, which includes the Python wheels and default Cargo builds: a
+  single-scale frame takes about a third to a seventh of the time on Apple
+  Silicon. The corners are unchanged, bit for bit. The npm package gains less.
 
 - With `upscale`, the image refiner now fits the input image instead of the
   upscaled copy. On synthetic boards with the saddle-point refiner at 2×,

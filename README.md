@@ -256,7 +256,7 @@ names it.
 |---------|--------|
 | `image` | `image::GrayImage` entry points, no image-format codecs |
 | `rayon` | Parallel response/refinement work |
-| `simd` | Optional high-performance path: `std::simd` ChESS kernels; nightly only |
+| `simd` | Explicit `std::simd` response kernels; nightly only. The ChESS response is vectorized without it |
 | `par_pyramid` | SIMD/Rayon paths inside `box-image-pyramid` |
 | `tracing` | Structured diagnostic spans |
 | `cli` | Builds the `chess-corners` binary |

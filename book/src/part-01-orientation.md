@@ -178,7 +178,7 @@ Feature flags on the `chess-corners` facade:
 |---------------|------------------------------------------------------------------------|
 | `image`       | Default. `image::GrayImage` convenience entry points, no image-format codecs. |
 | `rayon`       | Parallelize response computation and multiscale refinement over cores. |
-| `simd`        | Optional high-performance path: `std::simd` for the ChESS kernel. Nightly only. |
+| `simd`        | Explicit `std::simd` response kernels. Nightly only; the ChESS response is vectorized without it. |
 | `par_pyramid` | SIMD / Rayon acceleration inside the pyramid downsampler.              |
 | `tracing`     | Structured `tracing` spans for the detector pipeline.                  |
 | `cli`         | Build the `chess-corners` binary.                                      |
@@ -193,9 +193,8 @@ All feature combinations produce the same numerical results;
 features only affect performance and observability. The stable
 scalar/autovectorized build is the supported, portable baseline —
 correct on every target and fast enough for typical use; it needs
-Rust 1.91 or newer. `simd` layers portable `std::simd` on top for
-extra throughput and is the only feature that requires a nightly
-toolchain.
+Rust 1.91 or newer. `simd` swaps in explicit `std::simd` kernels and is
+the only feature that requires a nightly toolchain.
 
 ### Python
 

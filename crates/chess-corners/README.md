@@ -195,7 +195,7 @@ See:
 
 - `image` (default): `image::GrayImage` integration, no image-format codecs
 - `rayon`: parallel response/refinement
-- `simd`: optional high-performance path — portable `std::simd` in the core response path (nightly only)
+- `simd`: explicit `std::simd` response kernels (nightly only); the ChESS response is vectorized without it
 - `par_pyramid`: SIMD/`rayon` in pyramid construction
 - `tracing`: structured spans
 - `cli`: build the `chess-corners` binary

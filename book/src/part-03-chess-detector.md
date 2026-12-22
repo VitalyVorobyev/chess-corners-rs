@@ -132,18 +132,18 @@ High positive values of `R` correspond to chessboard‑like corners.
 
 ### 3.2.2 Implementation paths and borders
 
-`chess_response_u8` is implemented in a few interchangeable ways:
+The ring samples of neighbouring pixels are neighbours too: moving the
+center one pixel to the right moves all 16 samples one pixel to the
+right. `chess_response_u8` therefore walks along 16 ring rows and 5
+cross rows at once instead of gathering a ring per pixel. It sums in
+16-bit integers, which hold every sum exactly, and converts to `f32`
+only for the final expression. The compiler vectorizes these loops on
+stable Rust.
 
-- Scalar sequential path (`compute_response_sequential` /
-  `compute_row_range_scalar`) – a straightforward nested loop over
-  rows and columns.
-- Parallel path (`compute_response_parallel`) – when the `rayon`
-  feature is enabled, the outer loop is split across threads using
-  `par_chunks_mut` over rows.
-- SIMD path (`compute_row_range_simd`) – when the `simd` feature is
-  enabled, the inner loop vectorizes over `LANES` pixels at a time,
-  using portable SIMD to gather ring samples and accumulate `SR`,
-  `DR`, and `μₙ` in vector registers.
+- With the `rayon` feature, images large enough to be worth it are split
+  across threads by rows.
+- With the `simd` feature (nightly), the row loop uses explicit
+  `std::simd` vectors instead.
 
 Regardless of the path, the function:
 
@@ -151,8 +151,7 @@ Regardless of the path, the function:
   accesses are in bounds,
 - writes responses into a `ResponseMap { w, h, data }` in row‑major
   order,
-- keeps the scalar, parallel, and SIMD variants within the documented
-  deterministic-output contract.
+- returns the same values bit for bit with every feature combination.
 
 ### 3.2.3 ROI support with `Roi`
 
