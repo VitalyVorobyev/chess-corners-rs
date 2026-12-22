@@ -275,7 +275,11 @@ when practical, not only the source tree import.
 
 ### CI matrix
 
-- OS: ubuntu, windows, macos × Toolchain: stable, nightly
+- Pull requests: ubuntu × stable, nightly, and ARM ubuntu on nightly for the SIMD kernels
+- Pushes to `main`, and manual runs on any branch (`gh workflow run ci.yml --ref <branch>`):
+  the same plus windows, macos × stable, nightly
+- A pull request that changes only documentation runs the docs build alone. Tags run only
+  the publishing workflows
 - `fmt` runs on stable only; `clippy` runs on nightly only (`--all-features` enables the nightly-only `simd` feature)
 - SIMD tests run on nightly only
 - Python wheel smoke test on Linux (manylinux 2014, Python 3.10+)
