@@ -86,7 +86,7 @@ Add the facade crate:
 
 ```toml
 [dependencies]
-chess-corners = "2.1"
+chess-corners = "2.2"
 image = "0.25"          # optional, for GrayImage integration
 ```
 

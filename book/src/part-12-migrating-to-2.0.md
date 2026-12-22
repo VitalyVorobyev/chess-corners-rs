@@ -24,7 +24,7 @@ Update the dependency first:
 
 ```toml
 [dependencies]
-chess-corners = "2.1"
+chess-corners = "2.2"
 ```
 
 ```bash
@@ -281,7 +281,7 @@ chess-corners = { version = "1.7", features = ["ml-refiner"] }
 
 ```toml
 # 2.0
-chess-corners = "2.1"
+chess-corners = "2.2"
 ```
 
 The Python wheel no longer includes the ML refiner.
