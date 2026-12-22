@@ -175,12 +175,12 @@ impl Default for ChessDetector {
 
 #[wasm_bindgen]
 impl ChessDetector {
-    /// Create a detector with default single-scale configuration.
+    /// Create a detector with the default configuration,
+    /// `DetectorConfig.balanced()`.
     #[wasm_bindgen(constructor)]
     pub fn new() -> Self {
         Self {
-            inner: RsDetector::new(RsDetectorConfig::chess())
-                .expect("chess config is always valid"),
+            inner: RsDetector::with_default(),
             last_response: None,
             last_radon_response: None,
             last_radon_scale: 0,
@@ -189,11 +189,14 @@ impl ChessDetector {
         }
     }
 
-    /// Create a detector with the ChESS multiscale preset.
+    /// Create a detector with a three-level ChESS pyramid and no image
+    /// refiner.
+    ///
+    /// @deprecated Use `ChessDetector.withConfig(DetectorConfig.fast())`.
     pub fn multiscale() -> Self {
         Self {
-            inner: RsDetector::new(RsDetectorConfig::chess_multiscale())
-                .expect("chess_multiscale preset is always valid"),
+            inner: RsDetector::new(DetectorConfig::chess_multiscale().snapshot())
+                .expect("the preset is always valid"),
             last_response: None,
             last_radon_response: None,
             last_radon_scale: 0,

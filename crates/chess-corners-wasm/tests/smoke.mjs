@@ -41,17 +41,45 @@ assert.equal(default_detector_config_json(), defaultDetectorConfigJson());
 assert.equal(defaults.threshold, 30);
 assert.equal(defaults.merge_radius, 3);
 assert.deepEqual(defaults.strategy, { chess: { ring: "canonical", center_of_mass: { radius: 2 } } });
-assert.equal("refiner" in defaults, false, "no refiner key when none is set");
+assert.deepEqual(defaults.refiner, {
+  saddle_point: { radius: 3, det_margin: 0.001, max_offset: 1.5, min_abs_det: 0.0001 },
+});
 assert.equal(defaults.multiscale, "single_scale");
 assert.equal(defaults.upscale, "disabled");
 assert.equal(defaults.orientation_method, "ring_fit");
 
 // Every preset round-trips and f32 numbers keep their short form.
-for (const name of ["chess", "chessMultiscale", "radon", "radonMultiscale"]) {
+const presets = ["fast", "balanced", "thorough", "chess", "chessMultiscale", "radon", "radonMultiscale"];
+for (const name of presets) {
+  // Also with the optional stages off: those are explicit nulls, because a
+  // missing key reads back as the default.
   const cfg = DetectorConfig[name]();
-  const json = cfg.toJson();
-  assert.equal(DetectorConfig.fromJson(json).toJson(), json, name);
+  for (const c of [cfg, cfg.withoutRefiner().withoutOrientation()]) {
+    const json = c.toJson();
+    assert.equal(DetectorConfig.fromJson(json).toJson(), json, name);
+  }
 }
+const bare = JSON.parse(DetectorConfig.chess().withoutOrientation().toJson());
+assert.equal(bare.refiner, null);
+assert.equal(bare.orientation_method, null);
+
+// The constructors use the balanced level; the levels are the ChESS preset
+// plus the fields they name.
+for (const cfg of [new DetectorConfig(), DetectorConfig.balanced(), new ChessDetector().getConfig()]) {
+  assert.equal(cfg.toJson(), default_detector_config_json());
+}
+const chessJson = JSON.parse(DetectorConfig.chess().toJson());
+assert.deepEqual(chessJson, { ...defaults, refiner: null });
+assert.deepEqual(JSON.parse(DetectorConfig.fast().toJson()), {
+  ...defaults,
+  multiscale: { pyramid: { levels: 2, min_size: 128, refinement_radius: 3 } },
+});
+assert.deepEqual(JSON.parse(DetectorConfig.thorough().toJson()), {
+  ...defaults,
+  strategy: { chess: { ...defaults.strategy.chess, on_refiner_reject: "keep_center_of_mass" } },
+  upscale: { fixed: 2 },
+  refiner: { saddle_point: { ...defaults.refiner.saddle_point, radius: 2 } },
+});
 assert.equal(JSON.parse(DetectorConfig.radon().toJson()).threshold, 0.28);
 assert.equal(
   JSON.parse(DetectorConfig.fromJson('{"refiner":{"saddle_point":{}}}').toJson()).refiner.saddle_point.min_abs_det,
@@ -70,8 +98,9 @@ assert.equal(partial.strategy.radon.image_upsample, 2);
 // The typed class API and the JSON path agree.
 assert.equal(
   DetectorConfig.chessMultiscale().toJson(),
-  JSON.stringify({ ...defaults, multiscale: { pyramid: { levels: 3, min_size: 128, refinement_radius: 3 } } }),
+  JSON.stringify({ ...chessJson, multiscale: { pyramid: { levels: 3, min_size: 128, refinement_radius: 3 } } }),
 );
+assert.equal(ChessDetector.multiscale().getConfig().toJson(), DetectorConfig.chessMultiscale().toJson());
 
 // A JSON-built config drives a detector.
 const detector = ChessDetector.withConfig(DetectorConfig.fromJson('{"upscale": {"fixed": 2}}'));
@@ -147,10 +176,12 @@ assert.ok(cov.some((v) => Number.isFinite(v) && v > 0), "saddle point reports co
 const plain = ChessDetector.withConfig(DetectorConfig.chess().withUncertainty(Uncertainty.propagated()));
 const plainFound = plain.detect(board, size, size);
 assert.equal(plain.positionCovariance().length, (plainFound.length / 7) * 3);
-assert.ok(plain.positionCovariance().every((v) => Number.isFinite(v)), "default refiner reports covariances");
+assert.ok(plain.positionCovariance().every((v) => Number.isFinite(v)), "the center of mass reports covariances");
 for (const cfg of [
+  DetectorConfig.fast(),
+  DetectorConfig.balanced(),
+  DetectorConfig.thorough(),
   DetectorConfig.chess(),
-  DetectorConfig.chessMultiscale(),
   DetectorConfig.radon(),
   DetectorConfig.radonMultiscale(),
 ]) {
@@ -159,7 +190,7 @@ for (const cfg of [
 assert.equal(JSON.parse(DetectorConfig.chess().toJson()).uncertainty, "off");
 assert.equal(DetectorConfig.fromJson('{"uncertainty": {"propagated": {"noise": "estimate"}}}').uncertainty.kind, "propagated");
 assert.equal(DetectorConfig.fromJson("{}").uncertainty.kind, "off");
-const quiet = new ChessDetector();
+const quiet = ChessDetector.withConfig(DetectorConfig.chess());
 const quietFound = quiet.detect(board, size, size);
 assert.equal(quiet.positionCovariance().length, (quietFound.length / 7) * 3);
 assert.ok(quiet.positionCovariance().every((v) => Number.isNaN(v)), "the default reports none");
@@ -174,9 +205,10 @@ assert.equal(saddle.positionCovariance().length, 0, "cleared by applyConfig");
 
 // The image refiner is a detector-independent value; Radon keeps its peak fit
 // without one, and both localizers report a covariance.
-const radonCfg = DetectorConfig.radon().withUncertainty(Uncertainty.propagated());
+assert.equal(DetectorConfig.radon().refiner.saddlePointConfig.radius, 2);
+const radonCfg = DetectorConfig.radon().withoutRefiner().withUncertainty(Uncertainty.propagated());
 assert.equal(radonCfg.refiner, undefined);
-assert.equal(JSON.parse(radonCfg.toJson()).refiner, undefined);
+assert.equal(JSON.parse(radonCfg.toJson()).refiner, null);
 const peakFit = ChessDetector.withConfig(radonCfg);
 peakFit.detect(board, size, size);
 assert.ok(peakFit.positionCovariance().every((v) => Number.isFinite(v)));
@@ -199,7 +231,7 @@ assert.ok(radon.positionCovariance().some((v) => Number.isFinite(v) && v > 0));
 assert.equal(saddleCfg.withChess({}).refiner.kind, "saddle_point");
 assert.equal(DetectorConfig.chess().withRefiner(refiner).withRadon({}).refiner.kind, "saddle_point");
 assert.equal(saddleCfg.withoutRefiner().refiner, undefined);
-assert.equal(JSON.parse(saddleCfg.withoutRefiner().toJson()).refiner, undefined);
+assert.equal(JSON.parse(saddleCfg.withoutRefiner().toJson()).refiner, null);
 // The center-of-mass radius is edited through the shared chess payload.
 const comCfg = DetectorConfig.chess();
 comCfg.strategy.chess.centerOfMass.radius = 3;

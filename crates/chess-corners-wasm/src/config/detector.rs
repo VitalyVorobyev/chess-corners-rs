@@ -4,6 +4,7 @@ use chess_corners::{
     DetectorConfig as RsDetectorConfig, ImageRefiner as RsImageRefiner,
     OrientationMethod as RsOrientationMethod, Uncertainty as RsUncertainty,
 };
+use serde::Serialize;
 use wasm_bindgen::prelude::*;
 
 use super::multiscale::MultiscaleConfig;
@@ -20,12 +21,11 @@ use super::{cell, Cell, ChessRing, OrientationMethod, PeakFitMode};
 /// High-level detector configuration. Mirrors
 /// [`chess_corners::DetectorConfig`].
 ///
-/// Build one with [`DetectorConfig::chess`],
-/// [`DetectorConfig::chess_multiscale`], [`DetectorConfig::radon`], or
-/// [`DetectorConfig::radon_multiscale`] and tweak only the fields you
-/// need. In JS the factory names are camel-cased
-/// (`DetectorConfig.chess()`, `DetectorConfig.chessMultiscale()`,
-/// `DetectorConfig.radonMultiscale()`).
+/// Build one with a preset and tweak only the fields you need:
+/// `DetectorConfig.fast()`, `.balanced()` (the default) and `.thorough()` are
+/// the ChESS detector at three speed/accuracy levels, `.chess()` is that
+/// detector without an image refiner, and `.radon()` / `.radonMultiscale()`
+/// are the Radon detector.
 #[non_exhaustive]
 #[wasm_bindgen]
 #[derive(Clone, Debug)]
@@ -102,32 +102,81 @@ impl DetectorConfig {
 #[wasm_bindgen]
 impl DetectorConfig {
     /// Construct a `DetectorConfig` with library defaults — equivalent to
-    /// [`Self::chess`] (single-scale ChESS; see that preset's absolute
-    /// threshold).
+    /// `DetectorConfig.balanced()`.
     #[wasm_bindgen(constructor)]
     pub fn new() -> Self {
         Self::from_value(RsDetectorConfig::default())
     }
 
-    /// Single-scale ChESS preset (absolute threshold 30.0). JS: `DetectorConfig.chess()`.
+    /// ChESS seeded at half resolution: the fastest level, for squares of
+    /// about 14 px and up.
+    ///
+    /// It finds at least 99% of the corners of synthetic chessboards with
+    /// squares of 14 px or more, sharp or under Gaussian blur of σ 1.5 px.
+    /// ChArUco boards need larger squares: on real ones it finds 98%, 82%, 5%
+    /// and 3% of the corners at squares of 87, 43, 22 and 11 px. The position
+    /// error is about 0.014 px RMS per axis on sharp images and 0.025 px under
+    /// that blur. The detector scans a quarter of the pixels, plus a small
+    /// window around each corner. JS: `DetectorConfig.fast()`.
+    pub fn fast() -> Self {
+        Self::from_value(RsDetectorConfig::fast())
+    }
+
+    /// ChESS at full resolution: the default level, for squares of about 7 px
+    /// and up.
+    ///
+    /// It finds at least 99% of the corners of synthetic chessboards with
+    /// squares of 7 px or more, sharp or under Gaussian blur of σ 1.5 px.
+    /// ChArUco boards need larger squares: on real ones it finds 99%, 100%,
+    /// 82% and 3% of the corners at squares of 87, 43, 22 and 11 px. The
+    /// position error is about 0.014 px RMS per axis on sharp images and
+    /// 0.025 px under that blur. The detector scans every pixel once.
+    /// JS: `DetectorConfig.balanced()`.
+    pub fn balanced() -> Self {
+        Self::from_value(RsDetectorConfig::balanced())
+    }
+
+    /// ChESS at double resolution: the slowest level, for squares of about
+    /// 5 px and up.
+    ///
+    /// It finds at least 99% of the corners of synthetic chessboards with
+    /// squares of 5 px or more, sharp or under Gaussian blur of σ 1.5 px.
+    /// ChArUco boards need larger squares: on real ones it finds 96%, 100%,
+    /// 100% and 80% of the corners at squares of 87, 43, 22 and 11 px. The
+    /// position error is about 0.014 px RMS per axis on sharp images and
+    /// 0.035 px under that blur: the extra work finds smaller squares, not
+    /// better positions. The detector processes 4 times the pixels of
+    /// `DetectorConfig.balanced()`. JS: `DetectorConfig.thorough()`.
+    pub fn thorough() -> Self {
+        Self::from_value(RsDetectorConfig::thorough())
+    }
+
+    /// The ChESS detector alone: single-scale, absolute threshold 30.0, no
+    /// image refiner. JS: `DetectorConfig.chess()`.
     pub fn chess() -> Self {
         Self::from_value(RsDetectorConfig::chess())
     }
 
-    /// Three-level coarse-to-fine ChESS preset. JS: `DetectorConfig.chessMultiscale()`.
+    /// Three-level coarse-to-fine ChESS preset without an image refiner.
+    /// JS: `DetectorConfig.chessMultiscale()`.
+    ///
+    /// @deprecated Use `DetectorConfig.fast()`. To keep this exact config, use
+    /// `DetectorConfig.chess().withMultiscale(MultiscaleConfig.pyramidDefault())`.
     #[wasm_bindgen(js_name = chessMultiscale)]
     pub fn chess_multiscale() -> Self {
-        Self::from_value(RsDetectorConfig::chess_multiscale())
+        Self::chess().with_multiscale(&MultiscaleConfig::pyramid_default())
     }
 
     /// Whole-image Radon detector preset (relative threshold 0.28, the
-    /// `chess-corners-core` `RadonDetectorParams::DEFAULT_THRESHOLD_REL`).
+    /// `chess-corners-core` `RadonDetectorParams::DEFAULT_THRESHOLD_REL`), with
+    /// the saddle-point refiner at its default radius.
     /// JS: `DetectorConfig.radon()`.
     pub fn radon() -> Self {
         Self::from_value(RsDetectorConfig::radon())
     }
 
-    /// Coarse-to-fine Radon preset. JS: `DetectorConfig.radonMultiscale()`.
+    /// Two-level coarse-to-fine Radon preset, with the saddle-point refiner at
+    /// its default radius. JS: `DetectorConfig.radonMultiscale()`.
     #[wasm_bindgen(js_name = radonMultiscale)]
     pub fn radon_multiscale() -> Self {
         Self::from_value(RsDetectorConfig::radon_multiscale())
@@ -141,7 +190,8 @@ impl DetectorConfig {
     /// externally tagged enums such as `{"chess": {...}}`).
     ///
     /// Every field is optional; omitted fields take their library
-    /// defaults, so `"{}"` yields the default config. Throws an `Error`
+    /// defaults, so `"{}"` yields the default config: an omitted `refiner` is
+    /// the saddle-point refiner with radius 3, and `null` is none. Throws an `Error`
     /// when the text is not valid JSON (the engine's `SyntaxError`), when
     /// a key is unknown at any level (message such as ``unknown field
     /// `noise_sigma`, expected one of ...``), or when a value has the wrong
@@ -523,13 +573,16 @@ fn error_text(e: &serde_wasm_bindgen::Error) -> String {
 }
 
 /// Serialize a facade config to JSON text via `serde-wasm-bindgen` and the
-/// host's `JSON.stringify`.
+/// host's `JSON.stringify`. An absent refiner or orientation method is an
+/// explicit `null`: [`DetectorConfig::from_json`] reads a missing key as the
+/// default.
 ///
 /// `serde-wasm-bindgen` widens `f32` to `f64`, so `0.28_f32` would print as
 /// `0.2800000011920929`. [`shorten_f32`] restores the shortest decimal that
 /// still names the same `f32`, matching the committed JSON Schema defaults.
 pub(crate) fn config_to_json(cfg: &RsDetectorConfig) -> Result<String, JsError> {
-    let value = serde_wasm_bindgen::to_value(cfg).map_err(|e| {
+    let serializer = serde_wasm_bindgen::Serializer::new().serialize_missing_as_null(true);
+    let value = cfg.serialize(&serializer).map_err(|e| {
         JsError::new(&format!(
             "failed to serialize DetectorConfig: {}",
             error_text(&e)
@@ -584,10 +637,12 @@ mod json_tests {
     //! `crates/chess-corners-wasm/tests/smoke.mjs` against the built package).
     use super::*;
 
-    fn presets() -> [(&'static str, RsDetectorConfig); 4] {
+    fn presets() -> [(&'static str, RsDetectorConfig); 6] {
         [
+            ("fast", RsDetectorConfig::fast()),
+            ("balanced", RsDetectorConfig::balanced()),
+            ("thorough", RsDetectorConfig::thorough()),
             ("chess", RsDetectorConfig::chess()),
-            ("chess_multiscale", RsDetectorConfig::chess_multiscale()),
             ("radon", RsDetectorConfig::radon()),
             ("radon_multiscale", RsDetectorConfig::radon_multiscale()),
         ]

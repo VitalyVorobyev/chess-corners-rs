@@ -11,7 +11,7 @@
 //! so chained mutation propagates without a round-trip:
 //!
 //! ```js
-//! const cfg = DetectorConfig.chessMultiscale();
+//! const cfg = DetectorConfig.fast();
 //! cfg.strategy.chess.ring = ChessRing.Broad;             // works
 //! cfg.strategy.chess.centerOfMass.radius = 3;           // works
 //! cfg.detection.nmsRadius = 3;                           // works
@@ -330,7 +330,7 @@ mod tests {
 
     #[test]
     fn multiscale_assigning_wrapper_swaps_to_single_scale() {
-        let mut cfg = DetectorConfig::chess_multiscale();
+        let mut cfg = DetectorConfig::fast();
         assert_eq!(cfg.multiscale().kind(), "pyramid");
         cfg.set_multiscale(&MultiscaleConfig::single_scale());
         assert_eq!(cfg.multiscale().kind(), "single_scale");
@@ -472,6 +472,41 @@ mod tests {
 
     // ---- New 0.10.0 API ----
 
+    /// Every factory, the constructor included, is the Rust config of its name.
+    #[test]
+    fn factories_are_the_rust_presets() {
+        let chess_pyramid =
+            RsDetectorConfig::chess().with_multiscale(RsMultiscaleConfig::pyramid_default());
+        for (name, js, rust) in [
+            ("new", DetectorConfig::new(), RsDetectorConfig::default()),
+            ("fast", DetectorConfig::fast(), RsDetectorConfig::fast()),
+            (
+                "balanced",
+                DetectorConfig::balanced(),
+                RsDetectorConfig::balanced(),
+            ),
+            (
+                "thorough",
+                DetectorConfig::thorough(),
+                RsDetectorConfig::thorough(),
+            ),
+            ("chess", DetectorConfig::chess(), RsDetectorConfig::chess()),
+            (
+                "chess_multiscale",
+                DetectorConfig::chess_multiscale(),
+                chess_pyramid,
+            ),
+            ("radon", DetectorConfig::radon(), RsDetectorConfig::radon()),
+            (
+                "radon_multiscale",
+                DetectorConfig::radon_multiscale(),
+                RsDetectorConfig::radon_multiscale(),
+            ),
+        ] {
+            assert_eq!(js.snapshot(), rust, "{name}");
+        }
+    }
+
     #[test]
     fn chess_preset_is_single_scale() {
         let cfg = DetectorConfig::chess();
@@ -501,7 +536,7 @@ mod tests {
     }
 
     #[test]
-    fn pyramid_default_matches_chess_multiscale_preset() {
+    fn pyramid_default_has_three_levels() {
         let ms = MultiscaleConfig::pyramid_default();
         assert_eq!(ms.kind(), "pyramid");
         // levels / min_size / refinement_radius must equal the facade defaults (3/128/3).
@@ -601,8 +636,10 @@ mod tests {
     fn uncertainty_defaults_to_off_and_round_trips() {
         use chess_corners::{NoiseLevel as RsNoiseLevel, Uncertainty as RsUncertainty};
         for cfg in [
+            DetectorConfig::fast(),
+            DetectorConfig::balanced(),
+            DetectorConfig::thorough(),
             DetectorConfig::chess(),
-            DetectorConfig::chess_multiscale(),
             DetectorConfig::radon(),
             DetectorConfig::radon_multiscale(),
         ] {
@@ -644,7 +681,7 @@ mod tests {
         assert_eq!(refiner.get_saddle_point().max_offset(), 4.0);
 
         for base in [RsDetectorConfig::chess(), RsDetectorConfig::radon()] {
-            let cfg = DetectorConfig::from_value_pub(base);
+            let cfg = DetectorConfig::from_value_pub(base.without_refiner());
             assert_eq!(cfg.snapshot().refiner, None);
             let on = cfg.with_refiner(&refiner);
             assert_eq!(on.snapshot().refiner, Some(refiner.snapshot()));
