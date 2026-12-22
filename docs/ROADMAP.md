@@ -20,7 +20,7 @@ speed and small squares.
 - **Refinement on the input image**, also with `upscale`, and fewer corners lost
   on the multiscale path (`ALGO-03`, `UQ-34`). The Radon presets refine too
   (`UQ-22`).
-- **A faster ChESS kernel on stable Rust**: frames take a third to a seventh of
+- **A faster ChESS kernel on stable Rust**: frames take a third to an eighth of
   the time, with the same corners (`PERF-20`).
 - **One benchmark** for the speed and accuracy of the same configurations
   (`PERF-19`).
