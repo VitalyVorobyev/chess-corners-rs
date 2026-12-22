@@ -32,6 +32,8 @@ pub enum MultiscaleConfig {
         min_size: usize,
         /// ROI half-radius at the coarse level used to refine each seed
         /// into the base image, in coarse-level pixels (integer `>= 0`).
+        /// Small values are raised to keep a few base-image pixels of search
+        /// around the seed.
         #[cfg_attr(feature = "schemars", schemars(extend("x-unit" = "px")))]
         refinement_radius: u32,
     },

@@ -254,7 +254,8 @@ The multiscale detector is implemented in
 - optionally build a pyramid from the base image,
 - run the active `DenseDetector` on the **smallest** level to find
   coarse corner candidates,
-- refine each coarse corner back in the base image using small ROIs,
+- detect again around each coarse corner in the base image, using small
+  ROIs,
 - merge near‑duplicate refined corners,
 - convert them into `CornerDescriptor` values in base‑image
   coordinates.
@@ -282,7 +283,7 @@ pub enum MultiscaleConfig {
 - `refinement_radius` – radius of the ROI around each coarse corner in
   **coarse-level** pixels; converted to base-level pixels internally.
 
-The top-level `DetectorConfig.merge_radius` (in base-image pixels)
+The top-level `DetectorConfig.merge_radius` (in input-image pixels)
 controls duplicate suppression after refinement.
 
 `DetectorConfig::chess_multiscale()` constructs the preset
@@ -314,28 +315,26 @@ pipeline on each `detect` / `detect_u8` call is:
    - return descriptors directly.
 3. **Coarse detection**:
    - take the smallest level in the pyramid (`pyramid.levels.last()`),
-   - run `DenseDetector::compute_response` and `DenseDetector::detect_corners`
-     to get coarse `Corner` candidates at the coarse scale.
-   - if no coarse corners are found, return an empty set.
-4. **ROI definition and refinement**:
-   - compute the inverse scale `inv_scale = 1.0 / coarse_lvl.scale`,
-   - for each coarse corner:
-     - map its coordinates up to base image space,
-     - skip corners too close to the base image border (to keep enough
-       room for the ring and refinement window),
-     - convert `cfg.refinement_radius` from coarse pixels to base
-       pixels, enforcing a minimum based on the detector's border
-       requirements,
-     - clamp the ROI to keep it entirely within safe bounds,
-     - compute `DenseDetector::compute_response_patch` inside this ROI,
-     - rerun `DenseDetector::detect_corners` on the patch response to
-       get finer `Corner` candidates,
-     - shift patch coordinates back into base‑image coordinates.
-   - gather all refined corners.
+   - run the detector there with its own localizer to get the seeds. The
+     image refiner does not run: a seed only places an ROI, so a rejection
+     here would lose a corner that the base image resolves.
+   - if there are no seeds, return an empty set.
+4. **ROI detection** — for each seed:
+   - project it into the base image. Pixel `c` of a level at scale `1/k`
+     covers base pixels `k·c` to `k·c + k`, so its centre is at
+     `k·(c + 0.5) − 0.5`,
+   - carve an ROI around that point (§7.3.3) and clamp it to the image,
+   - compute the response inside the ROI with
+     `DenseDetector::compute_response_patch`. Its rings read base-image
+     pixels beyond the ROI, so only the suppression window and the refiner's
+     patch need a margin inside the ROI's edge. Along the image border the
+     margin is the same as for a full frame,
+   - detect and localize the peaks as in a full frame, with the image
+     refiner when one is set.
 5. **Merging and describing**:
-   - run `merge_corners_simple` with `merge_radius` to combine refined
-     corners whose positions are within `merge_radius` of each other,
-     keeping the stronger one.
+   - run `merge_corners_simple` with `merge_radius` to combine corners
+     whose positions are within `merge_radius` of each other, keeping the
+     stronger one.
    - convert merged `Corner` values into `CornerDescriptor`s using
      `describe_corners` with `params.ring_radius()`.
 
@@ -344,12 +343,37 @@ The final `describe_corners` step honours the top-level
 (`without_orientation()`) it is skipped, and every returned descriptor
 carries `axes = None`.
 
-When the `rayon` feature is enabled, the refinement step processes
-coarse corners in parallel, each worker with its own scratch, and
+When the `rayon` feature is enabled, the ROI step processes the seeds
+in parallel, each worker with its own scratch, and
 collects the results in seed order, so the output is the same as the
 straightforward loop used without it.
 
-### 7.2.3 Buffer reuse across frames
+### 7.2.3 Detection on an upscaled image
+
+With `DetectorConfig.upscale` set to `Fixed(k)`, the steps above run on a
+copy of the input enlarged `k` times by bilinear interpolation, so that the
+ChESS ring (5 px) fits squares it does not fit at the input's own
+resolution. Interpolation adds no information, though: a refiner window on
+the enlarged copy covers `k` times fewer input pixels and fits the
+interpolation as well as the corner. The stages therefore split:
+
+| Stage | Pixels it reads |
+|-------|-----------------|
+| Response, peaks, the detector's own localizer | upscaled copy |
+| Image refiner (`refiner`), noise estimate, position covariance | input |
+| Merging (`merge_radius`) | input coordinates |
+| Orientation fit | upscaled copy, at the final position |
+
+Each peak is mapped to the input, `x = (x' + 0.5) / k − 0.5`, before the
+image refiner runs. Without an image refiner, or for a peak that
+`OnRefinerReject::KeepCenterOfMass` keeps, the center of mass is computed on
+the enlarged response and mapped the same way; such a corner has no position
+covariance ([Part VIII](part-08-uncertainty.md)).
+
+Squares of about 3 px need a smaller `merge_radius` than the default of
+`3.0`, or neighbouring corners merge: use half a square.
+
+### 7.2.4 Buffer reuse across frames
 
 `Detector` owns the pyramid and upscale scratch buffers, so calling
 `detector.detect(&img)` (or `detector.detect_u8(...)`) repeatedly does
@@ -414,11 +438,12 @@ Recommendations:
 
 `refinement_radius` is specified in **coarse-level pixels** and
 converted to base-level pixels using the pyramid scale. Internally,
-the code also enforces a minimum ROI radius that respects:
+the code raises it where needed so that peaks are found up to 2.5 base
+pixels from the projected seed, after the margin the ROI's edge needs for:
 
-- the detector's own support radius (ChESS ring or Radon ray length),
-- the NMS radius,
-- the 5×5 refinement window.
+- the NMS window,
+- the refiner's patch,
+- for Radon, the peak fit.
 
 Larger ROIs:
 
@@ -438,7 +463,7 @@ are already good.
 
 ### 7.3.4 Merge radius
 
-`merge_radius` controls the distance (in base pixels) used to merge
+`merge_radius` controls the distance (in input pixels) used to merge
 refined corners. If two corners fall within this radius of each other,
 only the stronger one is kept. `0` turns merging off.
 

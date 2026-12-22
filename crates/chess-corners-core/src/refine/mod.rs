@@ -12,6 +12,7 @@
 //!   ([`refine_corners_on_image`](crate::refine_corners_on_image),
 //!   [`DenseDetector::refine_peaks_on_image`](crate::DenseDetector::refine_peaks_on_image)).
 
+use crate::frame::FrameMap;
 use crate::imageview::ImageView;
 use crate::uncertainty::CovarianceModel;
 use crate::ResponseMap;
@@ -245,9 +246,9 @@ impl RefineResult {
     /// Set on accepted corners by every refiner that reports a covariance
     /// (see [`Refiner::with_covariance`]): the saddle-point refiner when its
     /// re-centred refinement converged, and the center-of-mass refiner when
-    /// the image and a ChESS response map are both in the
-    /// [`RefineContext`]. `None` otherwise, and always when the refiner
-    /// reports none (the default).
+    /// the [`RefineContext`] has the image and a ChESS response map computed
+    /// from it (not from an upscaled copy). `None` otherwise, and always when
+    /// the refiner reports none (the default).
     #[inline]
     pub fn noise_covariance_per_unit_variance(&self) -> Option<PositionCovariance> {
         self.model.map(|m| m.noise)
@@ -271,13 +272,23 @@ pub struct RefineContext<'a> {
     pub image: Option<ImageView<'a>>,
     /// Dense ChESS response map. Required by the CenterOfMass refiner.
     pub response: Option<&'a ResponseMap>,
+    /// Where `response` (the fine frame) sits relative to `image` (the
+    /// coarse frame): the identity unless the response was computed on an
+    /// upscaled copy of the image or on a tile of it. Seeds and results are
+    /// always in the image's frame.
+    pub response_frame: FrameMap,
 }
 
 impl<'a> RefineContext<'a> {
-    /// Construct a [`RefineContext`] with the given image and response.
+    /// Construct a [`RefineContext`] with the given image and response, both
+    /// in one frame.
     #[inline]
     pub fn new(image: Option<ImageView<'a>>, response: Option<&'a ResponseMap>) -> Self {
-        Self { image, response }
+        Self {
+            image,
+            response,
+            response_frame: FrameMap::IDENTITY,
+        }
     }
 }
 

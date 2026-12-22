@@ -4,9 +4,10 @@
 //! target corners inside the ChESS ring margin (5 px for the canonical
 //! detector), where the response is zeroed out and corners are lost.
 //! This module adds a first-class integer upscaling stage that runs
-//! ahead of the pyramid. Output corner coordinates are always rescaled
-//! back to input-image pixel coordinates by the facade, so callers do
-//! not need to be aware of the stage.
+//! ahead of the pyramid. The detector maps every corner to input-image
+//! pixel coordinates before the image refiner runs, so callers do not need
+//! to be aware of the stage. [`rescale_descriptors_to_input`] is for callers
+//! who upscale and detect in separate steps.
 //!
 //! Supported factors: 2, 3, 4 (bilinear only).
 

@@ -1,13 +1,17 @@
 //! Integration tests for the optional pre-pipeline upscaling stage.
 
-use chess_corners::{ChessError, Detector, DetectorConfig, UpscaleConfig};
+use chess_corners::{
+    ChessError, CornerDescriptor, Detector, DetectorConfig, ImageRefiner, MultiscaleConfig,
+    OnRefinerReject, SaddlePointConfig, UpscaleConfig,
+};
+use chess_corners_testutil::{add_gaussian_noise, optical_chessboard, Lattice};
 
 fn detect_u8(
     img: &[u8],
     w: u32,
     h: u32,
     cfg: &DetectorConfig,
-) -> Result<Vec<chess_corners::CornerDescriptor>, ChessError> {
+) -> Result<Vec<CornerDescriptor>, ChessError> {
     let mut detector = Detector::new(*cfg)?;
     detector.detect_u8(img, w, h)
 }
@@ -160,4 +164,141 @@ fn upscale_fixed_factor_zero_returns_err() {
         "expected Err(ChessError::Upscale) for factor=0, got {:?}",
         result
     );
+}
+
+const BOARD_SIZE: usize = 200;
+
+/// A rotated, lens-blurred, noisy board of `cell` px squares.
+fn board(cell: f32) -> Vec<u8> {
+    let lattice = Lattice::new(cell, (100.3, 99.6)).rotated(0.2);
+    let mut img = optical_chessboard(BOARD_SIZE, &lattice, 0.8, 40, 200);
+    add_gaussian_noise(&mut img, 2.0, 5);
+    img
+}
+
+fn detect_board(img: &[u8], cfg: DetectorConfig) -> Vec<CornerDescriptor> {
+    detect_u8(img, BOARD_SIZE as u32, BOARD_SIZE as u32, &cfg).unwrap()
+}
+
+fn saddle_point(edit: impl FnOnce(&mut SaddlePointConfig)) -> ImageRefiner {
+    let mut cfg = SaddlePointConfig::default();
+    edit(&mut cfg);
+    ImageRefiner::SaddlePoint(cfg)
+}
+
+fn nearest(corners: &[CornerDescriptor], x: f32, y: f32) -> Option<(f32, &CornerDescriptor)> {
+    corners
+        .iter()
+        .map(|c| ((c.x - x).hypot(c.y - y), c))
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+}
+
+/// The image refiner fits the input's own pixels whatever the upscale
+/// factor, so a corner has the position single-scale detection gives it (to
+/// within the refiner's convergence tolerance), with or without a pyramid on
+/// top. The orientation, fitted on the upscaled image, agrees too.
+#[test]
+fn image_refiner_reads_the_input_pixels() {
+    let img = board(14.0);
+    for base in [DetectorConfig::chess(), DetectorConfig::radon()] {
+        let base = base.with_refiner(ImageRefiner::saddle_point());
+        let expected = detect_board(&img, base);
+        assert!(expected.len() > 100);
+        for factor in [2, 3, 4] {
+            for multiscale in [
+                MultiscaleConfig::SingleScale,
+                MultiscaleConfig::pyramid(2, 128, 3),
+            ] {
+                let cfg = base
+                    .with_upscale(UpscaleConfig::Fixed(factor))
+                    .with_multiscale(multiscale);
+                let got = detect_board(&img, cfg);
+                for e in &expected {
+                    let (distance, c) = nearest(&got, e.x, e.y).unwrap();
+                    assert!(
+                        distance < 2e-3,
+                        "x{factor} {multiscale:?}: ({}, {}) is {distance} px off",
+                        e.x,
+                        e.y
+                    );
+                    let (a, b) = (c.axes.unwrap(), e.axes.unwrap());
+                    let delta = (a[0].angle - b[0].angle).sin().abs();
+                    assert!(delta < 0.15, "axis off by {delta} rad");
+                }
+            }
+        }
+    }
+}
+
+/// A corner the image refiner rejects keeps the center of mass of the
+/// upscaled response, mapped to the input: exactly the corner detected
+/// without an image refiner.
+#[test]
+fn rejected_corners_keep_the_upscaled_center_of_mass() {
+    let img = board(9.0);
+    // Never accepts: every fit moves farther than 0 px.
+    let rejecting = saddle_point(|c| c.max_offset = 0.0);
+    for multiscale in [
+        MultiscaleConfig::SingleScale,
+        MultiscaleConfig::pyramid(2, 128, 3),
+    ] {
+        let cfg = DetectorConfig::chess()
+            .with_upscale(UpscaleConfig::Fixed(2))
+            .with_multiscale(multiscale);
+        let plain = detect_board(&img, cfg);
+        assert!(plain.len() > 200);
+        assert!(detect_board(&img, cfg.with_refiner(rejecting)).is_empty());
+        let kept = detect_board(
+            &img,
+            cfg.with_refiner(rejecting)
+                .with_chess(|c| c.on_refiner_reject = OnRefinerReject::KeepCenterOfMass),
+        );
+        let bits = |corners: &[CornerDescriptor]| -> Vec<[u32; 3]> {
+            corners
+                .iter()
+                .map(|c| [c.x, c.y, c.response].map(f32::to_bits))
+                .collect()
+        };
+        assert_eq!(bits(&kept), bits(&plain), "{multiscale:?}");
+    }
+}
+
+/// Upscaling reaches corners closer to the border than the ring allows at
+/// the input's own resolution. A refiner window that would leave the input
+/// there drops the corner, or leaves it to the center of mass.
+#[test]
+fn corners_near_the_border_respect_the_refiner_window() {
+    // One corner every 20 px, the first 2.6 px from the left border.
+    let lattice = Lattice::new(20.0, (2.6, 100.4));
+    let img = optical_chessboard(BOARD_SIZE, &lattice, 0.8, 40, 200);
+    let cfg = DetectorConfig::chess().with_upscale(UpscaleConfig::Fixed(4));
+    let at_border = |cfg| {
+        let corners = detect_board(&img, cfg);
+        nearest(&corners, 2.6, 100.4)
+            .filter(|(d, _)| *d < 0.3)
+            .map(|(_, c)| *c)
+    };
+    assert!(at_border(cfg).is_some());
+    let small = at_border(cfg.with_refiner(saddle_point(|c| c.radius = 2)));
+    assert!(small.is_some(), "a 5x5 window fits");
+    let large = cfg.with_refiner(saddle_point(|c| c.radius = 4));
+    assert!(at_border(large).is_none(), "a 9x9 window does not");
+    let keep = large.with_chess(|c| c.on_refiner_reject = OnRefinerReject::KeepCenterOfMass);
+    assert!(at_border(keep).is_some());
+}
+
+/// `merge_radius` is a distance in input pixels under every upscale factor.
+#[test]
+fn merge_radius_is_in_input_pixels() {
+    let img = board(6.0);
+    let count = |factor, merge_radius| {
+        let mut cfg = DetectorConfig::chess().with_upscale(UpscaleConfig::Fixed(factor));
+        cfg.merge_radius = merge_radius;
+        detect_board(&img, cfg).len()
+    };
+    for factor in [2, 3] {
+        let all = count(factor, 5.0);
+        assert!(all > 500);
+        assert!(count(factor, 7.0) < all, "x{factor}");
+    }
 }

@@ -842,13 +842,7 @@ mod tests {
 
     fn refine_default(img: &[u8], seed: [f32; 2]) -> RefineResult {
         let view = ImageView::from_u8_slice(SIZE, SIZE, img).unwrap();
-        propagated(SaddlePointConfig::default()).refine(
-            seed,
-            RefineContext {
-                image: Some(view),
-                response: None,
-            },
-        )
+        propagated(SaddlePointConfig::default()).refine(seed, RefineContext::new(Some(view), None))
     }
 
     /// Empirical and predicted 1σ position scatter `([σx, σy], [σx, σy])`
@@ -1151,13 +1145,7 @@ mod tests {
             min_abs_det: 0.0,
             ..SaddlePointConfig::default()
         };
-        let res = propagated(cfg).refine(
-            [10.0, 10.0],
-            RefineContext {
-                image: Some(view),
-                response: None,
-            },
-        );
+        let res = propagated(cfg).refine([10.0, 10.0], RefineContext::new(Some(view), None));
         assert_eq!(res.status, RefineStatus::IllConditioned);
         assert_eq!([res.x, res.y], [10.0, 10.0]);
     }
@@ -1171,13 +1159,7 @@ mod tests {
                 radius,
                 ..SaddlePointConfig::default()
             };
-            let res = propagated(cfg).refine(
-                [10.0, 11.0],
-                RefineContext {
-                    image: Some(view),
-                    response: None,
-                },
-            );
+            let res = propagated(cfg).refine([10.0, 11.0], RefineContext::new(Some(view), None));
             assert_eq!(res.status, RefineStatus::IllConditioned, "radius {radius}");
             assert_eq!([res.x, res.y], [10.0, 11.0]);
         }
@@ -1187,10 +1169,7 @@ mod tests {
     fn saddle_point_recovers_stationary_point_and_rejects_flat() {
         let img = synthetic_checkerboard(17, (8.2, 8.6), 30, 230);
         let view = ImageView::from_u8_slice(17, 17, &img).unwrap();
-        let ctx = RefineContext {
-            image: Some(view),
-            response: None,
-        };
+        let ctx = RefineContext::new(Some(view), None);
         let mut refiner = propagated(SaddlePointConfig::default());
         let res = refiner.refine([8.0, 9.0], ctx);
         assert_eq!(res.status, RefineStatus::Accepted);
@@ -1205,10 +1184,7 @@ mod tests {
 
         let flat = vec![128u8; 25];
         let flat_view = ImageView::from_u8_slice(5, 5, &flat).unwrap();
-        let flat_ctx = RefineContext {
-            image: Some(flat_view),
-            response: None,
-        };
+        let flat_ctx = RefineContext::new(Some(flat_view), None);
         let flat_res = refiner.refine([2.0, 2.0], flat_ctx);
         assert_ne!(flat_res.status, RefineStatus::Accepted);
     }

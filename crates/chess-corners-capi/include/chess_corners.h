@@ -303,9 +303,9 @@ typedef struct cc_corner {
   /**
    * `1` when `position_covariance` is set. Under
    * `CC_UNCERTAINTY_PROPAGATED` every localizer reports one (a ChESS
-   * saddle-point refinement only when it converged); none does under
-   * `CC_UNCERTAINTY_OFF` or when the input is upscaled
-   * (`upscale_factor` other than `0`).
+   * saddle-point refinement only when it converged), except that on
+   * upscaled input (`upscale_factor` other than `0`) only an image
+   * refiner does. None does under `CC_UNCERTAINTY_OFF`.
    */
   uint8_t has_position_covariance;
 } cc_corner;
@@ -327,8 +327,8 @@ typedef struct cc_result {
   size_t len;
   /**
    * `1` when `noise_sigma` is set: at least one corner has a position
-   * covariance. `0` under `CC_UNCERTAINTY_OFF`, on upscaled input, or
-   * when the noise estimate declined.
+   * covariance. `0` under `CC_UNCERTAINTY_OFF`, on upscaled input
+   * without an image refiner, or when the noise estimate declined.
    */
   uint32_t has_noise_sigma;
   /**

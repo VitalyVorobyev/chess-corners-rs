@@ -12,7 +12,7 @@ use std::sync::OnceLock;
 
 use chess_corners::{
     CornerDescriptor, Detector, DetectorConfig, ImageRefiner, MultiscaleConfig, NoiseLevel, Roi,
-    Uncertainty, UpscaleConfig,
+    SaddlePointConfig, Uncertainty, UpscaleConfig,
 };
 use chess_corners_core::estimate_noise_sigma_u8;
 use chess_corners_testutil::{add_gaussian_noise, optical_chessboard, Lattice};
@@ -115,6 +115,13 @@ fn saddle() -> DetectorConfig {
 
 fn radon_saddle() -> DetectorConfig {
     propagated(DetectorConfig::radon()).with_refiner(ImageRefiner::saddle_point())
+}
+
+/// `cfg` with the saddle-point refiner at window radius 3.
+fn saddle_radius_3(cfg: DetectorConfig) -> DetectorConfig {
+    let mut saddle_point = SaddlePointConfig::default();
+    saddle_point.radius = 3;
+    cfg.with_refiner(ImageRefiner::SaddlePoint(saddle_point))
 }
 
 /// Every localizer, as the facade composes them.
@@ -259,6 +266,38 @@ fn covariance_is_conservative_on_a_rotated_board() {
     w.assert_conservative(0.0574);
 }
 
+/// The systematic term was fitted at the default window radius of 2. At 3
+/// the covariance is still conservative on ideal boards, sharp and blurred,
+/// and not grossly inflated.
+#[test]
+fn covariance_is_conservative_at_radius_3() {
+    for (fx, measured) in [
+        (Fixture::new(0.8, 2.0), 0.0750),
+        (Fixture::new(0.8, 2.0).rotated(30.0), 0.0404),
+        (Fixture::new(2.5, 3.0).rotated(8.0), 0.3878),
+    ] {
+        let (w, _, declined) = run_with(saddle_radius_3(saddle()), fx, &clean_boards(fx, 1), false);
+        assert_eq!(declined, 0);
+        assert!(w.n > 300, "too few corners with a covariance: {}", w.n);
+        assert_eq!(w.unmatched, 0);
+        w.assert_conservative(measured);
+    }
+}
+
+/// On upscaled input the image refiner fits the input's own pixels, so its
+/// covariance is as valid as without upscaling: conservative with the noise
+/// level estimated on the input.
+#[test]
+fn covariance_is_conservative_on_upscaled_input() {
+    let fx = Fixture::new(0.8, 2.0).rotated(30.0);
+    let config = saddle().with_upscale(UpscaleConfig::Fixed(2));
+    let (w, _, declined) = run_with(config, fx, &clean_boards(fx, 1), false);
+    assert_eq!(declined, 0);
+    assert!(w.n > 300, "too few corners with a covariance: {}", w.n);
+    assert_eq!(w.unmatched, 0);
+    w.assert_conservative(0.0587);
+}
+
 /// `Σ = max(σ², 1/12)·C + Σ_sys` for every localizer: affine in the
 /// supplied noise variance (the Radon peak fit: at least that steep), and
 /// constant below the 8-bit rounding variance.
@@ -367,12 +406,14 @@ fn covariance_is_reported_only_where_valid() {
             let (with, all) = count(cfg);
             assert!(with * 10 >= all * 9, "{name}: {with} of {all}: {cfg:?}");
         }
-        // No covariance: the `Off` tier, or an upscaled input.
-        for cfg in [
-            cfg.with_uncertainty(Uncertainty::Off),
-            cfg.with_upscale(UpscaleConfig::fixed(2)),
-        ] {
-            assert_eq!(count(cfg).0, 0, "{name}: {cfg:?}");
+        assert_eq!(count(cfg.with_uncertainty(Uncertainty::Off)).0, 0, "{name}");
+        // On upscaled input only the image refiner reads the input's own
+        // pixels.
+        let (with, all) = count(cfg.with_upscale(UpscaleConfig::fixed(2)));
+        if cfg.refiner.is_some() {
+            assert!(with * 10 >= all * 9, "{name}, upscaled: {with} of {all}");
+        } else {
+            assert_eq!(with, 0, "{name}, upscaled");
         }
     }
 }
@@ -710,16 +751,17 @@ fn detector_reports_the_frame_noise_sigma() {
             det.detect_u8_roi(img, w, h, roi).unwrap();
             assert_eq!(det.last_noise_sigma(), Some(1.25), "{name} roi");
 
-            // No covariance, no σ: the Off tier and upscaled input.
-            for quiet in [
-                cfg.with_uncertainty(Uncertainty::Off),
-                cfg.with_upscale(UpscaleConfig::Fixed(2)),
-            ] {
-                let mut det = Detector::new(quiet).unwrap();
-                let corners = det.detect_u8(img, w, h).unwrap();
-                assert!(!corners.is_empty(), "{name}");
-                assert_eq!(det.last_noise_sigma(), None, "{name}: {quiet:?}");
-            }
+            // On upscaled input, the noise of the input itself, where a
+            // corner has a covariance.
+            let mut det = Detector::new(cfg.with_upscale(UpscaleConfig::Fixed(2))).unwrap();
+            det.detect_u8(img, w, h).unwrap();
+            let expected = cfg.refiner.map(|_| estimate);
+            assert_eq!(det.last_noise_sigma(), expected, "{name} upscaled");
+
+            // No covariance, no σ.
+            let mut det = Detector::new(cfg.with_uncertainty(Uncertainty::Off)).unwrap();
+            assert!(!det.detect_u8(img, w, h).unwrap().is_empty(), "{name}");
+            assert_eq!(det.last_noise_sigma(), None, "{name}: off");
         }
     }
 }

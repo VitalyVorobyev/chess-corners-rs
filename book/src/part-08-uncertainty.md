@@ -124,7 +124,7 @@ is a larger part of the work. The default, `Off`, does not pay it.
 | `uncertainty` is `Off` | Use `Uncertainty::Propagated`. |
 | ChESS `SaddlePoint` re-centring did not converge for this corner | The position is the single integer-grid fit, which is biased. Leave the corner out, or give it a weight well below its neighbours'. A Radon corner keeps its peak fit and that fit's covariance instead. |
 | The noise estimate declined (too few edge-free areas, or JPEG input; §8.3.2) | Every corner of the frame lacks a covariance. Supply the noise level (`NoiseLevel::Known`, §8.6.2). |
-| `upscale` is active | Interpolation correlates the noise of the upscaled pixels, so no covariance is reported. |
+| `upscale` is active and the detector's own localizer placed the corner | Interpolation correlates the noise of the upscaled pixels. Set an image refiner: it fits the input's own pixels, so its covariance holds. |
 
 ## 8.3 How it is computed
 
@@ -347,7 +347,7 @@ medians. Corners are matched within 2 px, so large errors count.
 - **Points below the diagonal** are the limits of §8.5: the Radon peak
   fit on blurred corners (\\(\hat\sigma_0^2\\) up to 5.9), SaddlePoint
   under strong illumination
-  shading (1.7) and CenterOfMass on sharp boards rotated 8° (1.6).
+  shading (1.7; higher with a larger window, §8.5) and CenterOfMass on sharp boards rotated 8° (1.6).
 
 `Radon + SaddlePoint` gives the same numbers as `SaddlePoint` wherever
 its refinement converges: the re-centred fit reaches the same position
@@ -405,7 +405,11 @@ covariance carries best.
   `SaddlePoint` by about 0.07 px per 1%-per-pixel of local illumination
   gradient (CenterOfMass and `cornerSubPix` similarly), 0.02–0.10 px in
   the conditions tested. The floor covers this except under strong local
-  shading (±15% over five cells: \\(\hat\sigma_0^2\\) 1.7). The Radon peak
+  shading (±15% over five cells: \\(\hat\sigma_0^2\\) 1.7). A larger
+  `SaddlePoint` window collects more of the gradient: with `radius: 3`
+  instead of the default 2, the same shading gives 2–7, so σ is too small
+  by up to 2.6×. Without shading the covariance holds at both radii, on
+  synthetic boards and on the real set of §8.4.2. The Radon peak
   fit is insensitive to shading and is the better localizer there. A
   coma that is the same across the image shifts every corner by about
   the same amount, which a calibration absorbs as a small image shift;
@@ -585,7 +589,8 @@ or estimated, so you can audit them or re-scale their noise term:
 `detector.noiseSigma()` (JS), `cc_result.has_noise_sigma` / `noise_sigma`
 (C) and the optional `noise_sigma` out-parameter of
 `chess_corners::detect` (C++). It is absent when no corner has a
-covariance (`Off`, upscaled input, or an estimate that declined).
+covariance (`Off`, upscaled input without an image refiner, or an estimate
+that declined).
 
 ### 8.6.3 The fast path
 

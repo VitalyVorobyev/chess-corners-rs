@@ -4,7 +4,8 @@
 use std::path::PathBuf;
 
 use chess_corners::{
-    CornerDescriptor, Detector, DetectorConfig, ImageRefiner, Roi, Uncertainty, UpscaleConfig,
+    CornerDescriptor, Detector, DetectorConfig, ImageRefiner, MultiscaleConfig, Roi, Uncertainty,
+    UpscaleConfig,
 };
 use chess_corners_testutil::aa_chessboard;
 use image::GrayImage;
@@ -88,6 +89,41 @@ fn tiny_images_have_no_corners() {
             det.detect_u8(&img, 8, 100).unwrap();
             det.detect_u8(&img, 100, 8).unwrap();
         }
+        // Large enough to detect on once upscaled, while a refiner window
+        // still leaves the input.
+        let cfg = preset
+            .with_upscale(UpscaleConfig::Fixed(4))
+            .with_refiner(ImageRefiner::saddle_point());
+        for (w, h) in [(1u32, 1u32), (4, 4), (4, 200), (8, 100)] {
+            let img: Vec<u8> = (0..w * h).map(|i| (i * 37 % 251) as u8).collect();
+            Detector::new(cfg).unwrap().detect_u8(&img, w, h).unwrap();
+        }
+    }
+}
+
+/// A refinement radius that covers the image, whatever its magnitude, makes
+/// every seed search the whole image: the result is the single-scale one.
+#[test]
+fn huge_refinement_radius_searches_the_whole_image() {
+    const SIDE: usize = 256;
+    let img = aa_chessboard(SIDE, 40, (0.35, 0.7), 20, 220);
+    let detect = |cfg| {
+        Detector::new(cfg)
+            .unwrap()
+            .detect_u8(&img, SIDE as u32, SIDE as u32)
+            .unwrap()
+    };
+    let sorted = |corners: &[CornerDescriptor]| {
+        let mut bits = bits(corners);
+        bits.sort_unstable();
+        bits
+    };
+    let expected = detect(DetectorConfig::chess());
+    assert!(expected.len() > 20);
+    for radius in [SIDE as u32, i32::MAX as u32, u32::MAX] {
+        let cfg =
+            DetectorConfig::chess().with_multiscale(MultiscaleConfig::pyramid(2, 128, radius));
+        assert_eq!(sorted(&detect(cfg)), sorted(&expected), "{radius}");
     }
 }
 

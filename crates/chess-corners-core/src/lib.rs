@@ -60,6 +60,7 @@
 //! Accurate Chessboard Corner Detector*, CVIU 2014.
 
 mod detect;
+mod frame;
 mod imageview;
 mod noise;
 mod orientation;
@@ -91,6 +92,7 @@ pub use crate::detect::{
     refine_corners_on_image, refine_corners_on_image_with_fallback, AxisEstimate, Corner,
     CornerDescriptor,
 };
+pub use crate::frame::FrameMap;
 pub use crate::noise::estimate_noise_sigma_u8;
 pub use crate::orientation::{
     describe_corners, fit_axes_at_point, AxisFitResult, OrientationMethod,
@@ -111,6 +113,11 @@ pub struct ResponseMap {
     /// response; the center-of-mass refiner propagates image noise through
     /// it.
     pub(crate) chess_ring: Option<RingOffsets>,
+    /// Half-open rectangle `[x0, y0, x1, y1]` of the map whose rings lie
+    /// inside the image, when the map is an ROI of the image's response; the
+    /// rest of the map is zero. `None` for a whole-image map, whose rings
+    /// leave the image within a ring radius of the map's border.
+    pub(crate) valid: Option<[usize; 4]>,
 }
 
 impl ResponseMap {
@@ -126,6 +133,7 @@ impl ResponseMap {
             h,
             data,
             chess_ring: None,
+            valid: None,
         }
     }
 

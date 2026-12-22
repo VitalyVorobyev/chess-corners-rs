@@ -29,9 +29,9 @@ use box_image_pyramid::PyramidBuffers;
 use chess_corners_core::{ChessBuffers, RadonBuffers};
 
 use crate::error::image_dims;
-use crate::multiscale::{self, Frame};
+use crate::multiscale::{self, Frame, FrameImages};
 use crate::upscale::{self, UpscaleBuffers};
-use crate::{ChessError, CornerDescriptor, DetectorConfig, Roi, Uncertainty};
+use crate::{ChessError, CornerDescriptor, DetectorConfig, Roi};
 use chess_corners_core::ImageView;
 
 /// High-level chessboard-corner detector.
@@ -121,37 +121,26 @@ impl Detector {
     ) -> Result<Frame, ChessError> {
         let (src_w, src_h) = image_dims(img, width, height)?;
 
-        let factor = self.cfg.upscale.effective_factor();
-        if factor <= 1 {
-            let view =
-                ImageView::from_u8_slice(src_w, src_h, img).expect("dimensions were checked above");
-            return Ok(multiscale::detect_with_buffers(
-                view,
-                &self.cfg,
-                self.cfg.uncertainty,
-                &mut self.pyramid,
-                &mut self.chess_buffers,
-                &mut self.radon_buffers,
-            ));
-        }
+        let input =
+            ImageView::from_u8_slice(src_w, src_h, img).expect("dimensions were checked above");
 
-        // Split-borrow: each field is borrowed independently so
-        // `upscaled` (which borrows `self.upscale`) and the detection
-        // call (which borrows other fields) don't conflict.
-        let upscaled = upscale::upscale_bilinear_u8(img, src_w, src_h, factor, &mut self.upscale)?;
-        // Interpolation correlates the noise of neighbouring upscaled
-        // pixels, so a white-noise covariance would be wrong: none is
-        // reported.
-        let mut frame = multiscale::detect_with_buffers(
-            upscaled,
+        // Split-borrow: `images` may borrow `self.upscale` while the
+        // detection call borrows the other fields.
+        let factor = self.cfg.upscale.effective_factor();
+        let images = if factor <= 1 {
+            FrameImages::unscaled(input)
+        } else {
+            let detection =
+                upscale::upscale_bilinear_u8(img, src_w, src_h, factor, &mut self.upscale)?;
+            FrameImages::upscaled(input, detection, factor)
+        };
+        Ok(multiscale::detect_with_buffers(
+            images,
             &self.cfg,
-            Uncertainty::Off,
             &mut self.pyramid,
             &mut self.chess_buffers,
             &mut self.radon_buffers,
-        );
-        upscale::rescale_descriptors_to_input(&mut frame.corners, factor);
-        Ok(frame)
+        ))
     }
 
     /// Detect chessboard corners from an [`image::GrayImage`].
@@ -277,9 +266,9 @@ impl Detector {
     /// their noise term with another σ.
     ///
     /// `None` when that frame has no position covariance: under
-    /// [`Uncertainty::Off`](crate::Uncertainty::Off) (the default), on
-    /// upscaled input, when no corner's localizer reported one, or when the
-    /// estimate declined. Also `None` before the first detection and after a
+    /// [`Uncertainty::Off`](crate::Uncertainty::Off) (the default), when no
+    /// corner's localizer reported one (on upscaled input only an image
+    /// refiner does), or when the estimate declined. Also `None` before the first detection and after a
     /// detection that returned an error.
     pub fn last_noise_sigma(&self) -> Option<f32> {
         self.last_noise_sigma

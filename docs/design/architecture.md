@@ -28,8 +28,10 @@ families:
 2. Optionally build a 2× image pyramid with `MultiscaleConfig`.
 3. Run either the ChESS ring response or the Radon ray-sum response.
 4. Threshold, suppress non-maxima, and reject isolated peaks.
-5. Refine each accepted seed with the active per-detector refiner.
-6. Merge near duplicates in input-image coordinates.
+5. Localize each peak: with the detector's own localizer in the frame it was
+   detected in, or with the image refiner on the input image. Positions are in
+   input-image coordinates from here on.
+6. Merge near duplicates.
 7. Build `CornerDescriptor` values, optionally with a two-axis
    orientation fit (skipped when orientation is disabled, leaving each
    descriptor's `axes` as `None`).
@@ -82,11 +84,10 @@ ChESS the center of mass (`ChessConfig::center_of_mass`, a
 `CenterOfMassRefiner`), Radon the 3-point peak fit inside peak detection
 (`RadonConfig::peak_fit`). One optional, detector-independent image
 refiner — `DetectorConfig::refiner: Option<ImageRefiner>` with
-`SaddlePoint` (core `RefinerKind`) or the facade's `Ml` — replaces the
+`SaddlePoint` (core `RefinerKind`) — replaces the
 ChESS center of mass or refines the Radon peak fit (keeping it where it
 does not converge). The facade lowers it once (`core_image_refiner` in
-`multiscale.rs`) into a crate-private `Localizer`; ML runs its own
-traversal step generic over `DenseDetector`.
+`multiscale.rs`).
 
 `RefineResult` reports the refined point, a refiner-specific score,
 `RefineStatus` (`Accepted`, `Rejected`, `OutOfBounds`, or
@@ -101,9 +102,13 @@ from `noise_sigma` or `estimate_noise_sigma_u8` on the refinement image
 (returned per frame by `Detector::last_noise_sigma`). The Radon peak fit's
 own covariance is attached in core (`DenseDetector::attach_peak_covariance`)
 to the peaks no image refiner moved.
-Final refinement always runs on the detector's input image (pyramid seeds
-are refined into the base level), so no rescaling is needed; on upscaled
-input the noise is spatially correlated and no covariance is reported. Runtime refiners own their
+An image refiner always runs on the caller's input image, also when the
+detection runs on an upscaled copy: `FrameImages` holds both images,
+`FrameMap` (core) maps between them, and `DenseDetector::localize_peaks` maps
+each peak to the input before refining it. A detector's own localizer reads
+the response of the upscaled copy, where the noise is spatially correlated,
+so a corner it places there has no covariance. Pyramid seeds use the own
+localizer only. Runtime refiners own their
 scratch buffers and reuse them across seeds. The saddle-point refiner
 refits on a patch re-centred at its previous estimate; since resampling
 and the fit are linear, each refit is a bilinear blend of fits on

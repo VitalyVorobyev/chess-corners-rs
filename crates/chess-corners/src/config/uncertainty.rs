@@ -26,8 +26,10 @@ pub enum Uncertainty {
     /// the localizer's fit window and the width of its edges). `noise` is
     /// the image noise level that expresses the propagated part in px².
     ///
-    /// Every localizer reports a covariance. None is reported on upscaled
-    /// input ([`DetectorConfig::upscale`](crate::DetectorConfig::upscale)):
+    /// Every localizer reports a covariance. On upscaled input
+    /// ([`DetectorConfig::upscale`](crate::DetectorConfig::upscale)) only
+    /// the image refiner does, because it reads the input's own pixels. A
+    /// corner placed by the detector's own localizer has none there:
     /// interpolation correlates the noise of neighbouring pixels.
     ///
     /// The systematic part includes a per-localizer floor measured on real

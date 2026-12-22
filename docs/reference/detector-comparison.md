@@ -88,7 +88,9 @@ shipped configurations:
 - **Cells 3–4 px:** ChESS + `upscale: Fixed(2)` + SaddlePoint reached
   88–100% recall, under 0.5 false positives per frame and 0.06–0.09 px
   RMS. X-corner reached 49–95% recall, 4–33 false positives and
-  0.33–0.62 px RMS, at the same cost (about 1.1 ms on 160×160 px).
+  0.33–0.62 px RMS, at the same cost (about 1.1 ms on 160×160 px). These
+  ChESS runs refined and merged on the upscaled image. `merge_radius` now
+  counts input pixels, so 3 px cells need `merge_radius: 1.5`.
 - **Cells 6–8 px:** plain ChESS + SaddlePoint matched its recall at
   0.03 px RMS and about a quarter of the time.
 - **Cells 5 px:** its only edge was zero false positives on the board

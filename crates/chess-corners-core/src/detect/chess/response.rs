@@ -189,7 +189,7 @@ pub(crate) fn chess_response_u8_into(
     map: &mut ResponseMap,
 ) {
     let source = ResponseSource::new(img, w, h, params);
-    source.prepare(map, w, h);
+    source.prepare(map, w, h, None);
     // `max(1)`: an empty map has no rows, and the chunk size must not be 0.
     let row_len = w.max(1);
     #[cfg(feature = "rayon")]
@@ -216,10 +216,10 @@ pub(crate) fn chess_response_u8_into(
 /// coordinates relative to (x0, y0).
 ///
 /// Pixels where the ChESS ring would go out of bounds (w.r.t. the *full*
-/// image) are left at 0.0, and will be ignored by the detector because they
-/// lie inside the border margin. The rows go through the same kernel as in
-/// [`chess_response_u8`], one after the other, so the values equal the
-/// full-frame response bit for bit.
+/// image) are left at 0.0, and the detector ignores them. Every other pixel
+/// has its full-frame response, up to the ROI's edge: the rows go through the
+/// same kernel as in [`chess_response_u8`], one after the other, so the
+/// values are equal bit for bit.
 ///
 /// # Panics
 ///
@@ -271,7 +271,10 @@ pub(crate) fn chess_response_u8_patch_into(
     };
 
     let source = ResponseSource::new(img, img_w, img_h, params);
-    source.prepare(map, patch_w, patch_h);
+    let (gx0, gy0, gx1, gy1) = source.interior;
+    let [vx0, vx1] = [gx0, gx1].map(|x| x.clamp(x0, x1) - x0);
+    let [vy0, vy1] = [gy0, gy1].map(|y| y.clamp(y0, y1) - y0);
+    source.prepare(map, patch_w, patch_h, Some([vx0, vy0, vx1, vy1]));
     for (py, row) in map.data.chunks_mut(patch_w.max(1)).enumerate() {
         source.write_row(x0, y0 + py, row);
     }
@@ -300,9 +303,10 @@ impl<'a> ResponseSource<'a> {
     }
 
     /// Give `map` the size `w × h`, keeping its allocation when it is large
-    /// enough. The pixel values are unspecified until [`Self::write_row`] has
-    /// written every row.
-    fn prepare(&self, map: &mut ResponseMap, w: usize, h: usize) {
+    /// enough, and its [`ResponseMap::valid`] rectangle, which a reused map
+    /// still has from its last use. The pixel values are unspecified until
+    /// [`Self::write_row`] has written every row.
+    fn prepare(&self, map: &mut ResponseMap, w: usize, h: usize, valid: Option<[usize; 4]>) {
         let len = w * h;
         if map.data.capacity() < len {
             // Fresh zeroed pages are cheaper than growing, which would copy
@@ -313,6 +317,7 @@ impl<'a> ResponseSource<'a> {
         }
         (map.w, map.h) = (w, h);
         map.chess_ring = Some(self.ring);
+        map.valid = valid;
     }
 
     /// Write the response of the image pixels `(x.., y)` to every element of

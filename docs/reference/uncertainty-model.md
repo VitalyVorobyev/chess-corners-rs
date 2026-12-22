@@ -127,6 +127,41 @@ conditions at three noise levels, whose medians are higher (SP 0.47, CoM
 0.53, Förstner 0.84, Radon 1.02); on the Gaussian grids alone this harness
 gives SP 0.14–0.15, CoM 0.29–0.32, Förstner 0.49–0.51, Radon 0.59–0.60.
 
+**SaddlePoint at window radius 3.** The model's constants were fitted at
+radius 2. On the same cells at radius 3 (σₙ supplied, medians 0.30 → 0.23):
+
+| cells | n | radius 2: median / 90th / max | radius 3: median / 90th / max |
+|---|---|---|---|
+| Gaussian and lens-blur grids | 108 | 0.146 / 0.89 / 1.01 | 0.088 / 0.70 / 0.85 |
+| other optics (audit) | 81 | 0.474 / 1.34 / 2.2 | 0.437 / 2.24 / 6.6 |
+| all | 189 | 0.299 / 0.96 / 2.2 | 0.225 / 0.80 / 6.6 |
+
+It stays conservative on every grid, by about 1.1× more in σ in the median
+(σ̂₀² ratio 0.79). The exception is the ±15% shading wave: its nine cells
+have σ̂₀² 2.2–6.6 at radius 3 against 1.1–2.2 at radius 2, the only cells
+above 1. The noise term alone holds as well as at radius 2 (`mc_sweep`:
+normalized scatter 0.99–1.02 against 0.99–1.06).
+
+On the real stereo ChArUco set (`detect.py` with `RV_SADDLE_RADIUS`, both
+radii on the same corners, rig calibration, floor unchanged) the two agree.
+σ̂₀² is that of the local remainder, dof-corrected; the tail columns are the
+share of its whitened squared norm beyond the 95 / 99 / 99.9% quantiles of
+χ²(2):
+
+| set | corners | radius | calibration RMS / CV px | local remainder px | σ̂₀² | σ̂₀² x-fold | tails % |
+|---|---|---|---|---|---|---|---|
+| all | 9 471 | 2 | .3532 / .3537 | .0535 | 0.522 | 0.647 | 1.57 / 0.91 / 0.64 |
+| all | 9 471 | 3 | .3534 / .3539 | .0538 | 0.531 | 0.657 | 1.63 / 0.93 / 0.69 |
+| chess (blurred included) | 13 429 | 2 | .4081 / .4085 | .0815 | 0.980 | 1.149 | 4.96 / 2.52 / 1.38 |
+| chess (blurred included) | 13 429 | 3 | .4047 / .4052 | .0754 | 0.959 | 1.144 | 4.45 / 2.23 / 1.25 |
+
+The ratio of σ̂₀² at radius 3 to radius 2 is 1.02 on **all** (95% interval
+over views 1.00–1.03) and 0.98 on **chess** (0.92–1.02). The real-data floor
+dominates both, so one set of constants serves both radii. The floor was
+fitted on this set at radius 2, so this compares the radii; it does not
+validate the floor. Strong local shading remains the limit, and a tighter one
+at radius 3 (σ̂₀² 2.2–6.6 above).
+
 ## Systematic-model ablation and held-out floor (UQ-36, UQ-37, UQ-38)
 
 ### Pre-registered criteria

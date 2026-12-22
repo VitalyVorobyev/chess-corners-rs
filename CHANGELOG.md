@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `DetectorConfig::validate` checks a config without building a detector, and
   `ChessError` has a variant for each value it rejects.
+- `chess-corners-core`: `FrameMap` maps positions between an image and a scaled
+  copy of it, `RefineContext::response_frame` says where a response map sits
+  relative to the image, and `DenseDetector::localize_peaks` refines peaks
+  found on such a copy in the image itself.
 
 ### Changed
 
@@ -27,12 +31,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The CLI accepts `merge_radius`, `refinement_radius` and `min_size` of `0`,
   as the library does.
 - ChESS detection is several times faster in builds without the nightly `simd`
-  feature, which includes the Python wheels and default Cargo builds: a
-  single-scale frame takes about a third to a seventh of the time on Apple
-  Silicon. The corners are unchanged, bit for bit. The npm package gains less.
+  feature, which includes the Python wheels and default Cargo builds: a frame
+  takes a third to an eighth of the time on Apple Silicon and x86-64. The
+  corners are unchanged, bit for bit. The npm package gains less.
+- With `upscale`, the image refiner now fits the input image instead of the
+  upscaled copy. On synthetic boards with the saddle-point refiner at 2×,
+  position error falls by about half on blurred and defocused images and by
+  15% on low-contrast ones, where 5–6% of the corners are no longer lost.
+  These corners also report a position covariance.
+- With `upscale`, `merge_radius` is in input pixels, as documented; it was in
+  upscaled pixels. Boards with squares of about 3 px need a smaller value
+  (`1.5`).
+- Multiscale detection finds more corners, mainly on small squares, and can
+  report more false ones on textured images.
 
 ### Fixed
 
+- Multiscale detection lost corners in three ways: an image refiner could
+  reject a corner on the coarse level, the search window in the full image was
+  off-centre, and the window's margin was larger than needed.
+- A very large `refinement_radius` overflowed. It now searches the whole
+  image.
+- With the `par_pyramid` and `simd` features together, up to 15 columns at the
+  right edge of each reduced pyramid level repeated the left edge of the image.
 - Multiscale detection on an image whose short side is below the pyramid's
   `min_size` (128 in the presets) returned no corners. It now detects at full
   resolution, like the single-scale presets.
