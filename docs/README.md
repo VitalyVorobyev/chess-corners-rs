@@ -14,7 +14,7 @@ the README, and the CHANGELOG.
 
 | If you want… | Read |
 |--------------|------|
-| What is happening now, next and later | [`ROADMAP.md`](ROADMAP.md) |
+| What is planned next and later | [`ROADMAP.md`](ROADMAP.md) |
 | The open tasks | [`BACKLOG.md`](BACKLOG.md) |
 | A closed task, or what milestone `M3` was | [`BACKLOG-ARCHIVE.md`](BACKLOG-ARCHIVE.md) |
 | What shipped in a release | [`../CHANGELOG.md`](../CHANGELOG.md) |
@@ -26,7 +26,7 @@ the README, and the CHANGELOG.
 ```
 docs/
   README.md          ← you are here (KB index)
-  ROADMAP.md         ← now, next, later; what is parked or not planned
+  ROADMAP.md         ← next and later; what is parked or not planned
   BACKLOG.md         ← open tasks (IDs, priority, status, deps)
   BACKLOG-ARCHIVE.md ← closed tasks, milestones M1–M6, the UQ program
   design/            ← architecture + per-workstream design docs / RFCs
