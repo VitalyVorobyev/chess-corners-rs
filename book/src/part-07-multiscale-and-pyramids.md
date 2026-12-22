@@ -1,12 +1,11 @@
 # Part VII: Multiscale pipeline
 
 Parts II–V treated detection mostly as a single-scale operation: one
-call, one image, one response map. In practice, frames vary in scale
-and blur — a chessboard can occupy a small fraction of a large sensor,
-or sit far enough from the camera that the corner pattern is heavily
-blurred. For those cases the `chess-corners` crate offers a
-coarse-to-fine multiscale detector built on top of fixed 2× image
-pyramids.
+call, one image, one response map. When the board's squares are large, most
+of that work is unnecessary: the corners are still there in an image of half
+the size, which has a quarter of the pixels. The multiscale detector finds
+them there and returns to the full image only for a small window around each
+one.
 
 This part describes:
 
@@ -68,8 +67,8 @@ pub trait DenseDetector {
 ```
 
 `DenseDetector` and its two implementors are public re-exports of
-`chess-corners-core`, so the trait is available to downstream crates
-that want to extend the pipeline with a custom response kernel.
+`chess-corners-core`, for callers that drive the stages themselves. The trait
+is sealed: it cannot be implemented outside the crate.
 Subpixel image-domain refinement (saddle-point) is
 **not** part of the trait — it runs detector-agnostically via
 `chess_corners_core::refine_corners_on_image`.
@@ -167,9 +166,7 @@ pub struct PyramidParams {
 The actual type is `#[non_exhaustive]`, so external code should start
 from `PyramidParams::default()` and mutate the public fields.
 
-The default is `num_levels = 1`, `min_size = 128`. If you need more
-coarse-to-fine help on small or blurred boards, `num_levels = 2` or
-`num_levels = 3` is a common starting point.
+The default is `num_levels = 1`, `min_size = 128`: no downsampling.
 
 ### 7.1.3 Reusable buffers
 
@@ -293,7 +290,7 @@ controls duplicate suppression after refinement.
 
 `MultiscaleConfig::pyramid_default()` has 3 levels. Its coarsest level is
 cheaper to scan, but it seeds from a quarter of the resolution and so
-needs larger squares.
+needs squares twice as large.
 
 ### 7.2.2 Multiscale workflow under `Detector::detect`
 
@@ -383,41 +380,19 @@ successive frames to it.
 
 ---
 
-## 7.3 Choosing multiscale configs
+## 7.3 Tuning the pyramid
 
-The behavior of the multiscale detector is driven primarily by
-`MultiscaleConfig` (the value at `DetectorConfig.multiscale`) plus the
-top-level `DetectorConfig.merge_radius`:
+[Choosing a level](part-02-using-the-detector.md#21-choosing-a-level) says when a pyramid
+is worth using. This section covers its parameters, which work the same
+way with both detectors.
 
-- `levels`,
-- `min_size`,
-- `refinement_radius`,
-- `merge_radius` (top-level field).
+### 7.3.1 `levels`
 
-Here are some practical guidelines and starting points. These apply
-equally to both detectors.
-
-### 7.3.1 Single-scale vs multiscale
-
-- **Single-scale**:
-  - Set `cfg.multiscale = MultiscaleConfig::SingleScale`.
-  - The detector runs once at the base resolution and skips coarse
-    refinement.
-  - This is a good choice when:
-    - the chessboard occupies a large portion of the frame,
-    - the board is reasonably sharp, and
-    - you want maximum recall at a fixed scale.
-
-- **Multiscale**:
-  - Use `levels` in the range 2–4 for most use cases.
-  - More levels mean:
-    - coarser initial detection on a smaller image,
-    - more refinement work at the base level,
-    - a different seed/refine tradeoff that should be measured on the
-      target image set.
-
-As a rule of thumb, start with `levels = 3` and adjust only if your
-measurements show a recall or latency problem.
+Each extra level halves the resolution the corners are first looked for in,
+and so doubles the smallest square that is found. `fast()` uses two levels. A
+third suits only large squares (32 px and up on the synthetic boards behind
+that guide) and saves little, since the second level already leaves
+a quarter of the pixels to scan.
 
 ### 7.3.2 `min_size` and pyramid coverage
 
@@ -470,55 +445,21 @@ only the stronger one is kept. `0` turns merging off.
 
 Guidelines:
 
-- Values around 1.5–2.5 pixels are useful starting points for ordinary
-  printed calibration boards.
+- The default, `3.0`, keeps the corners of squares of 4 px and more apart.
 - If your detector tends to produce duplicate corners around the same
   junction (e.g., because the ROI refinement finds multiple close
   maxima), increase `merge_radius`.
-- If you need to preserve nearby but distinct corners (e.g., very
-  fine grids), consider decreasing it slightly.
+- For smaller squares, use half a square.
 
-### 7.3.5 Putting it together
+### 7.3.5 Setting a pyramid
 
-Some example presets:
+```rust
+use chess_corners::{DetectorConfig, MultiscaleConfig};
 
-- **Multiscale ChESS** (squares of about 14 px and up):
-
-  - `DetectorConfig::fast()` — 2 levels, `min_size = 128`,
-    `refinement_radius = 3`, `merge_radius = 3.0`.
-
-  ```rust
-  use chess_corners::DetectorConfig;
-  let cfg = DetectorConfig::fast();
-  ```
-
-- **Custom pyramid depth**:
-
-  ```rust
-  use chess_corners::{DetectorConfig, MultiscaleConfig};
-  let cfg = DetectorConfig::fast()
-      .with_multiscale(MultiscaleConfig::pyramid(4, 64, 4));
-  ```
-
-- **Coarse-to-fine Radon** (blurry / low-contrast large frames):
-
-  - `DetectorConfig::radon_multiscale()` — a 2-level pyramid with the
-    Radon response kernel.
-  - See [Part IV §4.7](part-04-radon-detector.md#47-coarse-to-fine-radon).
-
-- **Single-scale ChESS** (squares of about 7 px and up):
-
-  - `DetectorConfig::balanced()` — no pyramid, minimal memory; the default.
-
-- **Robust small-board detection**:
-
-  - `pyramid_levels = 3–4`, `pyramid_min_size` tuned to a handful of
-    pixels per square (e.g., 64–128), `refinement_radius = 4–5`,
-    `merge_radius = 2.0–3.0`.
-
-Once you’ve chosen parameters that work well for your dataset, you can
-encode them in your `DetectorConfig` for library use or in a CLI config
-JSON for batch experiments.
+// Two levels, no level smaller than 64 px, a wider search window.
+let cfg = DetectorConfig::fast()
+    .with_multiscale(MultiscaleConfig::pyramid(2, 64, 4));
+```
 
 ---
 

@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (retrospective, introduced in v0.3.0)
+Superseded in 2.0.0: the ML refiner was removed ([2.0 API design](../design/api-v2.0.md)). Introduced in v0.3.0.
 
 ## Context
 

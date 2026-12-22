@@ -184,91 +184,55 @@ value (~2.7 µs) is what the table above quotes. See
 `tools/book/opencv_subpix_sweep.py` for the exact measurement
 boundaries.
 
-## 9.8 Whole-pipeline throughput
+## 9.8 Whole-pipeline run time
 
-The per-refiner timings above are the refinement step alone. End-to-end
-detector-plus-refiner wall times on three test images, release build,
-averaged over 10 runs (milliseconds):
+[Choosing a level](part-02-using-the-detector.md#21-choosing-a-level) compares what the
+levels cost and find. `fast()` takes nearly as long as `balanced()`, because
+past the search both do the same work on every corner; `thorough()` takes
+several times as long, and `radon()` several times as long again.
 
-| Config           | Features     | small 720×540 | mid 1200×900 | large 2048×1536 |
-|------------------|--------------|--------------:|-------------:|----------------:|
-| Single-scale     | none         | 3.01          | 4.46         | 26.02           |
-| Single-scale     | simd         | 1.29          | 1.74         | 10.00           |
-| Single-scale     | rayon        | 1.14          | 1.41         |  6.63           |
-| Single-scale     | simd+rayon   | 0.92          | 1.15         |  5.34           |
-| Multiscale (3 l) | none         | 0.63          | 0.70         |  4.87           |
-| Multiscale (3 l) | simd         | 0.40          | 0.42         |  2.77           |
-| Multiscale (3 l) | rayon        | 0.48          | 0.52         |  1.94           |
-| Multiscale (3 l) | simd+rayon   | 0.49          | 0.54         |  1.59           |
+<!-- level-timings:begin -->
+<!-- level-timings:end -->
 
-Observations:
+Where the time goes in a ChESS frame of the three test images (default
+features, saddle-point refiner):
 
-- Refinement dominates: the coarse detect stage takes 0.08–0.75 ms
-  across these sizes; merge is a negligible fraction.
-- The refiners (CenterOfMass, SaddlePoint) add under 1 µs per corner.
+- **The orientation fit** takes a third to a half of the frame and grows with
+  the number of corners. `without_orientation()` removes it.
+- **The response** takes most of the rest: every pixel is visited.
+- **Thresholding and suppression** take about a sixth of the frame without
+  orientation.
+- **The refiner** takes a few percent, about 0.2 µs per corner.
 
-**Feature flag guidance:**
+A Radon frame is almost all response.
 
-- Enable `simd` when you are on nightly Rust and the target supports
-  portable SIMD. It is the largest ChESS speedup in the table above.
-- Add `rayon` for images ≥ 1080p; on the small image in this benchmark,
-  thread overhead can cancel the benefit.
-- Multiscale is faster in this table; single-scale finds smaller squares.
+The [performance page](https://vitalyvorobyev.github.io/chess-corners-rs/performance/)
+has the stage times of each configuration.
 
-### 9.8.1 Whole-image Radon detector
+**Feature flags:**
 
-The Duda-Frese Radon path (`DetectorConfig::radon()`) is an alternative
-detector for frames where ChESS's 16-sample ring does not produce enough
-seeds in the repository fixtures: heavy blur, low contrast, or small
-cells. In this workload the Radon pipeline is several times slower than
-the ChESS pipeline at the same resolution. For large frames,
-`DetectorConfig::radon_multiscale()` can reduce cost by seeding on a
-coarser level before refining in the input image.
+- The default build is the one to start from: the compiler vectorizes the
+  ChESS response on stable Rust.
+- `rayon` pays off on large images. On small ones the threads can cost more
+  than they save.
+- `simd` needs nightly Rust and is not a general speedup: on Apple Silicon a
+  ChESS frame takes about 10% longer with it, a Radon frame about 10% less.
+  Measure it on your target first.
 
-Wall times on the same three test images, release build, averaged
-over 10 runs (milliseconds), 8-core M-class CPU:
+### 9.8.1 How the Radon pipeline uses threads
 
-| Stage              | Features    | small 720×540 | mid 1024×576 | large 2048×1536 | 1920×1080 synth |
-|--------------------|-------------|--------------:|-------------:|----------------:|----------------:|
-| Response only      | none        |               |              |                 | 130.6           |
-| Response only      | rayon       |               |              |                 |  27.9           |
-| Response only      | simd+rayon  |               |              |                 |  28.0           |
-| Full pipeline      | none        |  28.6         |  31.3        | 298             | 162             |
-| Full pipeline      | rayon+simd  |  28.8         |  19.6        | 188             | 162             |
+With the `rayon` feature:
 
-How the Radon pipeline uses the `rayon` and `simd` features:
+1. **The 2× upsampling and the response** run row-parallel.
+2. **The four cumulative sums** are built in parallel with each other. Each is
+   serial inside, because every entry depends on the one before it.
+3. **The box blur, suppression and the peak fit** run row-parallel, with the
+   results concatenated in row order, so the output is deterministic.
 
-1. **`compute_response`** runs row-parallel under `rayon`, with a
-   `Simd<i64, 8>` inner kernel under `simd`. This is the largest
-   effect on the response stage (130.6 → 28.0 ms on the 1920×1080
-   frame).
-2. **`box_blur_inplace`** runs row-parallel under `rayon`; both passes
-   traverse the image row-major.
-3. **`upsample_bilinear_2x`** runs row-parallel, and the four
-   independent cumulative sums are built in parallel with
-   `rayon::join`.
-4. **`merge_corners_simple`** hashes candidates by grid cell, with cells
-   the size of the merge radius, so merging is close to linear in the
-   number of candidates and its memory does not depend on the image size. This matters on synthetic chessboards
-   and low-contrast frames, where Radon emits thousands of candidates.
-5. **NMS and the peak fit** in `detect_peaks_from_radon` run
-   row-parallel under `rayon`, with per-row results concatenated in row
-   order so the output is deterministic.
-
-Caveats and notes:
-
-- Portable SIMD on the inner kernel adds ~50% over scalar
-  single-thread, but stacks weakly with rayon — the loop is
-  memory-bound on M-class CPUs and rayon already saturates DRAM
-  bandwidth. SIMD is the bigger relative win on AVX-512 hosts where
-  the i64 lane width matches natively.
-- The four cumsum directions remain individually serial (each has a
-  prefix-sum data dependency along its direction). Only the
-  inter-direction parallelism via `rayon::join` is added.
-- Small images (`small.png` at 720×540) fall outside the regime
-  where rayon's thread-startup overhead amortizes. The
-  optimization mostly preserves their wall time rather than
-  improving it.
+`merge_corners_simple` hashes candidates by grid cell, with cells the size of
+the merge radius. Its time is close to linear in the number of candidates and
+its memory does not depend on the image size, which matters where Radon emits
+thousands of candidates.
 
 The test `crates/chess-corners/tests/level_contract.rs` bounds recall,
 RMS subpixel error and false corners on boards with exactly known
@@ -299,8 +263,8 @@ sub-pixel biases on real imagery. The useful takeaway is that on
 real calibration frames the three methods agree to within about
 0.25 px, consistent with the distributions in §9.2–9.5.
 
-Wall-time, same dataset: `findChessboardCornersSB` takes ~115 ms
-per frame; our detector takes ~4 ms per frame — a ~30× speedup.
+On the same dataset `findChessboardCornersSB` takes ~115 ms per frame, about
+30 times as long as the ChESS detector.
 
 ## 9.10 Tracing and diagnostics
 
@@ -320,84 +284,17 @@ line, with each span's busy time on its close event.
 When a frame returns fewer corners than expected:
 
 1. Check the `coarse_detect` span's candidate count. If it is zero
-   or very low, the detector failed to seed and no refinement ran.
-   Consider switching `DetectorConfig::strategy` (ChESS ↔ Radon) or
-   lowering `cfg.threshold`.
+   or very low, the detector failed to seed and no refinement ran:
+   see [Part II §2.1.4](part-02-using-the-detector.md#214-missing-and-false-corners).
 2. If seeds are present but most `refine` results are rejected,
    the image refiner's thresholds are firing. Swap it via
    `DetectorConfig::refiner` (`None` keeps the detector's own
    localizer) or relax the specific rejection (e.g. raise
    `SaddlePointConfig.max_offset`).
-3. If accuracy is fine but wall time is large, inspect the `refine`
-   span. Dropping the image refiner (`None` keeps the center of mass or
-   the peak fit) is cheaper per corner, with the accuracy tradeoff
-   shown in §9.2–§9.7.
+3. If accuracy is fine but the frame takes too long, skip the orientation fit
+   when you do not use the axes, or take a faster level (§9.8).
 
-## 9.11 Integration recipes
-
-### Real-time loop, 30+ fps
-
-```rust
-use chess_corners::{Detector, DetectorConfig};
-
-let cfg = DetectorConfig::fast(); // squares of about 14 px and up
-
-let mut detector = Detector::new(cfg)?;
-
-loop {
-    let frame = next_frame();  // your camera source
-    let corners = detector.detect(&frame)?;
-    // ...
-}
-```
-
-`Detector` reuses pyramid scratch buffers across frames.
-
-### Offline calibration, maximum accuracy
-
-For still calibration frames, `SaddlePoint` has the lowest mean error
-among the built-in refiners on clean, blurred and noisy data alike
-(§9.2–§9.4), and on real calibration images (§9.6). The default config
-uses it.
-
-```rust
-use chess_corners::{Detector, DetectorConfig};
-
-let cfg = DetectorConfig::balanced();
-
-let mut detector = Detector::new(cfg)?;
-let corners = detector.detect(&image)?;
-```
-
-### Small cells or heavy defocus — switch detector
-
-```rust
-use chess_corners::{DetectorConfig, Detector};
-
-let cfg = DetectorConfig::radon();
-let mut detector = Detector::new(cfg)?;
-let corners = detector.detect(&image)?;
-```
-
-In the synthetic sweeps, the Radon detector remains usable on smaller
-cells and heavier blur than the default ChESS ring (see
-[Part IV §4.5](part-04-radon-detector.md#45-when-to-pick-chess-vs-radon)).
-
-### Blurry / low-contrast imagery on large frames — Radon multiscale
-
-```rust
-use chess_corners::{DetectorConfig, Detector};
-
-let cfg = DetectorConfig::radon_multiscale();
-let mut detector = Detector::new(cfg)?;
-let corners = detector.detect(&image)?;
-```
-
-Combines the Radon response kernel with the coarse-to-fine pyramid.
-Prefer this over single-scale `radon` when the frame is ≥ 1280×960
-and latency matters.
-
-## 9.12 Reproducing every plot
+## 9.11 Reproducing every plot and table
 
 ```sh
 # Cross-refiner accuracy sweep (Rust), feeds all Part IX plots
@@ -425,7 +322,11 @@ cargo test -p chess-corners --test level_contract -- --nocapture
 # configurations, as one JSON document
 cargo run --release -p chess-corners --example levels_report -- --out levels.json
 
-# Criterion benchmarks (default features = scalar reference); the
+# Write its run times to every published table: the README, §9.8 and the
+# performance page. Measure on an idle machine.
+python3 tools/render_level_timings.py levels.json
+
+# Criterion benchmarks (default features); the
 # *_pipeline benches time the whole detector on the three test images
 cargo bench -p chess-corners        --bench radon_pipeline
 cargo bench -p chess-corners        --bench chess_pipeline

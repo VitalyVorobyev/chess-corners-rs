@@ -72,6 +72,10 @@ pub enum OrientationMethod {
     /// per-corner cost than `RingFit`; the lazy gate keeps the full disk
     /// fit off clean orthogonal corners.
     ///
+    /// [`describe_corners`], and so the detector, runs it on at most 80
+    /// corners per image. When there are more, the 80 with the highest
+    /// response get it and the others get [`Self::RingFit`].
+    ///
     /// Output axes use the same canonical convention as [`Self::RingFit`]
     /// — see the type-level doc comment above and
     /// [`crate::CornerDescriptor`]. When the disk fit is used, each axis

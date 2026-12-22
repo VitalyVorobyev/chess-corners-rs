@@ -108,46 +108,23 @@ impl DetectorConfig {
         Self::from_value(RsDetectorConfig::default())
     }
 
-    /// ChESS seeded at half resolution: the fastest level, for squares of
-    /// about 14 px and up.
-    ///
-    /// It finds at least 99% of the corners of synthetic chessboards with
-    /// squares of 14 px or more, sharp or under Gaussian blur of σ 1.5 px.
-    /// ChArUco boards need larger squares: on real ones it finds 98%, 82%, 5%
-    /// and 3% of the corners at squares of 87, 43, 22 and 11 px, so use
-    /// `DetectorConfig.balanced()` for ChArUco squares below about 80 px. The
-    /// position error is about 0.014 px RMS per axis on sharp images and 0.025 px under
-    /// that blur. The detector scans a quarter of the pixels, plus a small
-    /// window around each corner. JS: `DetectorConfig.fast()`.
+    /// ChESS seeded at half resolution: the fastest level, for chessboard
+    /// squares of about 14 px and up. ChArUco boards need larger squares: see
+    /// <https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-choosing-a-level>.
+    /// JS: `DetectorConfig.fast()`.
     pub fn fast() -> Self {
         Self::from_value(RsDetectorConfig::fast())
     }
 
-    /// ChESS at full resolution: the default level, for squares of about 7 px
-    /// and up.
-    ///
-    /// It finds at least 99% of the corners of synthetic chessboards with
-    /// squares of 7 px or more, sharp or under Gaussian blur of σ 1.5 px.
-    /// ChArUco boards need larger squares: on real ones it finds 99%, 100%,
-    /// 82% and 3% of the corners at squares of 87, 43, 22 and 11 px. The
-    /// position error is about 0.014 px RMS per axis on sharp images and
-    /// 0.025 px under that blur. The detector scans every pixel once.
-    /// JS: `DetectorConfig.balanced()`.
+    /// ChESS at full resolution: the default level, for chessboard squares of
+    /// about 7 px and up. JS: `DetectorConfig.balanced()`.
     pub fn balanced() -> Self {
         Self::from_value(RsDetectorConfig::balanced())
     }
 
-    /// ChESS at double resolution: the slowest level, for squares of about
-    /// 5 px and up.
-    ///
-    /// It finds at least 99% of the corners of synthetic chessboards with
-    /// squares of 5 px or more, sharp or under Gaussian blur of σ 1.5 px.
-    /// ChArUco boards need larger squares: on real ones it finds 96%, 100%,
-    /// 100% and 80% of the corners at squares of 87, 43, 22 and 11 px. The
-    /// position error is about 0.014 px RMS per axis on sharp images and
-    /// 0.035 px under that blur: the extra work finds smaller squares, not
-    /// better positions. The detector processes 4 times the pixels of
-    /// `DetectorConfig.balanced()`. JS: `DetectorConfig.thorough()`.
+    /// ChESS at double resolution: the slowest level, for chessboard squares of
+    /// about 5 px and up. It finds smaller squares, not better positions.
+    /// JS: `DetectorConfig.thorough()`.
     pub fn thorough() -> Self {
         Self::from_value(RsDetectorConfig::thorough())
     }

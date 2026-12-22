@@ -81,22 +81,10 @@ for c in &corners {
 }
 ```
 
-Presets:
-
-| Preset | Detector | Chessboard squares from |
-|--------|----------|-------------------------|
-| `DetectorConfig::fast()` | ChESS, seeded at half resolution | about 14 px |
-| `DetectorConfig::balanced()` (the default) | ChESS at full resolution | about 7 px |
-| `DetectorConfig::thorough()` | ChESS at double resolution, 4× the pixels | about 5 px |
-| `DetectorConfig::chess()` | ChESS at full resolution, no image refiner | |
-| `DetectorConfig::radon()` | Radon at full resolution | |
-| `DetectorConfig::radon_multiscale()` | Radon, 2-level pyramid | |
-
-The square size is the smallest at which the level finds at least 99% of the
-corners of synthetic chessboards, sharp or blurred. ChArUco boards need larger
-squares. A slower level finds smaller squares; it does not place corners more
-accurately. Every preset but `chess()` refines the corners with the
-saddle-point fit.
+`fast()`, `balanced()` and `thorough()` trade run time for how small the
+board's squares may be.
+**[Choosing a level](book/src/part-02-using-the-detector.md#21-choosing-a-level)**
+shows which one your images need.
 
 Switching detector families is a config change; the image refiner
 applies to either:
@@ -138,55 +126,16 @@ Reproduce the overlay with:
 python tools/render_readme_warp_overlays.py
 ```
 
-## Choosing Options
+## Performance
 
-Start with `DetectorConfig::balanced()`, the default. Use
-`DetectorConfig::fast()` when the squares are large enough for it (about
-14 px on a chessboard, 80 px on a ChArUco board), and
-`DetectorConfig::thorough()` when they are too small for the default.
+`fast()` takes nearly as long as `balanced()`, `thorough()` several times as
+long, and the Radon detector several times as long again.
 
-Use the Radon presets when the ChESS ring response does not produce
-enough reliable seeds. The repository has synthetic tests and benchmark
-sections for small cells, blur, and low contrast; those are the cases
-where the Radon ray-sum response was added. The Radon presets refine
-their corners with the saddle-point fit (`ImageRefiner::SaddlePoint`), which
-is more accurate than Radon's own peak fit on synthetic boards and on a
-real calibration set. Treat this as a measured configuration choice, not a
-universal statement about all camera data: validate on your own images
-when the decision matters.
+<!-- level-timings:begin -->
+<!-- level-timings:end -->
 
-Refiner choice is also workload-dependent. The benchmark chapter reports
-the fixture, timing loop, and error metric used for each claim. In that
-fixture, the `SaddlePoint` image refiner has a lower mean error than the
-detectors' own localizers on clean, blurred and noisy frames, at a higher
-cost per corner.
-
-## Performance Snapshot
-
-Wall time for `Detector::detect()` on [`testimages/mid.png`](testimages/mid.png)
-(1024×576), single-thread release build on an M-class CPU. Each config
-uses a threshold tuned to emit the same 77 true X-junctions with zero
-false positives on this image. The median over 50 runs after a
-5-run warmup:
-
-| Config | Corners | Median |
-|--------|--------:|-------:|
-| `DetectorConfig::chess()` | 77 | 4.3 ms |
-| `DetectorConfig::chess()` with `MultiscaleConfig::pyramid_default()` | 77 | 0.8 ms |
-| `DetectorConfig::radon().without_refiner()` | 77 | 32 ms |
-| `DetectorConfig::radon_multiscale().without_refiner()` | 77 | 9.9 ms |
-
-This table is a narrow snapshot, not a cross-dataset ranking. It is
-useful for understanding the cost of each detector, without an image
-refiner, on one clean test image. Reproduce it with:
-
-```bash
-python tools/render_readme_perf.py
-```
-
-The broader benchmark chapter includes blur, noise, cell-size, feature
-flag, and pipeline measurements:
-[Part IX](book/src/part-09-benchmarks.md).
+[Part IX](book/src/part-09-benchmarks.md) covers accuracy under blur and noise,
+where the time goes, the feature flags, and how to measure on your machine.
 
 ## Python
 

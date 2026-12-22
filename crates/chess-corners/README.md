@@ -15,7 +15,7 @@ This crate is the public Rust API:
   `Detector` struct that reuses pyramid and scratch buffers across
   frames
 - optional `image::GrayImage` helpers
-- optional CLI binary and ML-backed refinement pipeline
+- optional CLI binary
 
 `chess-corners-core` and `box-image-pyramid` remain available as
 lower-level sharp tools, but `chess-corners` is the intended
@@ -48,20 +48,14 @@ re-allocate.
 
 ## Presets
 
-| Preset | Detector | Chessboard squares from |
-|--------|----------|-------------------------|
-| `DetectorConfig::fast()` | ChESS, seeded at half resolution | about 14 px |
-| `DetectorConfig::balanced()` (the default) | ChESS at full resolution | about 7 px |
-| `DetectorConfig::thorough()` | ChESS at double resolution, 4× the pixels | about 5 px |
-| `DetectorConfig::chess()` | ChESS at full resolution, no image refiner | |
-| `DetectorConfig::radon()` | Radon at full resolution | |
-| `DetectorConfig::radon_multiscale()` | Radon, 2-level pyramid | |
-
-The square size is the smallest at which the level finds at least 99% of the
-corners of synthetic chessboards, sharp or blurred. ChArUco boards need larger
-squares. A slower level finds smaller squares; it does not place corners more
-accurately. Every preset but `chess()` refines the corners with the
-saddle-point fit.
+- `DetectorConfig::fast()`, `balanced()` (the default) and `thorough()` are the
+  ChESS detector at three levels.
+  [Choosing a level](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-choosing-a-level)
+  shows which one your images need.
+- `DetectorConfig::chess()` is ChESS at full resolution without an image
+  refiner. Every other preset refines the corners with the saddle-point fit.
+- `DetectorConfig::radon()` and `DetectorConfig::radon_multiscale()` are the
+  Radon detector, single-scale and on a 2-level pyramid.
 
 ## Public config shape
 
@@ -77,7 +71,7 @@ use chess_corners::{
 let cfg = DetectorConfig::chess()
     .with_threshold(60.0) // ChESS: absolute floor on the raw response (default 30)
     .with_merge_radius(3.0)
-    .with_multiscale(MultiscaleConfig::pyramid_default())
+    .with_multiscale(MultiscaleConfig::pyramid(2, 128, 3))
     .with_upscale(UpscaleConfig::Fixed(2))
     .with_chess(|c| {
         c.ring = ChessRing::Broad;
