@@ -93,6 +93,10 @@ pub struct DetectionConfig {
     pub image: PathBuf,
     pub output_json: Option<PathBuf>,
     pub output_png: Option<PathBuf>,
+    #[cfg_attr(
+        feature = "tracing",
+        allow(dead_code, reason = "the tracing subscriber sets its own filter")
+    )]
     pub log_level: Option<String>,
     pub detector: DetectorConfig,
 }
