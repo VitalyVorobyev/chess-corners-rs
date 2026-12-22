@@ -7,11 +7,13 @@
 //!
 //! # SAT element type
 //!
-//! Summed-area tables default to `i64`, which leaves far more headroom
-//! than `u32` for normal image sizes. Enable the `radon-sat-u32` crate
-//! feature to switch to `u32`, which halves SAT memory and widens SIMD
-//! lanes at the cost of a ~16 MP image-size cap
-//! (`255 · W · H ≤ u32::MAX`).
+//! The tables hold running sums of `i64` by default. Enable the
+//! `radon-sat-u32` crate feature to switch to `u32`, which halves their
+//! memory. Every entry is a sum along one row, column or diagonal, so
+//! `u32` is exact for working-resolution images up to 16,843,009 pixels
+//! on the longer side (`255 · max(W, H) ≤ u32::MAX`), whatever their
+//! area. The explicit SIMD kernel of the `simd` feature covers the
+//! default element type only.
 
 use serde::{Deserialize, Serialize};
 
@@ -216,6 +218,14 @@ fn upsample_bilinear_2x(src: &[u8], w: usize, h: usize, out: &mut [u8]) {
             row_kernel(iy, row);
         }
     }
+}
+
+/// Largest value the four tables of a `w × h` image can hold: each entry
+/// accumulates one row, column or diagonal, which has at most `max(w, h)`
+/// pixels.
+#[cfg(any(feature = "radon-sat-u32", test))]
+fn max_line_sum(w: usize, h: usize) -> u64 {
+    255u64.saturating_mul(w.max(h) as u64)
 }
 
 #[inline]
@@ -508,7 +518,8 @@ fn sat_to_f32(v: SatElem) -> f32 {
 ///
 /// # Panics
 ///
-/// Panics if `img.len() != w * h`.
+/// Panics if `img.len() != w * h`, and under the `radon-sat-u32` feature if
+/// a working-resolution side exceeds 16,843,009 pixels.
 pub fn radon_response_u8<'a>(
     img: &[u8],
     w: usize,
@@ -529,18 +540,12 @@ pub fn radon_response_u8<'a>(
     let wh = buffers.working_h;
 
     #[cfg(feature = "radon-sat-u32")]
-    {
-        let pixels = (ww as u64) * (wh as u64);
-        let max_sum = 255u64.checked_mul(pixels);
-        assert!(
-            matches!(max_sum, Some(v) if v <= u32::MAX as u64),
-            "radon-sat-u32: 255*W*H ({}*{}) exceeds u32::MAX; \
-             either rebuild without the radon-sat-u32 feature or \
-             downsample the input",
-            ww,
-            wh,
-        );
-    }
+    assert!(
+        max_line_sum(ww, wh) <= u64::from(u32::MAX),
+        "radon-sat-u32: a line sum over a {ww}x{wh} working image can exceed \
+         u32::MAX; either rebuild without the radon-sat-u32 feature or \
+         downsample the input",
+    );
 
     if up > 1 {
         upsample_bilinear_2x_if_needed(img, w, h, up, &mut buffers.working);
@@ -740,6 +745,34 @@ mod tests {
                 assert_eq!(d2[y * w + x], expected, "at ({},{})", x, y);
             }
         }
+    }
+
+    /// On a white image, where every entry is largest, no table exceeds the
+    /// longest line's sum; the bound is reached and is far below the area's.
+    #[test]
+    fn cumsum_entries_are_bounded_by_the_longest_line() {
+        for (w, h) in [(1usize, 40usize), (40, 1), (17, 23), (23, 17), (20, 20)] {
+            let img = vec![255u8; w * h];
+            let mut tables: [Vec<SatElem>; 4] =
+                core::array::from_fn(|_| vec![SatElem::default(); w * h]);
+            let [r, c, d1, d2] = &mut tables;
+            build_cumsums(&img, w, h, r, c, d1, d2);
+            let max = tables.each_ref().map(|t| *t.iter().max().unwrap() as u64);
+            let diagonal = 255 * w.min(h) as u64;
+            assert_eq!(max, [255 * w as u64, 255 * h as u64, diagonal, diagonal]);
+            assert_eq!(max.into_iter().max(), Some(max_line_sum(w, h)));
+        }
+    }
+
+    /// `u32` tables hold 20 MP and 100 MP frames; the limit is a side
+    /// length.
+    #[test]
+    fn u32_tables_are_limited_by_side_not_area() {
+        let fits = |w, h| max_line_sum(w, h) <= u64::from(u32::MAX);
+        assert!(fits(5472, 3648));
+        assert!(fits(2 * 11648, 2 * 8736));
+        assert!(fits(16_843_009, 1) && fits(1, 16_843_009));
+        assert!(!fits(16_843_010, 1) && !fits(1, 16_843_010));
     }
 
     #[test]

@@ -77,7 +77,7 @@ u8 image
 | `rayon` | core, facade | row-parallel R1; parallel X1 descriptor build |
 | `simd` | core, facade | portable-SIMD inner loop in R1 (nightly) |
 | `par_pyramid` | facade, box-image-pyramid | SIMD/rayon in S1 downsample |
-| `radon-sat-u32` | core | u32 SAT element in R2 (memory/lane trade-off) |
+| `radon-sat-u32` | core | u32 SAT element in R2 (half the memory; no explicit SIMD kernel) |
 
 ---
 

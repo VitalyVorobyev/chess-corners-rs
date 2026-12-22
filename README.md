@@ -260,7 +260,7 @@ names it.
 | `par_pyramid` | SIMD/Rayon paths inside `box-image-pyramid` |
 | `tracing` | Structured diagnostic spans |
 | `cli` | Builds the `chess-corners` binary |
-| `radon-sat-u32` | Uses `u32` Radon SATs for lower memory with an input-size cap |
+| `radon-sat-u32` | Uses `u32` Radon SATs, half the memory of the default `i64` |
 
 The `image` feature only wires up in-memory buffer types
 (`GrayImage`, `ImageBuffer`, `Luma`) — it does not enable any

@@ -123,7 +123,7 @@ dependencies:
 | `par_pyramid` | SIMD/Rayon pyramid downsampling |
 | `tracing` | structured diagnostic spans |
 | `cli` | builds the CLI binary |
-| `radon-sat-u32` | lower-memory Radon SATs with an input-size cap |
+| `radon-sat-u32` | `u32` Radon SATs, half the memory of the default `i64` |
 
 Feature combinations are expected to preserve numerical output. Parallel
 paths sort final outputs by stable keys before returning.

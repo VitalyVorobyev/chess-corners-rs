@@ -78,10 +78,12 @@ logic and the lookup pattern are in the Radon response source inside
 
 The default SAT element is `i64`, which handles any image size up to
 host memory. The `radon-sat-u32` crate feature switches to `u32`,
-which halves SAT memory and widens SIMD-friendly lanes. The tradeoff
-is a safe-input cap of `255 · W · H ≤ u32::MAX`, about 16 megapixels.
-The entry point rejects inputs beyond that cap rather than letting
-the SAT wrap silently.
+which halves SAT memory. Every table entry is a sum along a single row,
+column or diagonal, never over an area, so `u32` stays exact while
+`255 · max(W, H) ≤ u32::MAX`: a working-resolution side of up to
+16,843,009 pixels, whatever the area. The entry point panics beyond that
+rather than letting a sum wrap silently. The explicit SIMD kernel of the
+`simd` feature covers the default element type only.
 
 ## 4.3 Working resolution and image upsampling
 
