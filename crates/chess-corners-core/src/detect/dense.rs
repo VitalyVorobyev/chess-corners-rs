@@ -36,7 +36,7 @@ use super::{
             detect_peaks_from_response_with_refine_radius, refine_corners_on_image,
             refine_corners_on_image_with_fallback,
         },
-        response::{chess_response_u8, chess_response_u8_patch, Roi},
+        response::{chess_response_u8_into, chess_response_u8_patch_into, Roi},
     },
     radon::{
         detect::{attach_peak_fit_covariances, retain_above_relative_threshold},
@@ -248,17 +248,20 @@ pub trait DenseDetector: private::Sealed {
     }
 }
 
-/// Reusable scratch for [`ChessDetector`]. Wraps an owned
-/// [`ResponseMap`]; the ChESS response kernel currently allocates its
-/// output, and this struct keeps the latest map alive so the trait's
-/// `Response<'a> = &'a ResponseMap` can borrow it across the two
-/// stages.
+/// Reusable scratch for [`ChessDetector`]: the response maps the trait's
+/// `Response<'a> = &'a ResponseMap` borrows across the two stages. A map's
+/// allocation is kept and reused while the frames (or patches) fit in it.
 #[derive(Debug, Default)]
 #[non_exhaustive]
 pub struct ChessBuffers {
     /// Dense ChESS response from the most recent
     /// [`ChessDetector::compute_response`] call.
     pub response: ResponseMap,
+    /// Response of the most recent
+    /// [`ChessDetector::compute_response_patch`](DenseDetector::compute_response_patch)
+    /// call. Separate from `response`, so patches do not shrink the
+    /// full-frame map between two frames.
+    patch: ResponseMap,
 }
 
 /// Zero-sized [`DenseDetector`] implementor for the ChESS kernel.
@@ -286,14 +289,8 @@ impl DenseDetector for ChessDetector {
         params: &Self::Params,
         buffers: &'a mut Self::Buffers,
     ) -> Self::Response<'a> {
-        // chess_response_u8 returns an owned ResponseMap. Swap it into
-        // the buffer so the borrow returned to the caller lives as long
-        // as `buffers`. The previous map (likely from the prior frame)
-        // is dropped; its backing Vec capacity is reclaimed at next
-        // allocation. A future `chess_response_u8_into(.., &mut Vec)`
-        // helper could keep the allocation, but the snapshot-pinned
-        // numerical contract has to stay bit-identical first.
-        buffers.response = chess_response_u8(view.data, view.width, view.height, params);
+        let map = &mut buffers.response;
+        chess_response_u8_into(view.data, view.width, view.height, params, map);
         &buffers.response
     }
 
@@ -325,11 +322,14 @@ impl DenseDetector for ChessDetector {
             x1.max(0) as usize,
             y1.max(0) as usize,
         );
-        buffers.response = match roi_obj {
-            Some(r) => chess_response_u8_patch(base.data, base.width, base.height, params, r),
-            None => ResponseMap::default(),
-        };
-        &buffers.response
+        let map = &mut buffers.patch;
+        match roi_obj {
+            Some(roi) => {
+                chess_response_u8_patch_into(base.data, base.width, base.height, params, roi, map);
+            }
+            None => *map = ResponseMap::default(),
+        }
+        map
     }
 
     fn roi_border(&self, params: &Self::Params) -> i32 {

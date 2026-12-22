@@ -35,8 +35,8 @@ Feature flags:
   library.
 - `rayon` – parallelize response computation over image rows and the
   refinement of large corner sets.
-- `simd` – portable-SIMD acceleration of the response kernel
-  (nightly only).
+- `simd` – explicit portable-SIMD response kernels (nightly only). The
+  compiler vectorizes the ChESS response without it.
 - `tracing` – emit structured spans around response and detector code
   for profiling.
 

@@ -9,6 +9,10 @@ use crate::{ChessParams, ResponseMap};
 #[cfg(feature = "tracing")]
 use tracing::instrument;
 
+/// Response pixels [`detect_peaks_from_response_with_refine_radius`] tests
+/// against the threshold together: it skips a block with none above.
+const SCAN_BLOCK: usize = 32;
+
 /// Compute corners starting from an 8-bit grayscale image.
 ///
 /// This is a convenience that combines:
@@ -143,25 +147,33 @@ pub fn detect_peaks_from_response_with_refine_radius(
     let mut corners = Vec::new();
 
     for y in border..(h - border) {
-        for x in border..(w - border) {
-            let v = resp.at(x, y);
-            if v <= thr {
+        let row = &resp.data[y * w + border..(y + 1) * w - border];
+        for (block, values) in row.chunks(SCAN_BLOCK).enumerate() {
+            // Without an early exit, so that the compiler vectorizes it.
+            if values.iter().fold(true, |none, &v| none & (v <= thr)) {
                 continue;
             }
+            for (i, &v) in values.iter().enumerate() {
+                if v <= thr {
+                    continue;
+                }
+                let x = border + block * SCAN_BLOCK + i;
 
-            // Local maximum in NMS window
-            if !is_local_max(resp.data(), resp.w, resp.h, x, y, nms_r, v) {
-                continue;
+                // Local maximum in NMS window
+                if !is_local_max(resp.data(), resp.w, resp.h, x, y, nms_r, v) {
+                    continue;
+                }
+
+                // Reject isolated pixels: require a minimum number of positive
+                // neighbors in the same NMS window.
+                let cluster_size =
+                    count_positive_neighbors(resp.data(), resp.w, resp.h, x, y, nms_r);
+                if cluster_size < params.min_cluster_size {
+                    continue;
+                }
+
+                corners.push(Corner::new(x as f32, y as f32, v));
             }
-
-            // Reject isolated pixels: require a minimum number of positive
-            // neighbors in the same NMS window.
-            let cluster_size = count_positive_neighbors(resp.data(), resp.w, resp.h, x, y, nms_r);
-            if cluster_size < params.min_cluster_size {
-                continue;
-            }
-
-            corners.push(Corner::new(x as f32, y as f32, v));
         }
     }
 
@@ -295,6 +307,61 @@ mod tests {
             }
         }
         img
+    }
+
+    /// Skipping blocks below the threshold changes nothing: the peaks are
+    /// those of a scan that tests every pixel, for sparse and dense maps,
+    /// any row remainder and responses that are not a number.
+    #[test]
+    fn peaks_match_a_scan_of_every_pixel() {
+        let mut state = 1u64;
+        let mut next = || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state >> 32
+        };
+        let params = ChessParams {
+            threshold: 30.0,
+            ..ChessParams::default()
+        };
+        let border = (params.ring_radius() + params.nms_radius) as usize;
+        let mut found = 0;
+        for one_in in [1, 4, 40, 400] {
+            for w in 2 * border + 1..2 * border + 2 * SCAN_BLOCK + 3 {
+                let h = 2 * border + 9;
+                let value = |_| match next() {
+                    v if v % one_in != 0 => -((v % 100) as f32),
+                    v if v % 97 == 0 => f32::NAN,
+                    v => (v % 61) as f32,
+                };
+                let resp = ResponseMap::new(w, h, (0..w * h).map(value).collect());
+
+                let mut expected = Vec::new();
+                for y in border..h - border {
+                    for x in border..w - border {
+                        let v = resp.at(x, y);
+                        let r = params.nms_radius as i32;
+                        let above = v > params.threshold || v.is_nan();
+                        if above
+                            && is_local_max(resp.data(), w, h, x, y, r, v)
+                            && count_positive_neighbors(resp.data(), w, h, x, y, r)
+                                >= params.min_cluster_size
+                        {
+                            expected.push([x as f32, y as f32, v].map(f32::to_bits));
+                        }
+                    }
+                }
+                let peaks = detect_peaks_from_response_with_refine_radius(&resp, &params, 0);
+                let peaks: Vec<_> = peaks
+                    .iter()
+                    .map(|c| [c.x, c.y, c.strength].map(f32::to_bits))
+                    .collect();
+                assert_eq!(peaks, expected, "{w}x{h}, one in {one_in}");
+                found += peaks.len();
+            }
+        }
+        assert!(found > 100, "{found} peaks");
     }
 
     /// A peak the primary refiner accepts keeps the primary's result; a peak

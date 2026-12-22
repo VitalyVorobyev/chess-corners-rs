@@ -30,21 +30,20 @@
 //!   over image rows, and the subpixel refinement (with its position
 //!   covariance) of large corner sets, using the `rayon` crate. Does not
 //!   change numerical results.
-//! - `simd` – enables a SIMD‑accelerated inner loop for the ChESS response
-//!   kernel, based on `portable_simd`. Requires a nightly compiler; the
-//!   scalar path remains the reference implementation.
+//! - `simd` – explicit `portable_simd` kernels for the ChESS and Radon
+//!   responses. Requires a nightly compiler. The ChESS kernel needs it
+//!   least: without the feature, the compiler already vectorizes it.
 //! - `tracing` – emits structured spans around response and detector functions
 //!   using the [`tracing`](https://docs.rs/tracing) ecosystem, useful for
 //!   profiling and diagnostics.
 //!
 //! Feature combinations:
 //!
-//! - no features / `std` only – single‑threaded scalar implementation.
-//! - `rayon` – same scalar math, but rows and corners are processed in
-//!   parallel.
-//! - `simd` – single‑threaded, but the inner ring computation is vectorized.
-//! - `rayon + simd` – rows are processed in parallel *and* each row uses the
-//!   SIMD‑accelerated inner loop.
+//! - no features / `std` only – single‑threaded; the compiler vectorizes the
+//!   ChESS response loops for the target.
+//! - `rayon` – the same kernels, with rows and corners processed in parallel.
+//! - `simd` – single‑threaded, with the explicit SIMD response kernels.
+//! - `rayon + simd` – the explicit SIMD kernels on rows processed in parallel.
 //!
 //! The detector is independent of `rayon`/`simd`, and `tracing`
 //! only adds observability; none of these features change the numerical

@@ -44,7 +44,8 @@ bench gate) also feeds the site's performance page
 
 ## Measured baseline (synthetic 8-bit boards, criterion median, single thread)
 
-**PERF-01 — ChESS response kernel (scalar vs SIMD, after PERF-10):**
+**PERF-01 — ChESS response kernel (scalar vs SIMD, after PERF-10 and before
+PERF-20, which replaced the scalar kernel):**
 
 | size | scalar | SIMD | speedup |
 |------|--------|------|---------|
@@ -85,11 +86,33 @@ bench gate) also feeds the site's performance page
 - **PERF-11 (evaluated — keeping nightly `std::simd`):** a spike ported the
   kernel to `wide` and `pulp` (both stable), bit-exact vs scalar on
   aarch64/NEON. `wide` regressed to 571 Mpix/s — 1.9× below the nightly path
-  (1101) and below scalar autovec (745) — because `wide` 1.5 has no first-class
+  (1101) and below a scalar autovec spike (745) — because `wide` 1.5 has no first-class
   NEON for >128-bit types; `pulp` cannot express the pyramid `(a+b+c+d+2)>>2`
   bit-exactly (no runtime-width integer shift). x86 portable builds were SSE2
   for both. **Decision: nightly `simd` stays the optional high-performance path;
   the stable scalar/autovec build is the supported portable baseline.**
+- **PERF-20 (done): the stable ChESS kernel vectorizes.** The per-pixel ring
+  gather became loops along the ring rows, in blocks of 128 pixels: an `i16`
+  pass per quarter-turn group of four ring rows, one for the cross, one `f32`
+  pass. Safe code, bit-identical. On Apple Silicon (loaded machine,
+  interleaved runs) the kernel is **about 10×** the old one single-threaded and
+  1.3–1.7× the nightly `simd` kernel; `rayon` gains about 4× at 512² and up.
+  What the vectorizer needs, measured on Rust 1.91 and 1.100:
+  - each row slice a separate binding re-sliced to one length; an array of
+    slices indexed in the loop keeps the bounds checks (3× slower), and a
+    per-pixel closure over it does not vectorize at all;
+  - `f32` outside the integer loops: one fused loop is as fast on NEON but
+    gets 4 lanes instead of 8 on SSE2.
+  x86-64 (baseline SSE2) was checked by code inspection only: 8 lanes, and
+  `llvm-mca` puts it near 10× the old loop. `wasm32` gains 1.2×; with
+  `simd128`, which the npm build does not enable, the new kernel is 4× the
+  old plain one.
+- With the kernel this fast, one rayon job per row cost more than it saved
+  below 512²: a job now holds at least 40 000 pixels, and smaller images run
+  sequentially.
+- **`simd` no longer pays for ChESS on aarch64**: `compute_row_range_simd` is
+  slower than the default kernel there. Whether it is still worth keeping
+  depends on a native x86-64 measurement (`PERF-21`).
 - The u32-SAT win (~9–16%) **collapses toward noise at upsample=2**, proving SAT
   construction is *not* the upsample=2 bottleneck — per-output-pixel angular
   sampling is. Aim SAT SIMD prefix-sum at upsample=1; target angular sampling
@@ -97,6 +120,8 @@ bench gate) also feeds the site's performance page
 - NMS is **sub-quadratic**, not O(n²): a 64× window-area increase (r=1→8) costs
   only 2.15×. The O(W·H) threshold/max scan dominates the ~766 µs floor
   (`is_local_max` early-exits on slopes). Any NMS win must target the full scan.
+  The scan now skips blocks of 32 pixels with none above the threshold
+  (`PERF-20`): 3.4× at r=1 and 1.3× at r=8 on the `nms_scaling` map.
 - **DiskFit is not a flat 47× tax** (`PERF-12`): the full disk (~47× RingFit) is
   paid only on genuinely warped corners. On typical soft, near-90° corners the
   lazy gate short-circuits to RingFit (≈ 0.73 µs), so default-path overhead is
@@ -104,8 +129,9 @@ bench gate) also feeds the site's performance page
 
 ## Allocation audit (`PERF-06`)
 
-Hot paths are allocation-free per corner (response kernels write into reused
-detector buffers). The multiscale coarse-to-fine loop allocates two small
+Hot paths are allocation-free per corner. The ChESS response map is reused from
+frame to frame and rewritten in full, border zeros included, without a clear
+(about 4% of the response time); patches have their own map. The multiscale coarse-to-fine loop allocates two small
 `Vec<Corner>` per seed (`multiscale.rs`), but per-seed `compute_response_patch`
 dominates that cost. **Verdict: keep as-is;** adding `*_into` buffer-returning
 variants is a low-value follow-up (`PERF-13`), taken only if a flamegraph later
