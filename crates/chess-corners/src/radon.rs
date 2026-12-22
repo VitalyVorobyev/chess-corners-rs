@@ -21,7 +21,7 @@
 use chess_corners_core::{radon_response_u8, ImageView, RadonBuffers, ResponseMap};
 
 use crate::config::DetectorConfig;
-use crate::error::ChessError;
+use crate::error::{image_dims, ChessError};
 use crate::upscale::{self, UpscaleBuffers};
 
 /// Compute the whole-image Radon response heatmap from a raw
@@ -47,15 +47,7 @@ pub fn radon_heatmap_u8(
 ) -> Result<ResponseMap, ChessError> {
     cfg.upscale.validate()?;
 
-    let src_w = width as usize;
-    let src_h = height as usize;
-    let expected = src_w * src_h;
-    if img.len() != expected {
-        return Err(ChessError::DimensionMismatch {
-            expected,
-            actual: img.len(),
-        });
-    }
+    let (src_w, src_h) = image_dims(img, width, height)?;
     let view = ImageView::from_u8_slice(src_w, src_h, img).expect("dimensions were checked above");
 
     let factor = cfg.upscale.effective_factor();

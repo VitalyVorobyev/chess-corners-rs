@@ -39,8 +39,9 @@ typedef enum cc_status {
    */
   CC_ERR_UPSCALE,
   /**
-   * The configuration was invalid (e.g. an enum tag was out of range, or
-   * a known noise σ was negative or not finite).
+   * The configuration was invalid (e.g. an enum tag was out of range, a
+   * Radon threshold was above `1`, or a known noise σ was negative or not
+   * finite).
    */
   CC_ERR_INVALID_CONFIG,
   /**
@@ -122,8 +123,9 @@ typedef struct cc_config {
    */
   cc_strategy_t strategy;
   /**
-   * Acceptance threshold. ChESS reads it as an absolute response floor;
-   * Radon as a fraction of the per-frame maximum.
+   * Acceptance threshold, finite and `>= 0`. ChESS reads it as an
+   * absolute response floor; Radon as a fraction (at most `1`) of the
+   * per-frame maximum.
    */
   float threshold;
   /**
@@ -131,7 +133,8 @@ typedef struct cc_config {
    */
   uint32_t nms_radius;
   /**
-   * Minimum positive-response neighbours required to accept a candidate.
+   * Minimum positive-response neighbours required to accept a candidate:
+   * at most the `(2·nms_radius + 1)² − 1` the window holds.
    */
   uint32_t min_cluster_size;
   /**
@@ -153,6 +156,7 @@ typedef struct cc_config {
    * Cross-level duplicate-suppression radius in base-image pixels.
    * After coarse-level seeds are refined into the base image, refined
    * positions within this radius are merged into one output corner.
+   * Finite and `>= 0`; `0` turns merging off.
    */
   float merge_radius;
   /**

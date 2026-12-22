@@ -240,8 +240,9 @@ safe to start from any preset and set only what you need.
 upscaling (the explicit off-state), or `2`/`3`/`4` to bilinearly upscale
 the input by that factor before detection; output coordinates are rescaled
 back to the input pixel frame. Any other value (including `1`) is rejected
-with `CC_ERR_UPSCALE`. An unknown enum tag in any field is rejected with
-`CC_ERR_INVALID_CONFIG`. In both cases `cc_detect_u8` returns the status
+with `CC_ERR_UPSCALE`. An unknown enum tag in any field, or a value that
+makes no sense (such as a Radon `threshold` above `1` or a negative
+`merge_radius`), is rejected with `CC_ERR_INVALID_CONFIG`. In both cases `cc_detect_u8` returns the status
 without allocating a result — invalid configuration never panics or reads
 past the struct.
 

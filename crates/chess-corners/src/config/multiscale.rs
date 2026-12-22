@@ -26,6 +26,8 @@ pub enum MultiscaleConfig {
         levels: u8,
         /// Minimum short-edge length of a pyramid level, in pixels. The
         /// pyramid stops once the next level would fall below this size.
+        /// An image with no room for a second level is detected at full
+        /// resolution, as under `SingleScale`.
         #[cfg_attr(feature = "schemars", schemars(extend("x-unit" = "px")))]
         min_size: usize,
         /// ROI half-radius at the coarse level used to refine each seed

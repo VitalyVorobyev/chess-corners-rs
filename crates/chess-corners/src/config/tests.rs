@@ -3,6 +3,7 @@ use chess_corners_core::{
 };
 
 use crate::upscale::UpscaleConfig;
+use crate::{ChessError, Detector};
 
 use super::{
     ChessConfig, ChessRing, DetectionStrategy, DetectorConfig, ImageRefiner, MultiscaleConfig,
@@ -529,4 +530,195 @@ fn multiscale_config_pyramid_default_equals_literal() {
             refinement_radius: 3
         }
     );
+}
+
+// ---------------------------------------------------------------------------
+// Validation
+// ---------------------------------------------------------------------------
+
+fn error_of(cfg: DetectorConfig) -> String {
+    let err = cfg.validate().expect_err("config must be rejected");
+    // The detector rejects it too, and keeps its config on a failed swap.
+    assert!(Detector::new(cfg).is_err());
+    let mut detector = Detector::with_default();
+    assert!(detector.set_config(cfg).is_err());
+    assert_eq!(*detector.config(), DetectorConfig::default());
+    err.to_string()
+}
+
+fn with_saddle(f: impl FnOnce(&mut SaddlePointConfig)) -> DetectorConfig {
+    let mut saddle = SaddlePointConfig::default();
+    f(&mut saddle);
+    DetectorConfig::chess().with_refiner(ImageRefiner::SaddlePoint(saddle))
+}
+
+#[test]
+fn presets_are_valid() {
+    for cfg in [
+        DetectorConfig::default(),
+        DetectorConfig::chess(),
+        DetectorConfig::chess_multiscale(),
+        DetectorConfig::radon(),
+        DetectorConfig::radon_multiscale(),
+    ] {
+        cfg.validate().unwrap();
+        cfg.with_refiner(ImageRefiner::saddle_point())
+            .validate()
+            .unwrap();
+    }
+}
+
+#[test]
+fn threshold_must_be_finite_and_non_negative() {
+    for base in [DetectorConfig::chess(), DetectorConfig::radon()] {
+        for bad in [-1.0, f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            let cfg = base.with_threshold(bad);
+            assert!(matches!(
+                cfg.validate(),
+                Err(ChessError::InvalidThreshold(_))
+            ));
+            assert!(error_of(cfg).contains("threshold must be finite and >= 0"));
+        }
+        for good in [0.0, 0.5, 1.0] {
+            base.with_threshold(good).validate().unwrap();
+        }
+    }
+}
+
+/// The ChESS default threshold carried over to Radon is rejected with a
+/// message that names both readings of the field.
+#[test]
+fn radon_threshold_must_be_a_fraction() {
+    let cfg = DetectorConfig::chess().with_radon(|_| {});
+    assert_eq!(cfg.threshold, 30.0);
+    assert!(matches!(
+        cfg.validate(),
+        Err(ChessError::RadonThresholdAboveOne(t)) if t == 30.0
+    ));
+    let message = error_of(cfg);
+    for part in [
+        "threshold 30",
+        "fraction in [0, 1] of the frame's maximum",
+        "ChESS",
+        "absolute response floor",
+    ] {
+        assert!(message.contains(part), "{message}");
+    }
+    cfg.with_threshold(0.28).validate().unwrap();
+    // The same value is an ordinary ChESS floor.
+    cfg.with_chess(|_| {}).validate().unwrap();
+}
+
+#[test]
+fn pyramid_needs_a_level() {
+    let cfg =
+        |levels| DetectorConfig::chess().with_multiscale(MultiscaleConfig::pyramid(levels, 128, 3));
+    assert!(matches!(
+        cfg(0).validate(),
+        Err(ChessError::ZeroPyramidLevels)
+    ));
+    assert!(error_of(cfg(0)).contains("levels must be >= 1"));
+    cfg(1).validate().unwrap();
+    // Zero is an ordinary value for the other two pyramid fields.
+    DetectorConfig::chess()
+        .with_multiscale(MultiscaleConfig::pyramid(3, 0, 0))
+        .validate()
+        .unwrap();
+}
+
+#[test]
+fn merge_radius_must_be_finite_and_non_negative() {
+    let base = DetectorConfig::chess();
+    for bad in [-0.5, f32::NAN, f32::INFINITY] {
+        let cfg = base.with_merge_radius(bad);
+        assert!(matches!(
+            cfg.validate(),
+            Err(ChessError::InvalidMergeRadius(_))
+        ));
+        assert!(error_of(cfg).contains("merge_radius"));
+    }
+    for good in [0.0, 1e-3, 3.0] {
+        base.with_merge_radius(good).validate().unwrap();
+    }
+}
+
+#[test]
+fn cluster_size_must_fit_the_suppression_window() {
+    let cfg = |nms_radius, min_cluster_size| {
+        DetectorConfig::chess().with_detection(|d| {
+            d.nms_radius = nms_radius;
+            d.min_cluster_size = min_cluster_size;
+        })
+    };
+    for (nms_radius, window) in [(0, 0), (1, 8), (2, 24)] {
+        cfg(nms_radius, window).validate().unwrap();
+        let bad = cfg(nms_radius, window + 1);
+        assert!(matches!(
+            bad.validate(),
+            Err(ChessError::UnreachableClusterSize { .. })
+        ));
+        assert!(error_of(bad).contains("min_cluster_size"));
+    }
+    cfg(u32::MAX, u32::MAX).validate().unwrap();
+}
+
+/// With suppression off and no cluster requirement the detector runs.
+#[test]
+fn zero_nms_radius_detects_without_a_cluster_size() {
+    let img = chess_corners_testutil::aa_chessboard(96, 12, (0.0, 0.0), 20, 220);
+    let cfg = DetectorConfig::chess().with_detection(|d| {
+        d.nms_radius = 0;
+        d.min_cluster_size = 0;
+    });
+    let corners = Detector::new(cfg).unwrap().detect_u8(&img, 96, 96).unwrap();
+    assert!(!corners.is_empty());
+}
+
+#[test]
+fn localizer_and_refiner_tuning_is_checked() {
+    let cfg = |radius| DetectorConfig::chess().with_chess(|c| c.center_of_mass.radius = radius);
+    assert!(matches!(
+        cfg(-1).validate(),
+        Err(ChessError::InvalidCenterOfMassRadius(-1))
+    ));
+    assert!(error_of(cfg(-1)).contains("center_of_mass radius"));
+    cfg(0).validate().unwrap();
+
+    for radius in [0, -2] {
+        let cfg = with_saddle(|s| s.radius = radius);
+        assert!(matches!(
+            cfg.validate(),
+            Err(ChessError::InvalidSaddlePointRadius(r)) if r == radius
+        ));
+        assert!(error_of(cfg).contains("saddle_point radius"));
+    }
+    with_saddle(|s| s.radius = 1).validate().unwrap();
+
+    type Field = fn(&mut SaddlePointConfig) -> &mut f32;
+    let fields: [(&str, Field); 3] = [
+        ("det_margin", |s| &mut s.det_margin),
+        ("max_offset", |s| &mut s.max_offset),
+        ("min_abs_det", |s| &mut s.min_abs_det),
+    ];
+    for (name, field) in fields {
+        for bad in [-1.0, f32::NAN, f32::INFINITY] {
+            let message = error_of(with_saddle(|s| *field(s) = bad));
+            assert!(message.contains(name), "{message}");
+        }
+        with_saddle(|s| *field(s) = 0.0).validate().unwrap();
+    }
+}
+
+/// Values documented as clamped stay valid.
+#[test]
+fn clamped_radon_values_are_accepted() {
+    for (ray_radius, image_upsample) in [(0, 0), (0, 7), (4, 3)] {
+        DetectorConfig::radon()
+            .with_radon(|r| {
+                r.ray_radius = ray_radius;
+                r.image_upsample = image_upsample;
+            })
+            .validate()
+            .unwrap();
+    }
 }

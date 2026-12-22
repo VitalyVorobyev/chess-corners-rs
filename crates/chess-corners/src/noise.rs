@@ -1,6 +1,6 @@
 //! Per-image pixel-noise estimate.
 
-use crate::ChessError;
+use crate::error::{image_dims, ChessError};
 
 /// Estimate the standard deviation of an 8-bit grayscale image's pixel
 /// noise, in gray levels.
@@ -37,14 +37,7 @@ pub fn estimate_noise_sigma_u8(
     width: u32,
     height: u32,
 ) -> Result<Option<f32>, ChessError> {
-    let (w, h) = (width as usize, height as usize);
-    let expected = w * h;
-    if img.len() != expected {
-        return Err(ChessError::DimensionMismatch {
-            expected,
-            actual: img.len(),
-        });
-    }
+    let (w, h) = image_dims(img, width, height)?;
     Ok(chess_corners_core::estimate_noise_sigma_u8(img, w, h))
 }
 

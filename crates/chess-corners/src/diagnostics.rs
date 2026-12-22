@@ -34,7 +34,7 @@ pub use crate::radon::radon_heatmap_u8;
 #[cfg(feature = "image")]
 pub use crate::radon::radon_heatmap_image;
 
-use crate::error::ChessError;
+use crate::error::{image_dims, ChessError};
 use crate::Detector;
 
 /// Detector-bound accessor for the diagnostic outputs in this module.
@@ -89,15 +89,7 @@ impl<'a> DetectorDiagnostics<'a> {
         width: u32,
         height: u32,
     ) -> Result<ResponseMap, ChessError> {
-        let w = width as usize;
-        let h = height as usize;
-        let expected = w * h;
-        if img.len() != expected {
-            return Err(ChessError::DimensionMismatch {
-                expected,
-                actual: img.len(),
-            });
-        }
+        let (w, h) = image_dims(img, width, height)?;
         let params = self.detector.config().chess_params();
         Ok(chess_response_u8(img, w, h, &params))
     }

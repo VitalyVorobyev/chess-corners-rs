@@ -44,7 +44,8 @@ use crate::{
 /// Radon; the Radon geometry under ChESS) are ignored.
 ///
 /// Returns [`cc_status::CC_ERR_INVALID_CONFIG`] on an unknown enum tag and
-/// [`cc_status::CC_ERR_UPSCALE`] on an invalid `upscale_factor`.
+/// [`cc_status::CC_ERR_UPSCALE`] on an invalid `upscale_factor`. The other
+/// values are checked by `Detector::new` (see [`map_error`]).
 pub(crate) fn to_detector_config(cfg: &cc_config) -> Result<DetectorConfig, cc_status> {
     let orientation_method: Option<OrientationMethod> = match cfg.orientation_method {
         CC_ORIENTATION_RING_FIT => Some(OrientationMethod::RingFit),
