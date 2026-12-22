@@ -10,7 +10,7 @@
 // of the helpers, so unused-item warnings are expected per binary.
 #![allow(dead_code)]
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use image::ImageReader;
 
@@ -18,13 +18,9 @@ use image::ImageReader;
 /// crate manifest. Returns `None` (so the caller can skip the case) when the
 /// file is missing or cannot be decoded.
 pub fn load_test_image(name: &str) -> Option<(Vec<u8>, u32, u32)> {
-    let mut path: PathBuf = std::env::var_os("CARGO_MANIFEST_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| Path::new(".").to_path_buf());
-    path.push("..");
-    path.push("..");
-    path.push("testimages");
-    path.push(name);
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../testimages")
+        .join(name);
     let img = ImageReader::open(&path).ok()?.decode().ok()?.to_luma8();
     let (w, h) = (img.width(), img.height());
     Some((img.into_raw(), w, h))

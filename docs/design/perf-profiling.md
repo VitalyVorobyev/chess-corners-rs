@@ -13,13 +13,19 @@ bench gate) also feeds the site's performance page
 ## Tooling
 
 - **Criterion benches:** `chess-corners-core/benches/{chess_response,radon_response,refiners,descriptor_fit,nms_scaling}.rs`;
-  `chess-corners/benches/{upscale,chess_pipeline,radon_pipeline}.rs`;
+  `chess-corners/benches/{upscale,chess_pipeline,radon_pipeline,noise_estimate,levels}.rs`;
   `box-image-pyramid/benches/pyramid_perf.rs`. Shared fixtures from
   `benches/common/` (see `SOLID-01`).
 - **Flamegraph/profiling:** `tools/profile.sh` wraps `cargo-flamegraph` + `samply`
   over the `profile_target` example (`chess` / `radon` / `refiner` modes).
-- **Accuracy guard:** `chess-corners/tests/perf_accuracy_guard.rs` (corner-position
-  error unchanged; parallel results sorted by stable keys).
+- **Accuracy guard:** `chess-corners/tests/level_contract.rs` (recall at each
+  level's smallest cell, RMS error and false-corner bounds, on boards with exact
+  corners).
+- **Speed and accuracy together:** the `levels_report` example writes one JSON
+  with run time, recall, false corners and localization error of the same named
+  configurations; `tools/refiner_robustness/real_validation/levels.py` does the
+  same on the private real dataset. The levels are defined once, in
+  `chess-corners/tests/common/levels.rs`.
 - **CI gate (`PERF-08`):** `tools/perf/{gate.py,gated-benches.json}` +
   `.github/workflows/bench-gate.yml` — same-runner PR-head-vs-merge-base `critcmp`
   over curated low-variance ids, fail on >2% median drift. Baseline snapshot
@@ -107,8 +113,8 @@ flags those allocations.
 
 ## Accuracy/perf guard (≤2% p95 drift)
 
-Every optimization must pass `perf_accuracy_guard.rs` (corner-position error
-unchanged; determinism) and a p95 latency guard: regressions beyond 2% p95 fail.
+Every optimization must pass `level_contract.rs` (recall, localization error and
+false corners per level) and `determinism.rs`, and a p95 latency guard: regressions beyond 2% p95 fail.
 
 ---
 

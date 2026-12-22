@@ -1,4 +1,4 @@
-//! Chessboards with exactly known corners, rendered by exact integration.
+//! Chessboards with exactly known corners, rendered without sampling error.
 //!
 //! A [`Lattice`] places the corners; two image formations render it:
 //!
@@ -55,11 +55,51 @@ impl Lattice {
     /// The corner nearest to `(x, y)`.
     pub fn nearest_corner(&self, x: f32, y: f32) -> (f32, f32) {
         let g = Geometry::new(self);
-        let (dx, dy) = (f64::from(x) - g.origin[0], f64::from(y) - g.origin[1]);
-        let k = (g.grad[0][0] * dx + g.grad[0][1] * dy).round();
-        let m = (g.grad[1][0] * dx + g.grad[1][1] * dy).round();
-        let (cx, cy) = g.corner(k, m);
-        (cx as f32, cy as f32)
+        let (x, y) = (f64::from(x), f64::from(y));
+        let (k, m) = (g.u(0, x, y).round(), g.u(1, x, y).round());
+        // The nearest corner is within cell/√2 of the point, which spans
+        // (1/√2)/sin(axis_angle) lattice units along each axis; rounding adds
+        // up to ½. That is one neighbour for axes 45°..135° apart.
+        let sin = f64::from(self.axis_angle).sin();
+        let reach = (0.5 + core::f64::consts::FRAC_1_SQRT_2 / sin).floor() as i32;
+        let mut best = (f64::INFINITY, (0.0, 0.0));
+        for dk in -reach..=reach {
+            for dm in -reach..=reach {
+                let (cx, cy) = g.corner(k + f64::from(dk), m + f64::from(dm));
+                let d = (cx - x).hypot(cy - y);
+                if d < best.0 {
+                    best = (d, (cx, cy));
+                }
+            }
+        }
+        (best.1 .0 as f32, best.1 .1 as f32)
+    }
+
+    /// Every corner of a `size × size` image at least `margin` px inside its
+    /// outermost pixel centres (`margin <= x, y <= size − 1 − margin`; a
+    /// negative margin reaches outside the image), ordered along `e1` then
+    /// `e2`.
+    pub fn corners_within(&self, size: usize, margin: f32) -> Vec<(f32, f32)> {
+        let g = Geometry::new(self);
+        let (lo, hi) = (f64::from(margin), size as f64 - 1.0 - f64::from(margin));
+        if lo > hi {
+            return Vec::new();
+        }
+        let ((k0, k1), (m0, m1)) = (
+            g.integer_range(0, lo, hi, lo, hi),
+            g.integer_range(1, lo, hi, lo, hi),
+        );
+        let inside = |v: f64| (lo..=hi).contains(&v);
+        let mut out = Vec::new();
+        for k in k0..=k1 {
+            for m in m0..=m1 {
+                let (x, y) = g.corner(k as f64, m as f64);
+                if inside(x) && inside(y) {
+                    out.push((x as f32, y as f32));
+                }
+            }
+        }
+        out
     }
 }
 
@@ -101,11 +141,9 @@ pub fn lattice_area_chessboard(size: usize, lattice: &Lattice, dark: u8, bright:
 /// `psf_sigma` px, then integrated over each pixel's unit square, rounded to
 /// `u8`. `psf_sigma = 0` is [`lattice_area_chessboard`].
 ///
-/// Both integrals are evaluated exactly up to a numerical quadrature whose
-/// error is far below the 8-bit rounding (each pixel is the pattern weighted
-/// by the PSF-blurred pixel aperture; the integral across each image row is
-/// closed-form, the one down the rows is Gauss–Legendre on the pieces where
-/// it is smooth). The PSF is truncated at 5σ.
+/// Evaluated as the Fourier series of the periodic pattern, each plane wave
+/// scaled by the lens and pixel transfer functions. The dropped waves are far
+/// below the 8-bit rounding. The number of waves grows as `(cell / σ)²`.
 ///
 /// # Panics
 ///
@@ -144,7 +182,7 @@ fn area_pattern(size: usize, lattice: &Lattice) -> Vec<f64> {
     out
 }
 
-/// Per-pixel `∫ H(p − n)·s(u1)s(u2) dp` with the PSF-blurred aperture `H`.
+/// Per-pixel mean of `s(u1)·s(u2)` blurred by the lens PSF.
 fn optical_pattern(size: usize, lattice: &Lattice, psf_sigma: f32) -> Vec<f64> {
     assert!(
         psf_sigma.is_finite() && psf_sigma >= 0.0,
@@ -154,16 +192,31 @@ fn optical_pattern(size: usize, lattice: &Lattice, psf_sigma: f32) -> Vec<f64> {
         return area_pattern(size, lattice);
     }
     let g = Geometry::new(lattice);
-    let aperture = Aperture::new(f64::from(psf_sigma));
-    let mut scratch = (Vec::new(), Vec::new());
-    let mut out = Vec::with_capacity(size * size);
-    for py in 0..size {
-        for px in 0..size {
-            out.push(g.pixel_response(&aperture, px as f64, py as f64, &mut scratch));
+    let mut out = vec![0.0; size * size];
+    let mut columns = vec![(0.0, 0.0); size];
+    for wave in g.plane_waves(f64::from(psf_sigma)) {
+        for (x, c) in columns.iter_mut().enumerate() {
+            *c = (wave.k[0] * (x as f64 - g.origin[0])).sin_cos();
+        }
+        for (y, row) in out.chunks_exact_mut(size).enumerate() {
+            let (sin_y, cos_y) = (wave.k[1] * (y as f64 - g.origin[1])).sin_cos();
+            let (a, b) = (wave.amplitude * cos_y, wave.amplitude * sin_y);
+            for (v, &(sin_x, cos_x)) in row.iter_mut().zip(&columns) {
+                *v += a * cos_x - b * sin_x;
+            }
         }
     }
     out
 }
+
+/// `amplitude · cos(k · (p − origin))`.
+struct PlaneWave {
+    k: [f64; 2],
+    amplitude: f64,
+}
+
+/// Plane waves weaker than this (pattern units, `[-1, 1]`) are dropped.
+const MIN_AMPLITUDE: f64 = 1e-9;
 
 /// The lattice as `s(u1)·s(u2)`, `uᵢ = gradᵢ · (p − origin)`, with
 /// [`square`] waves `s`.
@@ -214,6 +267,14 @@ impl Geometry {
         square(self.u(0, x, y)) * square(self.u(1, x, y))
     }
 
+    /// First and last integer value of `uᵢ` over a rectangle.
+    fn integer_range(&self, i: usize, x0: f64, x1: f64, y0: f64, y1: f64) -> (i64, i64) {
+        let v = [[x0, y0], [x1, y0], [x0, y1], [x1, y1]].map(|[x, y]| self.u(i, x, y));
+        let lo = v.iter().copied().fold(f64::INFINITY, f64::min).ceil();
+        let hi = v.iter().copied().fold(f64::NEG_INFINITY, f64::max).floor();
+        (lo as i64, hi as i64)
+    }
+
     /// Rows `y` in `(y0, y1)` where the integral across `[x0, x1]` stops
     /// being smooth: an edge crosses `x = x0` or `x = x1`, or a lattice
     /// corner lies inside the rectangle. Includes `y0` and `y1`; sorted.
@@ -225,14 +286,10 @@ impl Geometry {
                 push_integer_crossings(ys, y0, y1, |y| self.u(i, xb, y));
             }
         }
-        let us = [[x0, y0], [x1, y0], [x0, y1], [x1, y1]];
-        let range = |i: usize| {
-            let v = us.map(|[x, y]| self.u(i, x, y));
-            let lo = v.iter().copied().fold(f64::INFINITY, f64::min).ceil();
-            let hi = v.iter().copied().fold(f64::NEG_INFINITY, f64::max).floor();
-            (lo as i64, hi as i64)
-        };
-        let ((k0, k1), (m0, m1)) = (range(0), range(1));
+        let ((k0, k1), (m0, m1)) = (
+            self.integer_range(0, x0, x1, y0, y1),
+            self.integer_range(1, x0, x1, y0, y1),
+        );
         for k in k0..=k1 {
             for m in m0..=m1 {
                 let (x, y) = self.corner(k as f64, m as f64);
@@ -277,111 +334,39 @@ impl Geometry {
         sum
     }
 
-    /// `∫∫ h(x − cx)·h(y − cy)·pattern(x, y) dx dy` for the blurred aperture
-    /// `h` of `ap`.
+    /// Fourier series of the pattern after a Gaussian PSF of standard
+    /// deviation `sigma` and the unit pixel aperture.
     ///
-    /// Across a row the pattern is piecewise constant, so the `x` integral
-    /// is a sum of differences of `h`'s antiderivative. Down the rows that
-    /// integral is smooth between the [`row_breaks`](Self::row_breaks), and
-    /// so is `h`; each piece is split to at most `σ/2` and integrated by
-    /// 6-point Gauss–Legendre.
-    fn pixel_response(
-        &self,
-        ap: &Aperture,
-        cx: f64,
-        cy: f64,
-        scratch: &mut (Vec<f64>, Vec<f64>),
-    ) -> f64 {
-        let (ys, xs) = scratch;
-        let (x0, x1) = (cx - ap.reach, cx + ap.reach);
-        self.row_breaks(x0, x1, cy - ap.reach, cy + ap.reach, ys);
-        let mut sum = 0.0;
-        for seg in ys.windows(2) {
-            let n = ((seg[1] - seg[0]) / ap.piece).ceil().max(1.0);
-            let len = (seg[1] - seg[0]) / n;
-            for p in 0..n as usize {
-                let mid = seg[0] + (p as f64 + 0.5) * len;
-                for (node, weight) in GAUSS_LEGENDRE_6 {
-                    let y = mid + 0.5 * len * node;
-                    self.column_breaks(x0, x1, y, xs);
-                    let mut row = 0.0;
-                    let mut prev = ap.cumulative(xs[0] - cx);
-                    for s in xs.windows(2) {
-                        let next = ap.cumulative(s[1] - cx);
-                        row += self.pattern(0.5 * (s[0] + s[1]), y) * (next - prev);
-                        prev = next;
+    /// `s(u) = 4/π Σ sin(πpu)/p` over odd `p`, and
+    /// `sin a · sin b = ½[cos(a − b) − cos(a + b)]`, so each pair `(p, q)`
+    /// gives two waves `k = π(p·∇u1 ∓ q·∇u2)`. The blur scales a wave by
+    /// `exp(−σ²|k|²/2)` and the aperture by `sinc(kx/2)·sinc(ky/2)`.
+    fn plane_waves(&self, sigma: f64) -> Vec<PlaneWave> {
+        use core::f64::consts::PI;
+        let sinc = |t: f64| if t == 0.0 { 1.0 } else { t.sin() / t };
+        // `k · step1 = πp`, so waves the blur leaves above MIN_AMPLITUDE have
+        // `p, q <= |k|·cell/π`.
+        let k_max = (-2.0 * MIN_AMPLITUDE.ln()).sqrt() / sigma;
+        let cell = self.step[0][0].hypot(self.step[0][1]);
+        let last = (k_max * cell / PI).ceil() as usize;
+        let mut waves = Vec::new();
+        for p in (1..=last).step_by(2) {
+            for q in (1..=last).step_by(2) {
+                let (p, q) = (p as f64, q as f64);
+                for sign in [1.0, -1.0] {
+                    let k = [0, 1].map(|i| PI * (p * self.grad[0][i] - sign * q * self.grad[1][i]));
+                    let amplitude = sign * 8.0 / (PI * PI * p * q)
+                        * (-0.5 * sigma * sigma * (k[0] * k[0] + k[1] * k[1])).exp()
+                        * sinc(0.5 * k[0])
+                        * sinc(0.5 * k[1]);
+                    if amplitude.abs() >= MIN_AMPLITUDE {
+                        waves.push(PlaneWave { k, amplitude });
                     }
-                    sum += 0.5 * len * weight * ap.density(y - cy) * row;
                 }
             }
         }
-        sum
+        waves
     }
-}
-
-/// 6-point Gauss–Legendre nodes and weights on `[-1, 1]`.
-const GAUSS_LEGENDRE_6: [(f64, f64); 6] = [
-    (-0.932_469_514_203_152, 0.171_324_492_379_170),
-    (-0.661_209_386_466_265, 0.360_761_573_048_139),
-    (-0.238_619_186_083_197, 0.467_913_934_572_691),
-    (0.238_619_186_083_197, 0.467_913_934_572_691),
-    (0.661_209_386_466_265, 0.360_761_573_048_139),
-    (0.932_469_514_203_152, 0.171_324_492_379_170),
-];
-
-/// One axis of a unit pixel aperture blurred by a Gaussian PSF:
-/// `h(t) = Φ((t + ½)/σ) − Φ((t − ½)/σ)`, truncated at `|t| ≤ ½ + 5σ`.
-struct Aperture {
-    sigma: f64,
-    reach: f64,
-    /// Longest piece of a row-integral interval given to one Gauss–Legendre
-    /// rule.
-    piece: f64,
-}
-
-impl Aperture {
-    fn new(sigma: f64) -> Self {
-        Self {
-            sigma,
-            reach: 0.5 + 5.0 * sigma,
-            piece: 0.5 * sigma,
-        }
-    }
-
-    /// `h(t)`.
-    #[inline]
-    fn density(&self, t: f64) -> f64 {
-        normal_cdf((t + 0.5) / self.sigma) - normal_cdf((t - 0.5) / self.sigma)
-    }
-
-    /// `∫_{−∞}^{t} h`, from `∫ Φ(τ) dτ = τΦ(τ) + φ(τ)`.
-    #[inline]
-    fn cumulative(&self, t: f64) -> f64 {
-        let psi = |tau: f64| tau * normal_cdf(tau) + normal_pdf(tau);
-        self.sigma * (psi((t + 0.5) / self.sigma) - psi((t - 0.5) / self.sigma))
-    }
-}
-
-#[inline]
-fn normal_pdf(t: f64) -> f64 {
-    (-0.5 * t * t).exp() / (2.0 * core::f64::consts::PI).sqrt()
-}
-
-#[inline]
-fn normal_cdf(t: f64) -> f64 {
-    0.5 * (1.0 + erf(t / core::f64::consts::SQRT_2))
-}
-
-/// Error function, absolute error below 1.5·10⁻⁷ (Abramowitz & Stegun
-/// 7.1.26); exactly odd.
-fn erf(x: f64) -> f64 {
-    let t = 1.0 / (1.0 + 0.327_591_1 * x.abs());
-    let poly = t
-        * (0.254_829_592
-            + t * (-0.284_496_736
-                + t * (1.421_413_741 + t * (-1.453_152_027 + t * 1.061_405_429))));
-    let y = 1.0 - poly * (-x * x).exp();
-    y.copysign(x)
 }
 
 /// Square wave: `+1` where `floor(t)` is even, `−1` where it is odd.
@@ -417,6 +402,53 @@ mod tests {
     use super::*;
 
     const DEG: f32 = core::f32::consts::PI / 180.0;
+
+    /// One axis of a unit pixel aperture blurred by a Gaussian PSF:
+    /// `h(t) = Φ((t + ½)/σ) − Φ((t − ½)/σ)`, truncated at `|t| ≤ ½ + 5σ`.
+    struct Aperture {
+        sigma: f64,
+        reach: f64,
+    }
+
+    impl Aperture {
+        fn new(sigma: f64) -> Self {
+            Self {
+                sigma,
+                reach: 0.5 + 5.0 * sigma,
+            }
+        }
+
+        /// `h(t)`.
+        fn density(&self, t: f64) -> f64 {
+            normal_cdf((t + 0.5) / self.sigma) - normal_cdf((t - 0.5) / self.sigma)
+        }
+
+        /// `∫_{−∞}^{t} h`, from `∫ Φ(τ) dτ = τΦ(τ) + φ(τ)`.
+        fn cumulative(&self, t: f64) -> f64 {
+            let psi = |tau: f64| tau * normal_cdf(tau) + normal_pdf(tau);
+            self.sigma * (psi((t + 0.5) / self.sigma) - psi((t - 0.5) / self.sigma))
+        }
+    }
+
+    fn normal_pdf(t: f64) -> f64 {
+        (-0.5 * t * t).exp() / (2.0 * core::f64::consts::PI).sqrt()
+    }
+
+    fn normal_cdf(t: f64) -> f64 {
+        0.5 * (1.0 + erf(t / core::f64::consts::SQRT_2))
+    }
+
+    /// Error function, absolute error below 1.5·10⁻⁷ (Abramowitz & Stegun
+    /// 7.1.26); exactly odd.
+    fn erf(x: f64) -> f64 {
+        let t = 1.0 / (1.0 + 0.327_591_1 * x.abs());
+        let poly = t
+            * (0.254_829_592
+                + t * (-0.284_496_736
+                    + t * (1.421_413_741 + t * (-1.453_152_027 + t * 1.061_405_429))));
+        let y = 1.0 - poly * (-x * x).exp();
+        y.copysign(x)
+    }
 
     /// Brute-force pixel mean over a `n × n` sub-sample grid, the reference
     /// for [`area_pattern`] (converges to the exact area as `n` grows).
@@ -494,8 +526,8 @@ mod tests {
 
     /// On an unrotated square board the pattern and the blurred aperture are
     /// both separable, so each pixel is the product of two 1-D integrals
-    /// `∫ h(t − n)·s((t − o)/c) dt`, each a sum over the edges. The 2-D
-    /// quadrature reproduces them.
+    /// `∫ h(t − n)·s((t − o)/c) dt`, each a sum over the edges. The Fourier
+    /// series reproduces them.
     #[test]
     fn optical_board_matches_separable_form() {
         const SIZE: usize = 16;
@@ -567,30 +599,6 @@ mod tests {
         }
     }
 
-    /// The Gauss–Legendre pieces are short enough: four times shorter ones
-    /// change no pixel by more than 10⁻⁷ of the contrast, from a sharp PSF
-    /// to a wide one.
-    #[test]
-    fn optical_quadrature_has_converged() {
-        let lattice = Lattice::new(6.0, (5.37, 5.81))
-            .rotated(11.0 * DEG)
-            .with_axis_angle(70.0 * DEG);
-        let g = Geometry::new(&lattice);
-        let mut scratch = (Vec::new(), Vec::new());
-        for sigma in [0.3, 0.8, 2.5] {
-            let ap = Aperture::new(sigma);
-            let fine = Aperture {
-                piece: 0.25 * ap.piece,
-                ..Aperture::new(sigma)
-            };
-            for (px, py) in [(5.0, 5.0), (6.0, 4.0), (3.0, 7.0), (8.0, 8.0)] {
-                let a = g.pixel_response(&ap, px, py, &mut scratch);
-                let b = g.pixel_response(&fine, px, py, &mut scratch);
-                assert!((a - b).abs() < 2e-7, "σ {sigma} ({px}, {py}): {a} vs {b}");
-            }
-        }
-    }
-
     #[test]
     fn nearest_corner_finds_the_lattice_corner() {
         let l = Lattice::new(8.0, (20.3, 19.6))
@@ -602,5 +610,57 @@ mod tests {
             let (nx, ny) = l.nearest_corner(x as f32 + 0.9, y as f32 - 1.1);
             assert!((f64::from(nx) - x).abs() < 1e-4 && (f64::from(ny) - y).abs() < 1e-4);
         }
+    }
+    /// On strongly sheared boards the lattice coordinates rounded one by one
+    /// miss the nearest corner; the search agrees with a brute force over
+    /// every corner around the point.
+    #[test]
+    fn nearest_corner_is_the_euclidean_nearest_on_sheared_boards() {
+        for axis in [60.0, 115.0, 30.0, 15.0] {
+            let l = Lattice::new(7.0, (30.2, 29.7))
+                .rotated(9.0 * DEG)
+                .with_axis_angle(axis * DEG);
+            let all = l.corners_within(61, 0.0);
+            for i in 0..400 {
+                let (x, y) = (25.0 + (i % 20) as f32 * 0.53, 25.0 + (i / 20) as f32 * 0.53);
+                let distance = |c: (f32, f32)| (c.0 - x).hypot(c.1 - y);
+                let want = all
+                    .iter()
+                    .map(|&c| distance(c))
+                    .fold(f32::INFINITY, f32::min);
+                let got = distance(l.nearest_corner(x, y));
+                assert!(
+                    (got - want).abs() < 1e-4,
+                    "{axis}° ({x}, {y}): {got} vs {want}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn corners_within_lists_every_corner_once() {
+        // Corners at 3.5 + 8k: 11.5, 19.5, 27.5 lie in [10, 29].
+        let square = Lattice::new(8.0, (3.5, 3.5)).corners_within(40, 10.0);
+        let want: Vec<_> = [11.5, 19.5, 27.5]
+            .iter()
+            .flat_map(|&x| [11.5, 19.5, 27.5].map(|y| (x, y)))
+            .collect();
+        assert_eq!(square.len(), want.len());
+        for (got, want) in square.iter().zip(&want) {
+            assert!(
+                (got.0 - want.0).hypot(got.1 - want.1) < 1e-4,
+                "{got:?} vs {want:?}"
+            );
+        }
+
+        // Density check on an oblique board: area / cell area, to within the
+        // perimeter band.
+        let l = Lattice::new(6.0, (1.0, 2.0))
+            .rotated(33.0 * DEG)
+            .with_axis_angle(70.0 * DEG);
+        let n = l.corners_within(301, 0.0).len() as f64;
+        let expected = 300.0 * 300.0 / (36.0 * (70.0 * f64::from(DEG)).sin());
+        assert!((n / expected - 1.0).abs() < 0.02, "{n} vs {expected}");
+        assert!(l.corners_within(20, 15.0).is_empty());
     }
 }
