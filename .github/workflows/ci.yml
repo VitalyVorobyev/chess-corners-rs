@@ -1,14 +1,17 @@
 name: ci
 
-# Pull requests run on Linux (x86-64 and ARM). Windows and macOS run on every push
-# to main and on a manual run, which also works on a branch:
-# `gh workflow run ci.yml --ref <branch>`. A release tag points at a commit of main,
-# which has already run here, so tags do not run it again.
+# Pull requests run on Linux (x86-64 and ARM). Pushes to main add Windows. macOS
+# runners are often unavailable, so macOS runs only weekly and on a manual run,
+# which also works on a branch: `gh workflow run ci.yml --ref <branch>`. A release
+# tag points at a commit of main, which has already run here, so tags do not run it
+# again.
 on:
   push:
     branches: [ main ]
   pull_request:
     branches: [ main ]
+  schedule:
+    - cron: "17 4 * * 1" # Mondays, 04:17 UTC
   workflow_dispatch:
 
 # A new push to a pull request supersedes its running checks; every commit of main
@@ -55,7 +58,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest", "windows-latest", "macos-latest"]') }}
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || github.event_name == 'push' && '["ubuntu-latest", "windows-latest"]' || '["ubuntu-latest", "windows-latest", "macos-latest"]') }}
         toolchain: [stable, nightly]
         # The SIMD kernels need nightly and compile to different code on ARM.
         include:
@@ -311,15 +314,20 @@ jobs:
   python:
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    name: Python bindings test suite
+    name: Python bindings test suite (Python ${{ matrix.python }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest supported version and the newest stable one.
+        python: ["3.10", "3.15"]
     steps:
       - uses: actions/checkout@v7
 
-      - name: Setup Python 3.11
+      - name: Setup Python
         uses: actions/setup-python@v7
         with:
-          python-version: "3.11"
+          python-version: ${{ matrix.python }}
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@master

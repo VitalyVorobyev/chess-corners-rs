@@ -18,9 +18,11 @@ jobs:
     environment: crates-io
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
 
       - name: Select stable Rust toolchain
         run: rustup override set stable
@@ -45,7 +47,7 @@ jobs:
 
       - name: Authenticate to crates.io via Trusted Publishing (OIDC)
         id: cratesio
-        uses: rust-lang/crates-io-auth-action@v1.0.6
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
 
       - name: Publish box-image-pyramid
         env:
@@ -106,9 +108,11 @@ jobs:
     environment: crates-io
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
 
       - name: Select stable Rust toolchain
         run: rustup override set stable
@@ -140,7 +144,7 @@ jobs:
 
       - name: Authenticate to crates.io via Trusted Publishing (OIDC)
         id: cratesio
-        uses: rust-lang/crates-io-auth-action@v1.0.6
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
 
       - name: Publish crates in dependency order
         env:
