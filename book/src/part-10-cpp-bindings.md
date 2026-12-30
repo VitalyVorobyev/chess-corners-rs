@@ -140,6 +140,29 @@ A few things the wrapper does for you:
   `const std::uint8_t*` overload takes a raw pointer plus dimensions
   when you already own the buffer.
 
+### 10.3.1 A sequence of images
+
+For video, or for images with padded rows, create a `Detector` once. It keeps its
+buffers between images, whatever their size:
+
+```cpp
+chess_corners::Detector detector(chess_corners::Config::fast());
+
+while (next_frame(frame)) {
+    // `stride` is the distance in bytes between two rows; leave it out when
+    // the rows have no padding. An OpenCV image has it in `mat.step`.
+    auto corners = detector.detect(frame.data, frame.width, frame.height, frame.stride);
+
+    // Only a part of the image; the coordinates stay those of the full image.
+    auto in_roi = detector.detect(frame.data, frame.width, frame.height,
+                                  chess_corners::Roi{100, 80, 400, 300}, frame.stride);
+}
+```
+
+A `Detector` can be moved but not copied, and it releases its buffers when it goes
+out of scope. [§2.8](part-02-using-the-detector.md#28-detecting-inside-a-region-of-interest)
+says which corners an ROI returns.
+
 ## 10.4 Using the library from plain C
 
 The C path is the same pipeline without the conveniences: you build a
@@ -189,19 +212,40 @@ The ownership contract is the part to get right:
 - `cc_status_str` returns a static, NUL-terminated description that
   you must **not** free.
 
+For a sequence of images, use a detector handle instead of `cc_detect_u8`:
+
+```c
+cc_detector *detector = NULL;
+cc_status status = cc_detector_create(&cfg, &detector);  /* copies cfg */
+
+/* For each image; a stride of 0 means that the rows have no padding. */
+status = cc_detector_detect_u8(detector, pixels, width, height, stride, &result);
+/* ... read result ... */
+cc_result_free(&result);
+
+cc_detector_destroy(detector);
+```
+
+`cc_detector_detect_u8_roi` takes the bounds `x0, y0, x1, y1` before `&result` and
+searches only there. A stride below the width is `CC_ERR_DIMENSION_MISMATCH`, and
+an empty ROI is `CC_ERR_INVALID_ROI`. A result does not depend on the handle: free
+it with `cc_result_free`, before or after `cc_detector_destroy`.
+
+The handle saves the allocation of the buffers, 2 to 3% of the time per frame:
+0.36 instead of 0.37 ms at 640×480 and 3.3 instead of 3.4 ms at 1920×1080
+(`cc_config_balanced()`, one resized test image each, Apple M4 Pro).
+
 ## 10.5 Notes
 
-**Reentrancy and threading.** `cc_detect_u8` is stateless and
-reentrant: it keeps no global state and no hidden caches between calls,
-and each call allocates and returns its own result. You can run
-detections concurrently from multiple threads on independent inputs
-without any external locking.
+**Reentrancy and threading.** The library has no global state. You can call
+`cc_detect_u8` from several threads without locking. A `cc_detector` (and the
+C++ `Detector`) serves one thread at a time, so give each thread its own.
 
 **ABI-version guard.** The library reports its ABI revision through
 `cc_abi_version()`, and the C++ header pins the revision it was
 written against (`chess_corners::CHESS_CORNERS_ABI_VERSION`).
-`chess_corners::detect` calls `check_abi()` before every detection and
-throws `std::runtime_error` on a mismatch, so a header that no longer
+`chess_corners::detect` calls `check_abi()` before every detection, and
+`Detector` when it is created. It throws `std::runtime_error` on a mismatch, so a header that no longer
 matches the linked library fails loudly instead of reading a stale
 struct layout. You can also call `chess_corners::check_abi()` once at
 startup. In plain C, compare `cc_abi_version()` against the value you

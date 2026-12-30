@@ -228,8 +228,8 @@ corners                                0
    blurred 5 px squares; on the dim board of §2.1.4, `thorough()` loses one corner
    in nine. For `balanced()`, `150` leaves 40, but loses 15% of the corners of the
    dim board. Do not raise it on a board that is both dim and blurred.
-4. **Search only where the board is**: crop the image, or use
-   [`detect_roi`](#236-detecting-inside-a-region-of-interest) in Rust.
+4. **Search only where the board is**, with a
+   [region of interest](#28-detecting-inside-a-region-of-interest).
 5. **Match the corners to the board's grid** before you use them. No setting
    removes every false corner.
 
@@ -313,15 +313,13 @@ Lengths on it are not input pixels.
 | `response_blur_radius` | 1 px of the working image | Box blur of the response. | No |
 | `peak_fit` | `Gaussian` | Curve fitted to a response peak. | No |
 
-Three combinations need care:
+Two combinations need care:
 
 - **Switching to Radon.** Use the `radon()` preset. `with_radon` on a ChESS
   config changes only the strategy: you must also set `threshold` to 0.28 and
   `nms_radius` to 4. `Detector::new` rejects a Radon threshold above 1.
 - **`ImageRefiner::saddle_point()` has radius 2**, not the 3 of `balanced()`.
   Setting it on `balanced()` makes the window smaller.
-- **ROI detection ignores `multiscale` and `upscale`.** Every level then searches
-  at full resolution.
 
 The JSON form has the same fields. An omitted key takes its value from
 `balanced()`, and an unknown key is an error.
@@ -437,24 +435,6 @@ with `a0.fit_std_error` / `a1.fit_std_error` the standard errors of their fits i
 [Part VI §6.5](part-06-orientation-methods.md#65-choosing-a-method)).
 See [Part III §3.4](part-03-chess-detector.md#34-corner-descriptors)
 for the fit and the polarity convention.
-
-### 2.3.6 Detecting inside a region of interest
-
-`Detector::detect_u8_roi` / `Detector::detect_roi` restrict detection
-to a rectangular `Roi` of a larger image instead of scanning the
-whole frame:
-
-```rust
-use chess_corners::{Detector, DetectorConfig, Roi};
-
-let roi = Roi::new(100, 100, 400, 400).expect("valid roi");
-let corners = detector.detect_roi(&img, roi)?;
-```
-
-Returned corner coordinates are in the full input-image pixel frame,
-not ROI-local. Both detectors work, but `multiscale` and `upscale` are
-ignored: every level searches at full resolution. A `roi` that leaves the image
-is clamped to it.
 
 ## 2.4 Python
 
@@ -676,6 +656,30 @@ const response = detector.diagnosticsResponseMapRgba(imageData.data, width, heig
 const values = response.map;                   // Float32Array, row by row
 console.log(response.width, response.height, response.scale);
 ```
+
+## 2.8 Detecting inside a region of interest
+
+If you know where the board is, for example from the previous video frame, search
+only there. This saves time and avoids false corners elsewhere:
+
+| Language | Call |
+|---|---|
+| Rust | `detector.detect_roi(&img, Roi::new(x0, y0, x1, y1).unwrap())`, or `detect_u8_roi` for a raw buffer |
+| Python | `detector.detect(img, roi=(x0, y0, x1, y1))` |
+| JavaScript | `detector.detectRoi(pixels, width, height, x0, y0, x1, y1)`, or `detectRgbaRoi` |
+| C++ | `detector.detect(pixels, width, height, chess_corners::Roi{x0, y0, x1, y1})` |
+| C | `cc_detector_detect_u8_roi(detector, pixels, width, height, stride, x0, y0, x1, y1, &result)` |
+
+The bounds are whole pixels. You get the corners with `x0 <= x < x1` and
+`y0 <= y < y1`, in coordinates of the full image, and the part of the ROI outside
+the image is ignored.
+
+Every config works as on the whole image, and the corners are the same. Cropping
+the image yourself loses the corners near the edge of the crop; an ROI does not,
+because the detector reads the pixels around it. There are two exceptions. Radon's
+`threshold` is a fraction of the strongest response, so an ROI without the
+strongest corner can add weaker ones. And `DiskFit` runs on the 80 strongest
+corners, so more corners of an ROI get it.
 
 ---
 

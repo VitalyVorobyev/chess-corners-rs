@@ -16,9 +16,6 @@ In this order:
    "which config do I need?" by case.
 2. **Fields that mean what they say.** Outliers of the opt-in refiner and of
    upscaling (issue #161). The position covariance is deprecated (issue #136).
-3. **Integration.** Detection in a region of interest from Python, WASM and C
-   (`API-14`). A C detector that keeps its buffers and accepts a row stride
-   (`CPP-08`).
 
 ## Then: 3.0
 
