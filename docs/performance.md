@@ -70,9 +70,16 @@ cost more than it saved below 512².
 **Suppression.** Scanning the map dominates, not the neighbourhood: radius 1 to 8 costs only
 2×. Improve the scan.
 
-**Radon response.** With the default 2× upsampling, sampling the rays takes longer than
-building the summed-area tables. Smaller table elements (`radon-sat-u32`) gave 9% at 1× and
-14% at 2× when last measured, before 1.0.
+**Radon response.** Building the summed-area tables takes longer than sampling the rays:
+25, 43 and 46% of a `radon()` frame on `small`, `mid` and `large.png` against 24, 16 and 18%
+(default features, shared Apple Silicon machine, medians). With `rayon` the tables take 41, 69
+and 74%, because the four of them are built in parallel but the column table alone is as slow as
+before. It walks the image column by column. Filled row by row, it gives identical corners, and
+the frame takes 88, 67 and 64% of the time, or 73, 40 and 35% with `rayon`. The tables then take
+14–15% (22–25% with `rayon`), which bounds what removing them can still gain (RADON-05).
+
+At 2× upsampling the buffers hold 164 bytes per input pixel, 128 of them tables;
+`radon-sat-u32` halves the tables.
 
 **Orientation.** The full DiskFit costs about 120–160 µs per corner. On clean corners it
 returns the RingFit result after 0.7 µs.

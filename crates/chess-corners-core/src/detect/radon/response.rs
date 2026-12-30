@@ -69,7 +69,9 @@ pub struct RadonDetectorParams {
     /// Response threshold as a fraction of the per-frame maximum
     /// response. The Radon `(max−min)²` response is unnormalized (it
     /// scales with ray length and contrast), so a relative floor adapts
-    /// across frames where a fixed absolute cutoff would not.
+    /// across frames where a fixed absolute cutoff would not. Within one
+    /// frame it drops the corners that are much more blurred or darker than
+    /// the strongest one.
     pub threshold_rel: f32,
     /// Non-maximum-suppression half-radius (in **working-resolution**
     /// pixels).

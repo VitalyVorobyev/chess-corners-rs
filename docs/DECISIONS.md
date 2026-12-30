@@ -120,6 +120,27 @@ corner's response. A curvature ratio of 0.2 separates them (corners ≥ 0.66, ed
 ≤ 0.14). The price is recall on sheared 4–6 px squares at blur σ ≥ 1.5: .63 → .09 in the
 worst case. False corners cost users more than missed ones. [UQ-20]
 
+### The Radon threshold is a fraction of the frame's strongest response
+It is the stage that drops blurred corners. The rays reach 2 input px, so the response falls
+to 0.31 of a sharp corner's at blur σ 1 px, 0.11 at σ 1.5 and 0.03 at σ 2.5, and with the
+square of the contrast. One sharp corner in the frame removes everything below 0.28. On the
+real ChArUco set at 87 px squares the lost corners (41%) are below the threshold; 55% of them
+have no response peak within 1 px either, so no threshold returns those. Evenly blurred or dim
+frames are not affected, and at 22 and 11 px the real recall is 98 and 99%.
+Rejected, on 320 synthetic conditions in Radon's range (ChArUco 10–20 px, chessboards
+4–8 px; blur σ 0–2.5, noise σ 0–10, uneven light, uneven blur, texture beside the board). The
+rule asked for 5 points more recall where it is below 90%, no condition with more false
+corners, and no other loss above 0.5 points:
+- The strongest response of a neighbourhood as reference: +16 to +18 points, but more
+  false corners in 230 or more conditions, up to 5 per board corner beside texture.
+- The same with tests for point symmetry and for the residual of the quadratic fit: +7.4
+  points and 36% fewer false corners overall, but 16 conditions get more, 6 of the 68 good
+  conditions lose more than 0.5 points (up to 7.7), and the real set at 11 px loses 0.8. The
+  strictest variant gains 3.7 points.
+- `ray_radius` 8: real recall at 87 px rises from 59 to 75%, and falls from 99 to 44% at 11 px.
+ChESS finds the corners of larger squares faster. Reopens if users need Radon on small ChArUco
+squares in uneven light, where a threshold of 0.14 is the present answer. [UQ-33]
+
 ### `radon_multiscale` has two levels
 At quarter resolution a peak can lie farther from its corner than the search window
 reaches. Three levels matched 4 of 72 corners on `small.png`, two levels 61. [UQ-21]

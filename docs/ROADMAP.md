@@ -21,7 +21,6 @@ In this order:
 3. **Integration.** Detection in a region of interest from Python, WASM and C
    (`API-14`). A C detector that keeps its buffers and accepts a row stride
    (`CPP-08`).
-4. **Accuracy on hard images.** Blurred corners with Radon (`UQ-33`).
 
 ## Then: 3.0
 
@@ -46,5 +45,6 @@ vcpkg port (`CPP-05`), which is installed and tested, or deleted, before 3.0.
 
 - An automatic level picker, or a level stored in the config.
 - A choice of pyramid kernels.
-- A lower Radon threshold: it finds more corners, but six times as many detections.
+- A lower or local Radon threshold: it finds more corners, and more false ones
+  ([decision](DECISIONS.md#the-radon-threshold-is-a-fraction-of-the-frames-strongest-response)).
 - New detectors, board fitting, calibration.

@@ -114,7 +114,12 @@ corners and `thorough()` 10%. It has three costs:
 - It takes 3 to 6 times as long as `thorough()`.
 - It reports false corners: 3800 per megapixel of the texture, and along the
   edges of large blurred squares (0.4 per real corner at 48 px and σ 1.5 px).
-- It misses blurred corners on large squares.
+- It misses corners that are more blurred or darker than the sharpest ones in the
+  frame. Next to a sharp corner it loses those with a blur above σ 1 px or with
+  less than half the contrast
+  ([Part IV](part-04-radon-detector.md#uneven-blur-and-light)). If the blur or the
+  light is uneven, prefer `thorough()` on chessboards, and on ChArUco squares of 10 to
+  20 px in uneven light set `threshold` to `0.14`.
 
 On chessboard squares of 8 px and more, `radon_multiscale()` finds the same
 corners in a fraction of the time, with 1400 false corners per megapixel and
