@@ -11,9 +11,18 @@ use chess_corners_testutil::{
 use image::GrayImage;
 
 /// Every preset, and settings that widen what a corner depends on.
-fn configs() -> [(&'static str, DetectorConfig); 9] {
+fn configs() -> [(&'static str, DetectorConfig); 10] {
     let mut wide = SaddlePointConfig::default();
     (wide.radius, wide.max_offset) = (6, 6.0);
+    let mut small = DetectorConfig::radon()
+        .with_radon(|r| {
+            r.ray_radius = 1;
+            r.image_upsample = 1;
+            r.response_blur_radius = 0;
+        })
+        .with_orientation_method(OrientationMethod::DiskFit)
+        .with_merge_radius(0.0);
+    (small.refiner, small.detection.nms_radius) = (None, 1);
     [
         ("fast", DetectorConfig::fast()),
         ("balanced", DetectorConfig::balanced()),
@@ -36,6 +45,8 @@ fn configs() -> [(&'static str, DetectorConfig); 9] {
             "disk fit",
             DetectorConfig::balanced().with_orientation_method(OrientationMethod::DiskFit),
         ),
+        // The orientation fit reads farther than this detector.
+        ("small radon, disk fit", small),
     ]
 }
 

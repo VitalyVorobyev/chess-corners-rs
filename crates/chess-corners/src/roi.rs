@@ -167,7 +167,11 @@ fn margin(cfg: &DetectorConfig, step: usize) -> usize {
     let peak = (reach / upscale).max(max_offset + refiner) + 1.0;
     // The corner lies off its peak, and so does one it may merge with.
     let offset = max_offset.max(localizer / upscale);
-    (peak + 2.0 * offset + f64::from(cfg.merge_radius)).ceil() as usize
+    let detection = peak + 2.0 * offset + f64::from(cfg.merge_radius);
+    // The widest orientation fit, DiskFit, reads 8.5 working pixels around the
+    // corner's final position.
+    let orientation = 8.5 / upscale + 1.0;
+    detection.max(orientation).ceil() as usize
 }
 
 #[cfg(test)]
