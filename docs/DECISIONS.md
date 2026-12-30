@@ -178,6 +178,16 @@ Less accurate than SaddlePoint in 18 of 19 conditions and on every real set. Re-
 removes 75% of its bias, but leaves 6× SaddlePoint's and fails to converge at blur σ 2.
 The gradient model is the limit, not the window. [UQ-23, UQ-46]
 
+### Cubic re-centring for SaddlePoint
+Bilinear re-centring leaves an error of 5–9 mpx at radius 2 and 2–5 mpx at radius 3 on
+boards rotated 30–45° under a lens blur of σ 0.5–1. A 4-point Lagrange resampler removes
+most of it, but not of the total error: that falls by 26% at noise σ 1 and 8% at σ 2 with
+radius 2, by 12% and 2% with radius 3 (the rule asked for 20% in all four). Sharp boards
+at 30° get worse by 75% (radius 2) and 13% (radius 3) at noise σ 1. The prototype also
+took 2.5× the time per corner. Reopens if a real rig shows corner scatter below 0.01 px,
+where this error would matter.
+Evidence: [refiner-accuracy](reference/refiner-accuracy.md#cubic-re-centring-rejected). [UQ-16]
+
 ### X-corner response for low resolution
 On 3–8 px chessboard squares ChESS (upscaled 2× below 6 px) matches or beats its recall
 with a fraction of the error. On ChArUco it beats default Radon within 1 px, but not
