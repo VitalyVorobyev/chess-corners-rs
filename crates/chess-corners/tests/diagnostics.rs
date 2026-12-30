@@ -82,13 +82,18 @@ fn every_preset_accounts_for_every_candidate() {
     for name in ["small", "mid", "large"] {
         images.push((name, test_image(name)));
     }
-    for (name, img) in &images {
-        let photo = img.width() > 320;
-        for (preset, cfg) in presets() {
-            let report = checked_report(&format!("{preset} on {name}"), cfg, img);
-            assert_eq!(report.corners > 0, photo, "{preset} on {name}");
+    // In parallel, because Radon is slow in an unoptimized build.
+    std::thread::scope(|threads| {
+        for (name, img) in &images {
+            let photo = img.width() > 320;
+            for (preset, cfg) in presets() {
+                threads.spawn(move || {
+                    let report = checked_report(&format!("{preset} on {name}"), cfg, img);
+                    assert_eq!(report.corners > 0, photo, "{preset} on {name}");
+                });
+            }
         }
-    }
+    });
     // Settings no preset has.
     for (case, cfg) in [
         (

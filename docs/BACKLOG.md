@@ -32,6 +32,7 @@ Open tasks. [`ROADMAP.md`](ROADMAP.md) says which of them are next.
 |---|---|---|---|
 | API-14 | P2 | `detect_u8_roi` exists in Rust only. | Python, WASM and C/C++ have it, with full-image coordinates. |
 | API-15 | P2 | Images with a row stride must be copied first; Python rejects a sliced array. | The facade and the bindings accept a stride. |
+| CPP-09 | P3 | The detection report and the searched response map (`diagnostics` in Rust) are not in C. | `cc_detection_report` and its C++ wrapper return the counts, or C users do not need them. |
 | CPP-08 | P2 | `cc_detect_u8` allocates the detector's buffers for every frame. | A reusable detector handle in C, with a C++ wrapper. |
 | API-16 | P2 | 3.0: `threshold` is an absolute response for ChESS and a fraction for Radon, in one field. | Each strategy config has its own, in JSON and every binding. |
 | API-17 | P2 | 3.0: remove what 2.2 deprecated: `chess_multiscale()` in every binding, WASM `ChessDetector.multiscale()`, `upscale_bilinear_u8`, `UpscaleBuffers`, `rescale_descriptors_to_input`. | Removed, with a migration note. |

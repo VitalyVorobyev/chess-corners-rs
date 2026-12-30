@@ -13,8 +13,7 @@ In this order:
 
 1. **Defaults a new user can trust.** Fewer false corners from the default
    configuration, checked against hand-labelled real images. A page that answers
-   "which config do I need?" by case. Counts per detection stage in the diagnostics,
-   so that "it found nothing" has an explanation.
+   "which config do I need?" by case.
 2. **Fields that mean what they say.** Outliers of the opt-in refiner and of
    upscaling (issue #161). The position covariance is deprecated (issue #136). Axes
    that are 3° off on real images (`UQ-47`).
