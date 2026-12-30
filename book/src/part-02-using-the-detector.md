@@ -232,7 +232,7 @@ Add the facade crate:
 
 ```toml
 [dependencies]
-chess-corners = "2.2"
+chess-corners = "2.3"
 image = { version = "0.25", features = ["png", "jpeg"] }  # to read the file
 ```
 
