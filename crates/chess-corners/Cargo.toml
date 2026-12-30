@@ -19,7 +19,6 @@ autobins = false
 exclude = [
   "examples/bench_sweep.rs",
   "examples/levels_report.rs",
-  "examples/orientation_sigma_study.rs",
 ]
 
 [lib]

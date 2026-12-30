@@ -81,7 +81,7 @@ Two sources, each with a per-corner observable:
    is the symmetric part; \(\beta = G^{-1}\delta\) with the fit's gain
    \(G\) is a per-corner bias estimate with a known noise map, and
    \(\Sigma \mathrel{+}= (\beta\beta^\top - \sigma_n^2 L_\beta L_\beta^\top)_+\).
-   Prototype and evidence: [`reference/asymmetry-term.md`](../reference/asymmetry-term.md)
+   Prototype and evidence: [uncertainty-model § Asymmetry term](../reference/uncertainty-model.md#asymmetry-term-not-shipped)
    (`UQ-26`). It calibrates shading, ramps and vignetting on synthetic
    boards (σ̂₀² 0.94–1.43 from 1.48–21), leaves symmetric conditions about
    20% conservative, covers asymmetric PSFs only partly, and costs about
@@ -185,7 +185,7 @@ The default tier is to be decided on downstream evidence (`UQ-08`, `UQ-38`).
   The tier ships (`UQ-27`) only if the residual decomposition of `UQ-30`,
   which removes the field and board components, shows the asymmetry term
   tracking the per-corner remainder better than `Propagated`.
-  **Outcome: no-go** ([asymmetry-term § Real-data gate](../reference/asymmetry-term.md)).
+  **Outcome: no-go** ([uncertainty-model § Asymmetry term](../reference/uncertainty-model.md#asymmetry-term-not-shipped)).
   Against the shipped `Propagated`, with the floor refitted so neither
   double-counts, the term lowers Spearman(σ, |remainder|) on the local
   remainder by 0.05–0.06 and on the cross-fold remainder by 0.08–0.15, and

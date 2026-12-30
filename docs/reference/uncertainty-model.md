@@ -8,7 +8,7 @@ Tools: `crates/chess-corners-core/src/uncertainty_eval.rs` (Monte Carlo,
 σ̂₀², calibration dumps; `--ignored` tests), `tools/refiner_robustness/`
 `export_uq24.py` (independent-generator scenes), `fit_systematic.py`
 (synthetic tables), `real_validation/fit_floor.py` (real-data floor, on the
-`UQ-30` harness), `run_real_weighted.py` (per-camera weighted calibration).
+`UQ-30` harness).
 Local outputs: `bench_results/uq24/`, `tools/refiner_robustness/out/`.
 
 ## Model
@@ -486,6 +486,23 @@ lens-model, target and per-view error. Fold-to-fold |Δfx| (0.13–0.56% of
 fx) moves with weighting as much as it differs between folds; no
 consistent gain. By the pre-registered rule weighting brings no benefit on
 this set.
+
+## Asymmetry term (not shipped)
+
+A per-corner term for illumination gradients was prototyped (`UQ-26`) and
+gated (`UQ-27`): fit the antisymmetric part of the SaddlePoint patch with a
+mislocation plus a multiplicative illumination ramp on a 9×9 window, and add
+the implied bias \(\beta\beta^\top\) (less its noise variance) to the
+covariance. On synthetic boards it fixes strong shading (±15% per 5 cells:
+σ̂₀² 1.7–2.6 → 0.4–0.5), the one condition the shipped model misses. On the
+real stereo ChArUco set it failed the pre-registered gate: with the floor
+refitted, Spearman(σ, |remainder|) fell by 0.05–0.06 (local) and 0.08–0.15
+(cross-fold), and weighting by it raised the cross-fold remainder by
+0.7% / 2.0% (all corners / blurred included; the shipped covariance's
+cross-fold σ̂₀² there was 1.87 / 2.52). There β is mostly the fit's own model
+error and lens asymmetry. Using β as a position correction was worse on 3 of
+4 real sets, and a multi-radius spread cannot see shading. Nothing shipped;
+a tier for strongly shaded scenes needs real shaded data to pass the gate.
 
 ## Cost
 
