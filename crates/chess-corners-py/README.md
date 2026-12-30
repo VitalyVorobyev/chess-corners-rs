@@ -48,6 +48,11 @@ optional. A pipeline that recovers board geometry from corner
 *positions* alone can skip it with `cfg.without_orientation()`; in that
 case `det.angles` and `det.fit_std_errors` are `None`.
 
+When corners are missing or there are too many, `print(detector.detection_report(img))`
+shows how many candidates each stage dropped, and `detector.response_map(img)` returns the
+response the detector searches. The book
+[reads two reports line by line](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#reading-the-report).
+
 Input requirements:
 
 - `image` must be a 2D `uint8` NumPy array with shape `(H, W)`

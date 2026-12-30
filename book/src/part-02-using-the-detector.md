@@ -152,7 +152,8 @@ Better focus and light improve a calibration; a slower level does not.
 
 ### 2.1.5 It found nothing
 
-Or it misses corners. Go through these steps in order:
+Or it misses corners. The [report](#reading-the-report) below says at which stage they
+are lost. Go through these steps in order:
 
 1. **Use the plain preset.** Remove every other setting.
 2. **Check the pixels.** The detector needs 8-bit gray, row by row, without
@@ -168,15 +169,58 @@ Or it misses corners. Go through these steps in order:
    σ 5, `balanced()` finds 73% of the corners, and 93% with `30`. Blur and low
    contrast together cost more: at a contrast of 40 and a blur of σ 2.5 px it
    finds 54%, and 76% with `30`.
-6. **Look at the response map**: `detector.diagnostics().chess_response_u8(..)`,
-   `chess_response(..)` in Python, `diagnosticsResponse(..)` in JavaScript. If the
-   corners are peaks below the threshold, go back to step 5. If they are not
-   peaks, the squares are too small or too blurred.
+6. **Look at the [response map](#27-report-and-response-map).** If the corners are
+   peaks below the threshold, go back to step 5. If they are not peaks, the squares
+   are too small or too blurred.
+
+#### Reading the report
+
+The report counts the corner candidates after each stage. The CLI prints it with
+`--report`; the calls for Rust, Python and JavaScript are in
+[§2.7](#27-report-and-response-map). This is `balanced()` on `testimages/mid.png` with
+every gray value divided by 16, which is what you get from a 12-bit image when only its
+high byte is read:
+
+```text
+search of the whole image
+  pixels                        1024x576
+  pixels per input pixel               1
+  strongest response                56.2
+  threshold                         60.0
+  candidates above it                  0
+  - isolated                           0
+  - rejected by the refiner            0
+  = found                              0
+    at a fallback position             0
+merged duplicates                      0
+corners                                0
+```
+
+- **pixels, pixels per input pixel**: the size of the searched image. A swapped width
+  and height shows here. With `fast()` the scale is 0.5, so the squares are half as
+  large as in your image.
+- **strongest response, threshold**: a candidate is a local peak of the response above
+  the threshold. Here even the strongest response is below it, so there is no
+  candidate, and all later lines are 0. The image is too dark: this is step 2. The
+  original image has a strongest response of 893.6 and gives 77 corners.
+
+If the strongest response is above the threshold, the next lines say where the
+candidates go:
+
+- **isolated**: the peak has almost no other positive response around it. When this
+  takes most candidates, the squares are too small for the level. With `mid.png`
+  reduced 8 times, to squares of 5 px, `balanced()` drops 33 of 41 candidates here and
+  returns 5 corners; `thorough()` returns all 77. This is step 3.
+- **rejected by the refiner**: the image around the peak is not a corner. The refiner
+  drops texture here, and also faint and blurred corners.
+- **merged duplicates**: corners within `merge_radius` of a stronger one. If there are
+  many, the squares are hardly larger than that radius.
 
 ### 2.1.6 It found too many
 
-1. **Draw the corners on the image.** The corners inside ChArUco markers are
-   real corners, and every configuration reports them.
+1. **Draw the corners on the image, and print the [report](#reading-the-report).**
+   The corners inside ChArUco markers are real corners, and every configuration
+   reports them.
 2. **Use the fastest level your squares allow**, and ChESS instead of Radon. If
    you need `radon()` on squares of 8 px or more, use `radon_multiscale()`.
 3. **Raise `threshold`** to `100`. The counts in the level table fall to 16, 320
@@ -189,6 +233,35 @@ Or it misses corners. Go through these steps in order:
    [`detect_roi`](#236-detecting-inside-a-region-of-interest) in Rust.
 5. **Match the corners to the board's grid** before you use them. No setting
    removes every false corner.
+
+This is the report of `thorough()` on `testimages/mid.png`, a board with 77 corners:
+
+```text
+search of the whole image
+  pixels                       2048x1152
+  pixels per input pixel               2
+  strongest response               975.2
+  threshold                         30.0
+  candidates above it                 87
+  - isolated                           1
+  - rejected by the refiner            0
+  = found                             86
+    at a fallback position             4
+merged duplicates                      1
+corners                               85
+```
+
+- **pixels per input pixel** is 2: the search runs on the upscaled image, where fine
+  texture and print are large enough to look like corners. This is step 2:
+  `balanced()` finds the 77.
+- **threshold** is 30, and the strongest response is over 30 times higher. Such a
+  high-contrast image has room for step 3: with `100` there are 80 candidates and 80
+  corners.
+- **isolated** and **rejected by the refiner** drop only one of the 87 candidates.
+  The false corners look like corners to both tests, so only the threshold or the
+  grid can remove them.
+- **at a fallback position** counts corners the refiner could not place. `thorough()`
+  keeps them at a less accurate position. All 4 are gone with a threshold of `100`.
 
 ## 2.2 Configuration reference
 
@@ -540,6 +613,9 @@ Per-flag overrides (applied on top of the JSON or the level):
 - `--pyramid-levels <n>` (1 = single-scale)
 - `--upscale-factor 0|2|3|4`
 
+`--report` prints how many corner candidates there were and how many each stage dropped
+([§2.1.5](#reading-the-report)).
+
 Overlay examples on the sample images in `testimages/`:
 
 ![](img/small_chess.png)
@@ -548,63 +624,62 @@ Overlay examples on the sample images in `testimages/`:
 
 ![](img/large_chess.png)
 
-## 2.7 Radon heatmap (visualization)
+## 2.7 Report and response map
 
-The Radon detector computes a dense `(max_α S_α − min_α S_α)²`
-response heatmap as an intermediate step. The heatmap is exposed
-across all wrappers for visualization, debugging, and downstream
-tooling — useful when tuning `ray_radius`, `image_upsample`, or the
-threshold floor.
+`diagnostics()` answers two questions about one image and the detector's own
+configuration: what each stage dropped, and what the response looks like. Each call
+runs the detection again with buffers of its own, so use it for finding a problem and
+not on every frame. [§2.1.5](#215-it-found-nothing) and
+[§2.1.6](#216-it-found-too-many) read two reports line by line.
 
-The heatmap is returned at *working resolution*: the input is
-optionally upscaled (`DetectorConfig.upscale`) and then internally
-supersampled by the Radon detector (`RadonConfig.image_upsample`,
-default 2). The working-to-input scale factor is therefore
-`upscale_factor * image_upsample`. Multiply input-pixel coordinates by
-this factor to land on heatmap pixels.
+The response map is the one the configuration searches: at half resolution for
+`fast()`, at double resolution for `thorough()` and `radon()`. `scale` is the number of
+map pixels per input pixel, and a map position `p` is the input position
+`origin + p / scale`, in x and in y.
 
 Rust:
 
 ```rust
-use chess_corners::diagnostics::radon_heatmap_u8;
-use chess_corners::DetectorConfig;
+use chess_corners::{Detector, DetectorConfig};
 
-let map = radon_heatmap_u8(img, width, height, &DetectorConfig::radon())?;
-println!("heatmap {}×{}, max = {:.1}",
-    map.width(), map.height(),
-    map.data().iter().copied().fold(f32::NEG_INFINITY, f32::max));
+let detector = Detector::new(DetectorConfig::fast())?;
+
+let report = detector.diagnostics().report_u8(img, width, height)?;
+println!("{report}");
+println!("{} candidates, {} corners", report.search.candidates, report.corners);
+
+let response = detector.diagnostics().response_map_u8(img, width, height)?;
+println!("{}x{} at scale {}", response.map.width(), response.map.height(), response.scale);
+let [x, y] = response.to_input([10.0, 20.0]); // map position to input pixels
 ```
 
 Python:
 
 ```python
-import chess_corners
-import numpy as np
+detector = chess_corners.Detector(chess_corners.DetectorConfig.fast())
 
-cfg = chess_corners.DetectorConfig.radon()
-detector = chess_corners.Detector(cfg)
-heatmap = detector.radon_heatmap(img)  # (H', W') float32
-print(heatmap.shape, heatmap.dtype, float(heatmap.max()))
+report = detector.detection_report(img)
+print(report)
+print(report.search.candidates, report.corners)
+
+response = detector.response_map(img)
+print(response.map.shape, response.scale)      # (H', W') float32 array
+x = response.origin + 10.0 / response.scale    # map position to input pixels
 ```
 
-WebAssembly (JS):
+JavaScript:
 
 ```js
-import init, { ChessDetector, DetectorConfig } from '@vitavision/chess-corners';
+const detector = ChessDetector.withConfig(DetectorConfig.fast());
 
-await init();
-const det = ChessDetector.withConfig(DetectorConfig.radon());
+const report = detector.diagnosticsReportRgba(imageData.data, width, height);
+console.log(report.toString());
+console.log(report.search.candidates, report.corners);
 
-const heatmap = det.diagnosticsRadonHeatmap(grayPixels, width, height);
-const w = det.diagnosticsRadonHeatmapWidth();
-const h = det.diagnosticsRadonHeatmapHeight();
-const scale = det.diagnosticsRadonHeatmapScale();  // working-to-input factor
-console.log('heatmap', w, 'x', h, 'scale', scale);
+const response = detector.diagnosticsResponseMapRgba(imageData.data, width, height);
+const values = response.map;                   // Float32Array, row by row
+console.log(response.width, response.height, response.scale);
 ```
-
-The heatmap is independent from corner detection: calling it does not
-require the active strategy to be Radon, and it does not return
-corners.
 
 ---
 

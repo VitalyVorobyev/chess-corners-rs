@@ -148,8 +148,9 @@ The CLI config holds application fields (`image`, `output_json`,
 under `detector`. An unknown key at either level is an error that
 names it. Without a `detector` block, `--level fast|balanced|thorough`
 selects the configuration (the default is `balanced`); with one, `--level` is
-an error. The other flags override single settings. The CLI reads PNG, JPEG, TIFF, BMP, WebP and GIF
-input images.
+an error. The other flags override single settings. `--report` prints how
+many corner candidates there were and how many each stage dropped. The CLI reads PNG,
+JPEG, TIFF, BMP, WebP and GIF input images.
 
 See:
 

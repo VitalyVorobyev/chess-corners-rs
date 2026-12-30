@@ -149,12 +149,12 @@
 //! functions of the `chess-corners-core` crate, which you add as a
 //! dependency of your own.
 //!
-//! Intermediate response maps and Radon heatmaps for debugging and
-//! visualization live in the opt-in [`diagnostics`] module, which
-//! carries a weaker stability promise than the facade root and is not
-//! needed by typical consumers. For deeper internals (ring offsets, SAT
-//! views, scalar reference paths) depend on `chess-corners-core`
-//! directly.
+//! When corners are missing or there are too many,
+//! [`Detector::diagnostics`] reports what each stage of a detection
+//! dropped and returns the response map it searched. The
+//! [`diagnostics`] module carries a weaker stability promise than the
+//! facade root. For deeper internals (ring offsets, SAT views, scalar
+//! reference paths) depend on `chess-corners-core` directly.
 //!
 //! # Features
 //!

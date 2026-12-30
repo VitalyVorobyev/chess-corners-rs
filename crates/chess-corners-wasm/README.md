@@ -116,33 +116,31 @@ function processFrame() {
 processFrame();
 ```
 
-### Response map visualization (diagnostics)
+### Why corners are missing, or too many
 
-The diagnostics methods expose intermediate detector data — raw
-response maps and Radon heatmaps — for debugging and visualization.
-They are opt-in and not part of the normal detection result, which is
-the `Float32Array` returned by `detect` / `detectRgba`.
+`diagnosticsReport` counts what each stage of a detection dropped, and
+`diagnosticsResponseMap` returns the response the detector searches. Both run the
+detection again, so use them for finding a problem and not on every frame.
 
 ```js
-const detector = new ChessDetector();
+const report = detector.diagnosticsReportRgba(imageData.data, width, height);
+console.log(report.toString());
 
-// Get the raw ChESS response as a Float32Array (row-major, width x height).
-const response = detector.diagnosticsResponseRgba(imageData.data, width, height);
-const rWidth = detector.diagnosticsResponseWidth();
-const rHeight = detector.diagnosticsResponseHeight();
-
-// Render as a heatmap on a canvas.
-const out = ctx.createImageData(rWidth, rHeight);
-const maxVal = response.reduce((a, b) => Math.max(a, b), 0);
-for (let i = 0; i < response.length; i++) {
-    const v = Math.floor(255 * response[i] / maxVal);
-    out.data[4 * i] = v;       // R
-    out.data[4 * i + 1] = 0;   // G
+// Render the response as a heatmap on a canvas of the map's size.
+const response = detector.diagnosticsResponseMapRgba(imageData.data, width, height);
+const values = response.map; // Float32Array, row by row; every read copies it
+const out = ctx.createImageData(response.width, response.height);
+const max = values.reduce((a, b) => Math.max(a, b), 0);
+for (let i = 0; i < values.length; i++) {
+    const v = Math.max(0, 255 * values[i] / max);
+    out.data[4 * i] = v;           // R
     out.data[4 * i + 2] = 255 - v; // B
-    out.data[4 * i + 3] = 255; // A
+    out.data[4 * i + 3] = 255;     // A
 }
 ctx.putImageData(out, 0, 0);
 ```
+
+The book [reads two reports line by line](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#reading-the-report).
 
 ## Typed configuration
 
@@ -261,20 +259,17 @@ no `exports` map, so any deep import path works.
 
 #### Diagnostics
 
-Opt-in methods that expose intermediate detector data for debugging and
-visualization. They are not part of the normal detection result.
-
 | Method | Description |
 |--------|-------------|
-| `diagnosticsResponse(pixels, w, h)` | Compute response map from grayscale pixels |
-| `diagnosticsResponseRgba(pixels, w, h)` | Compute response map from RGBA pixels |
-| `diagnosticsResponseWidth()` | Width of the last computed response map |
-| `diagnosticsResponseHeight()` | Height of the last computed response map |
-| `diagnosticsRadonHeatmap(pixels, w, h)` | Compute the Radon heatmap from grayscale pixels |
-| `diagnosticsRadonHeatmapRgba(pixels, w, h)` | Compute the Radon heatmap from RGBA pixels |
-| `diagnosticsRadonHeatmapWidth()` | Width of the last computed Radon heatmap (working resolution) |
-| `diagnosticsRadonHeatmapHeight()` | Height of the last computed Radon heatmap |
-| `diagnosticsRadonHeatmapScale()` | Working-to-input scale factor for the last heatmap |
+| `diagnosticsReport(pixels, w, h)` | `DetectionReport`: corner candidates and what each stage dropped. `toString()` gives a table |
+| `diagnosticsReportRgba(pixels, w, h)` | The same for RGBA pixels |
+| `diagnosticsResponseMap(pixels, w, h)` | `SearchedResponse`: the response map the detector searches, as `map`, `width`, `height`, `scale` and `origin` |
+| `diagnosticsResponseMapRgba(pixels, w, h)` | The same for RGBA pixels |
+
+A map position `p` is the input position `origin + p / scale`, in x and in y.
+
+`diagnosticsResponse*` and `diagnosticsRadonHeatmap*` are deprecated: use
+`diagnosticsResponseMap`.
 
 ### Output format
 
@@ -294,11 +289,9 @@ Rotating CCW from `axis0_angle` toward `axis1_angle` traverses a **dark** sector
 
 The orientation fit is the dominant per-corner cost, and it is optional. When it is skipped — `const bare = cfg.withoutOrientation()` — the four axis values (`axis0_angle`, `axis0_fitStdError`, `axis1_angle`, `axis1_fitStdError`) are `NaN` for every corner and the stride stays 7. Skip it when a downstream stage recovers board geometry from corner positions alone.
 
-**Response map** (`diagnosticsResponse` / `diagnosticsResponseRgba`): `Float32Array` in row-major order, dimensions available via `diagnosticsResponseWidth()` / `diagnosticsResponseHeight()`.
-
 ## Binary size
 
-~253 KB raw, ~97 KB gzipped (single-scale, no parallelism, no SIMD; default features, no `--features` flags; includes the JSON config path). Reproduce with:
+~415 KB raw, ~169 KB gzipped (single-scale, no parallelism, no SIMD; default features, no `--features` flags; includes the JSON config path). Reproduce with:
 
 ```bash
 wasm-pack build crates/chess-corners-wasm --target web --release
