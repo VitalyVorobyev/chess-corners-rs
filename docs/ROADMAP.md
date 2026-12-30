@@ -25,13 +25,12 @@ In this order:
 ## Then: 3.0
 
 One breaking release that makes the library smaller. No date.
+[`design-3.0.md`](design-3.0.md) is the proposal.
 
-- **Config.** `threshold`, `nms_radius` and `min_cluster_size` move into each
-  strategy, so that switching to Radon cannot keep a ChESS value (`API-16`). Knobs
-  that no measured case needs go.
-- **Corner.** Each field has to be used by someone and be right on real images. The
-  position covariance, the uncertainty settings and the noise estimate go (`API-18`);
-  the axis `fit_std_error` stays. One orientation method, if one is enough.
+- **Config.** From 24 settings to about 11. Each detector gets its own threshold, so
+  that switching to Radon cannot keep a ChESS value (`API-16`).
+- **Corner.** The position covariance, the uncertainty settings and the noise estimate
+  go (`API-18`). Position, response, axes and their `fit_std_error` stay.
 - **Leftovers.** Everything deprecated in 2.x (`API-17`), features that do nothing,
   and the parts of core that only the facade uses.
 
