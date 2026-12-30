@@ -1,65 +1,54 @@
 # Roadmap
 
-What is planned next and later. IDs such as `UQ-33` are rows of
-[`BACKLOG.md`](BACKLOG.md); closed ones are in
-[`BACKLOG-ARCHIVE.md`](BACKLOG-ARCHIVE.md), with the milestones `M1`–`M6` that
-led to 1.0. What shipped in each release is in the
-[changelog](../CHANGELOG.md).
+Released: 2.2.1. Task IDs are rows of [`BACKLOG.md`](BACKLOG.md); settled
+questions are in [`DECISIONS.md`](DECISIONS.md).
 
-The released version is 2.2.1. Fixes for 1.x go to the `release/1.7` branch.
+The aim is a finished library: good results without configuration, a config that
+fits on one page, and an API that no longer changes. 2.3 improves the defaults and
+settles the open research. 3.0 removes what 2.3 proves unnecessary.
 
 ## Next: 2.3
 
-| Item | Task |
-|---|---|
-| Detection in a region of interest from Python, WASM and C (Rust has it) | `API-14` |
-| A C detector handle that keeps its buffers between frames | `CPP-08` |
-| Images with a row stride, without a copy | `API-15` |
-| Radon without summed-area tables | `RADON-05` |
-| Radon's recall on blurred corners, and its threshold relative to the strongest corner of the frame | `UQ-33` |
-| RingFit's axis error of about 3° on real images | `UQ-47` |
-| A refiner window that fits small ChArUco squares | `ALGO-04` |
+In this order:
 
-## Later: 3.0
+1. **Defaults a new user can trust.** Fewer false corners from the default
+   configuration, checked against hand-labelled real images. A page that answers
+   "which config do I need?" by case. Counts per detection stage in the diagnostics,
+   so that "it found nothing" has an explanation.
+2. **Fields that mean what they say.** Outliers of the opt-in refiner and of
+   upscaling (issue #161). The ranking of the position covariance (issue #136). Axes
+   that are 3° off on real images (`UQ-47`).
+3. **Integration.** Detection in a region of interest from Python, WASM and C
+   (`API-14`). A C detector that keeps its buffers and accepts a row stride
+   (`CPP-08`).
+4. **Accuracy on hard images.** Small ChArUco squares (`ALGO-04`), blurred corners
+   with Radon (`UQ-33`), cubic re-centring (`UQ-16`).
 
-Breaking changes, collected here so that they land together. No date is set.
+## Then: 3.0
 
-- The threshold moves into each strategy's config, so that a ChESS threshold
-  cannot reach Radon (`API-16`).
-- The items deprecated in 2.2 go: `chess_multiscale`, `upscale_bilinear_u8`,
-  `UpscaleBuffers`, `rescale_descriptors_to_input` and WASM
-  `ChessDetector.multiscale()` (`API-17`).
+One breaking release that makes the library smaller. No date.
 
-Everything else open in the backlog has no release yet. That includes the vcpkg
-port, which targets 1.1.0 and has never been install-tested (`CPP-05`).
+- **Config.** `threshold`, `nms_radius` and `min_cluster_size` move into each
+  strategy, so that switching to Radon cannot keep a ChESS value (`API-16`). Knobs
+  that no measured case needs go.
+- **Corner.** Each field has to be used by someone and be right on real images. The
+  position covariance, the uncertainty settings and the axis `fit_std_error` have to
+  earn their place. One orientation method, if one is enough.
+- **Leftovers.** Everything deprecated in 2.x (`API-17`), features that do nothing,
+  and the parts of core that only the facade uses.
 
-## Parked
+## Later
 
-<a id="post-10-program-accuracy-aware-detection-uq-"></a>
+No release assigned: images with a row stride without a copy (`API-15`), Radon
+without summed-area tables (`RADON-05`, only if measurements favour it), and the
+vcpkg port (`CPP-05`), which is installed and tested, or deleted, before 3.0.
 
-**Uncertainty research** (`UQ-13`, `UQ-16`, `UQ-32`). On the real calibration
-set, weighting by the covariance brought no benefit over uniform weighting: no
-variant lowered the held-out error by the 0.5% set in advance, and some raised
-it ([measurements](reference/uncertainty-model.md#end-to-end-calibration-uq-38)).
-Covariances stay available and off by default. A second real dataset
-(`UQ-45`) or an end-to-end check in calibration-rs (`UQ-08`) could reopen this.
-The program's goals, history and known gaps are in the
-[archive](BACKLOG-ARCHIVE.md#post-10-program-accuracy-aware-detection-uq-).
-
-**Two edge cases.** `UQ-14` is rare in the detector; `UQ-35` changes nothing on
-the test images.
+A second real calibration set (`UQ-45`) or an end-to-end check in calibration-rs
+(`UQ-08`) matters only if the covariance stays.
 
 ## Not planned
 
-- **An automatic level picker, or a level stored in the config.** A level is a
-  constructor that returns an ordinary config; nothing remembers which one it
-  was.
-- **A lower Radon threshold.** At 0.08 instead of 0.28 it finds .75 instead of
-  .59 of the corners on the real set at full resolution, for 6 times as many
-  detections. `UQ-33` looks for a better rule.
-- **`rayon` in the published wheels**, until whole frames are measured
-  again: the ChESS kernel is now about 10× faster on one thread.
-- **Stable-Rust SIMD crates.** None matched the nightly `std::simd` path without
-  losing speed or exactness (`PERF-11`).
-- **New detector algorithms, board fitting and calibration.** The last two
-  belong to downstream libraries.
+- An automatic level picker, or a level stored in the config.
+- A choice of pyramid kernels.
+- A lower Radon threshold: it finds more corners, but six times as many detections.
+- New detectors, board fitting, calibration.

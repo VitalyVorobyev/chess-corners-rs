@@ -9,7 +9,7 @@ ranking on an independent generator that breaks the symmetry, and on real
 calibration data.
 
 Generator: `tools/refiner_robustness/synth.py`. The estimator and sweep scripts
-are no longer in the tree (backlog archive, `SOLID-08`). The real-data runner `run_real.py` and the one-off checks
+are no longer in the tree (last at commit `b377547`). The real-data runner `run_real.py` and the one-off checks
 `sanity.py` / `diag_forstner.py` were removed; recover them from git history
 at commit `1609850b6`.
 

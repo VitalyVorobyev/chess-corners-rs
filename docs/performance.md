@@ -1,0 +1,70 @@
+# Performance
+
+How to measure, what is gated, and what is already known. Published numbers are in Part IX
+of the [book](../book/src/part-09-benchmarks.md) and on the performance page.
+
+## Measure
+
+| Question | Tool |
+|---|---|
+| Did one stage change? | `cargo bench -p <crate> --bench <name>` ([list](architecture.md#tests-and-benches-by-stage)) |
+| Did a branch change the gated benches? | `python3 tools/perf/gate.py run base`, then `run pr`, then `check base pr` (needs `critcmp`) |
+| Where does the time go? | `tools/profile.sh chess\|radon\|refiner\|samply <image>`; output in `testdata/out/profiles/` |
+| What did a change do to speed and accuracy together? | `cargo run --release -p chess-corners --example levels_report -- --out levels.json` |
+| The same on real images? | `tools/refiner_robustness/real_validation/levels.py` (private data) |
+
+Rules that prevented wrong conclusions here:
+
+- Use an idle machine and alternate the two builds. The Radon kernel moves by a few percent
+  from code layout alone.
+- Name the features. `profile.sh` turns on `simd,rayon,par_pyramid`; users and wheels do not.
+- Measure soft and hard edges. Synthetic step edges force the slow path of both orientation
+  fits: RingFit takes 2.6 µs there and 0.73 µs on a soft corner.
+- Report a kernel gain together with the whole frame.
+
+After a change of run time, `tools/render_level_timings.py levels.json` rewrites the published
+tables, and `scripts/gen-perf-data.sh` the data of the performance page.
+
+## Gates
+
+- **Accuracy blocks.** `level_contract.rs` and `determinism.rs` run in `cargo test`.
+- **Speed is reported.** `bench-gate.yml` compares Criterion medians of the pull request and
+  its merge base on one runner and lists changes above 2%. It never fails a pull request.
+- **The default ChESS kernel is gated only through `levels`.** The kernel benches run with
+  `simd`, which is a different kernel (PERF-21).
+- Nobody measures the tail (p95).
+
+`tools/perf/baseline-metrics.json` is a snapshot for reference; the gate does not read it.
+
+## Findings that still hold
+
+**ChESS response** (`compute_row_range`). The plain loops depend on auto-vectorization, about
+10× over a loop per pixel. Two things break it silently:
+
+- Keep one binding per row slice, all cut to the same length. An array of slices indexed in
+  the loop keeps the bounds checks and is 3× slower.
+- Keep `f32` out of the integer loops. A fused loop is as fast on NEON, but has 4 lanes
+  instead of 8 on SSE2.
+
+On Apple Silicon this kernel is 1.3–1.7× faster than the nightly `simd` one. In WebAssembly it
+is 4× faster with `simd128`, which the npm build does not enable.
+
+**Rayon.** A job holds at least 40 000 pixels, or about 20 µs of refinement. One job per row
+cost more than it saved below 512².
+
+**Suppression.** Scanning the map dominates, not the neighbourhood: radius 1 to 8 costs only
+2×. Improve the scan.
+
+**Radon response.** With the default 2× upsampling, sampling the rays takes longer than
+building the summed-area tables. Smaller table elements (`radon-sat-u32`) gave 9% at 1× and
+14% at 2× when last measured, before 1.0.
+
+**Orientation.** The full DiskFit costs about 120–160 µs per corner. On clean corners it
+returns the RingFit result after 0.7 µs.
+
+**Covariance.** About 50 µs per frame for the noise level, 0.35–0.5 µs per ChESS corner,
+2.6 µs per Radon peak.
+
+**Allocation.** Nothing is allocated per corner in a kernel. The response map is reused and
+rewritten in full, so do not clear it first (4% of the response time). The pyramid allocates
+two small vectors per seed; computing the seed's window costs far more.
