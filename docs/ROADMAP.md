@@ -1,26 +1,17 @@
 # Roadmap
 
-Released: 2.2.1. Task IDs are rows of [`BACKLOG.md`](BACKLOG.md); settled
+Released: 2.3.0. Task IDs are rows of [`BACKLOG.md`](BACKLOG.md); settled
 questions are in [`DECISIONS.md`](DECISIONS.md).
 
 The aim is a finished library: good results without configuration, a config that
-fits on one page, and an API that no longer changes. 2.3 improves the defaults and
-settles the open research. 3.0 removes what 2.3 proves unnecessary.
+fits on one page, and an API that no longer changes. 2.3 gave the defaults, the guide
+and the answers to the open research. 3.0 removes what that research proved unnecessary.
 
-## Next: 2.3
-
-In this order:
-
-1. **Defaults a new user can trust.** Fewer false corners from the default
-   configuration, checked against hand-labelled real images. A page that answers
-   "which config do I need?" by case.
-2. **Fields that mean what they say.** Outliers of the opt-in refiner and of
-   upscaling (issue #161). The position covariance is deprecated (issue #136).
-
-## Then: 3.0
+## Next: 3.0
 
 One breaking release that makes the library smaller. No date.
-[`design-3.0.md`](design-3.0.md) is the proposal.
+[`design-3.0.md`](design-3.0.md) is the proposal. Its first step needs no breaking change:
+the checks that decide which settings may go.
 
 - **Config.** From 24 settings to about 11. Each detector gets its own threshold, so
   that switching to Radon cannot keep a ChESS value (`API-16`).
