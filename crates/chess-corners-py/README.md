@@ -16,7 +16,7 @@ import chess_corners
 img = np.zeros((128, 128), dtype=np.uint8)
 
 cfg = chess_corners.DetectorConfig.balanced()  # the default; also fast() and thorough()
-cfg.threshold = 60.0  # ChESS: absolute floor on the raw response (default 30)
+cfg.threshold = 100.0  # ChESS: absolute floor on the raw response (default 60)
 
 detector = chess_corners.Detector(cfg)
 det = detector.detect(img)
@@ -72,7 +72,7 @@ Start from a preset:
 
 ```python
 cfg = chess_corners.DetectorConfig.balanced()
-cfg.threshold = 60.0  # plain float; ChESS = absolute response floor (default 30), Radon = fraction of per-frame max (default 0.28)
+cfg.threshold = 100.0  # plain float; ChESS = absolute response floor (default 60), Radon = fraction of per-frame max (default 0.28)
 cfg.merge_radius = 3.0
 
 # Enable the coarse-to-fine pyramid (both detectors honour this):

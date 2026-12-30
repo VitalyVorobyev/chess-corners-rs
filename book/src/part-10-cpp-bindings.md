@@ -88,7 +88,7 @@ int main() {
         // radon(), radon_multiscale(). The flat fields are public,
         // so you can tweak a preset before detecting:
         chess_corners::Config config = chess_corners::Config::balanced();
-        config.threshold = 60.0f;  // ChESS: absolute floor on raw response (default 30)
+        config.threshold = 100.0f;  // ChESS: absolute floor on raw response (default 60)
         // config.orientation_method = CC_ORIENTATION_DISK_FIT;  // alternative fit
         // config.orientation_method = CC_ORIENTATION_NONE;      // skip the fit
         // config.chess_ring = CC_CHESS_RING_BROAD;  // radius-10 sampling ring

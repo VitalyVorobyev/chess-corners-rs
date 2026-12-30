@@ -31,9 +31,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let img = ImageReader::open("board.png")?.decode()?.to_luma8();
 
     // ChESS reads `threshold` as an absolute floor on the raw response
-    // (default 30); raise it to suppress more textured-region noise.
+    // (default 60); raise it to suppress more textured-region noise.
     let cfg = DetectorConfig::balanced()
-        .with_threshold(60.0);
+        .with_threshold(100.0);
 
     let mut detector = Detector::new(cfg)?;
     let corners = detector.detect(&img)?;
@@ -69,7 +69,7 @@ use chess_corners::{
 };
 
 let cfg = DetectorConfig::chess()
-    .with_threshold(60.0) // ChESS: absolute floor on the raw response (default 30)
+    .with_threshold(60.0) // ChESS: absolute floor on the raw response (30 in this preset)
     .with_merge_radius(3.0)
     .with_multiscale(MultiscaleConfig::pyramid(2, 128, 3))
     .with_upscale(UpscaleConfig::Fixed(2))

@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **The default ChESS `threshold` is now `60`, up from `30`,** in
+  `DetectorConfig::balanced()` (the default) and `fast()`, on every binding, in
+  the CLI, and in a JSON config without a `threshold` key. `thorough()`,
+  `chess()` and the Radon presets are unchanged.
+  - Fewer false corners: `testimages/mid.png` gives exactly its 77 corners
+    instead of 80, and a busy texture without a board gives 45 to 52% fewer.
+  - Faint corners are lost. With pixel noise of σ 5, `balanced()` finds 98%
+    instead of 99% of the corners at a contrast of 30 gray levels, and 73%
+    instead of 93% at 20. On the dim, defocused `testimages/small.png` it finds
+    110 instead of 117 of 120. At a contrast of 40 gray levels or more, sharp or
+    under a Gaussian blur of σ 1.5 px, recall does not change by more than 0.1%.
+  - To go back: `DetectorConfig::balanced().with_threshold(30.0)`, or
+    `"threshold": 30.0` in JSON.
+
 ## Past releases
 
 Detailed notes for prior releases live under `docs/changelog/`.

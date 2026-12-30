@@ -51,6 +51,7 @@ fn levels_differ_from_chess_only_in_the_fields_they_name() {
         DetectorConfig {
             multiscale: MultiscaleConfig::pyramid(2, 128, 3),
             refiner: saddle_point(3),
+            threshold: 60.0,
             ..chess
         }
     );
@@ -58,6 +59,7 @@ fn levels_differ_from_chess_only_in_the_fields_they_name() {
         DetectorConfig::balanced(),
         DetectorConfig {
             refiner: saddle_point(3),
+            threshold: 60.0,
             ..chess
         }
     );
@@ -246,13 +248,13 @@ fn presets_round_trip_through_serde() {
 /// An absent refiner is the default one; only an explicit null is none.
 #[test]
 fn an_absent_refiner_key_is_the_default_refiner_and_null_is_none() {
-    let absent: DetectorConfig = serde_json::from_str(r#"{"threshold": 30.0}"#).unwrap();
+    let absent: DetectorConfig = serde_json::from_str(r#"{"merge_radius": 3.0}"#).unwrap();
     assert_eq!(absent, DetectorConfig::balanced());
     let radon: DetectorConfig =
         serde_json::from_str(r#"{"strategy": {"radon": {}}, "threshold": 0.28}"#).unwrap();
     assert_eq!(radon.refiner, saddle_point(3));
     let null: DetectorConfig = serde_json::from_str(r#"{"refiner": null}"#).unwrap();
-    assert_eq!(null, DetectorConfig::chess());
+    assert_eq!(null, DetectorConfig::balanced().without_refiner());
 
     let chess = serde_json::to_value(DetectorConfig::chess()).unwrap();
     assert!(chess.as_object().unwrap()["refiner"].is_null());

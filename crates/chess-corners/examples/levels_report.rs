@@ -43,7 +43,10 @@
 //!                   "rms_per_axis_px", "p95_px",        // null: no match
 //!                   "mean_offset_px": [x, y] }],
 //!     "texture": [{ "config", "megapixels", "false_corners",
-//!                   "false_per_megapixel" }]
+//!                   "false_per_megapixel" }],
+//!     "photos":  [{ "config", "image", "corners": count,
+//!                   "true_corners", "found", "in_markers", "false_corners",
+//!                   "median_px" }]                     // null: no match
 //!   }
 //! }
 //! ```
@@ -67,17 +70,37 @@ mod accuracy;
 mod images;
 #[path = "../tests/common/levels.rs"]
 mod levels;
+#[path = "../tests/common/photos.rs"]
+mod photos;
 
 use accuracy::{Condition, Score, BLURRED, DEFOCUSED, LOW_CONTRAST, POSES, SHARP};
+use photos::{Photo, PHOTOS};
 
 const CELLS: [u32; 12] = [5, 6, 7, 8, 10, 12, 14, 16, 20, 24, 32, 48];
-const CONDITIONS: [Condition; 4] = [SHARP, BLURRED, DEFOCUSED, LOW_CONTRAST];
+const CONDITIONS: [Condition; 6] = [
+    SHARP,
+    BLURRED,
+    DEFOCUSED,
+    LOW_CONTRAST,
+    // The noise of LOW_CONTRAST at a contrast of 30 and of 20 gray levels.
+    Condition {
+        name: "contrast_30",
+        dark: 105,
+        bright: 135,
+        ..LOW_CONTRAST
+    },
+    Condition {
+        name: "contrast_20",
+        dark: 110,
+        bright: 130,
+        ..LOW_CONTRAST
+    },
+];
 /// Board image side, px: the presets' three-level pyramid stops at 128 px.
 const BOARD_SIZE: usize = 512;
 /// Texture image side, px.
 const TEXTURE_SIZE: usize = 1024;
 const TEXTURE_SEEDS: [u64; 4] = [1, 2, 3, 4];
-const IMAGES: [&str; 3] = ["small.png", "mid.png", "large.png"];
 const MIN_ROUNDS: usize = 3;
 
 type NamedConfig = (&'static str, DetectorConfig);
@@ -307,7 +330,33 @@ fn accuracy_report(configs: &[NamedConfig]) -> Value {
         })),
         "boards": boards,
         "texture": texture,
+        "photos": photo_report(configs),
     })
+}
+
+fn photo_report(configs: &[NamedConfig]) -> Vec<Value> {
+    let mut rows = Vec::new();
+    for photo in PHOTOS.map(Photo::load) {
+        let image = photo.image.to_luma8();
+        for (name, config) in configs {
+            let corners = Detector::new(config.without_orientation())
+                .expect("valid config")
+                .detect_u8(image.as_raw(), image.width(), image.height())
+                .expect("image matches its size");
+            let score = photo.score(&corners);
+            rows.push(json!({
+                "config": name,
+                "image": photo.name,
+                "corners": corners.len(),
+                "true_corners": score.board.truth,
+                "found": score.board.errors.len(),
+                "in_markers": score.in_markers,
+                "false_corners": score.board.false_corners,
+                "median_px": score.board.median().map(round4),
+            }));
+        }
+    }
+    rows
 }
 
 // ---------------------------------------------------------------------------
@@ -323,10 +372,11 @@ struct TimedCase {
 }
 
 fn timing_report(configs: &[NamedConfig], budget: Duration) -> Value {
-    let images: Vec<(&str, Vec<u8>, u32, u32)> = IMAGES
+    let images: Vec<(String, Vec<u8>, u32, u32)> = PHOTOS
         .into_iter()
         .map(|name| {
-            let (data, width, height) = images::load_test_image(name)
+            let name = format!("{name}.png");
+            let (data, width, height) = images::load_test_image(&name)
                 .unwrap_or_else(|| panic!("testimages/{name} is missing or is not an image"));
             (name, data, width, height)
         })
