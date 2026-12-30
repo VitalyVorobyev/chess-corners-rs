@@ -35,8 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `box-image-pyramid`: the default build is faster, most of all on x86-64 and on
   Rust 1.91. The results are the same bit for bit.
 - `box-image-pyramid`: the features `rayon` and `par_pyramid` together use threads
-  only for levels of a million pixels or more. Smaller levels are faster on one
-  thread.
+  only for levels of a million pixels or more. Below that, threads range from
+  about 13% faster to several times slower, depending on the machine.
 - `box-image-pyramid`: `PyramidBuffers` keeps its memory when the image size changes.
 
 ### Deprecated

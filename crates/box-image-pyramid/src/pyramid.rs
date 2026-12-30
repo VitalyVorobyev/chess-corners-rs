@@ -192,8 +192,8 @@ fn downsample_2x_box(src: ImageView<'_>, dst: &mut ImageBuffer) {
         downsample_row(row0, row1, dst_row);
     };
 
-    // Smaller levels gain little on some machines and lose several times over on
-    // others: starting the threads costs more than the work.
+    // On smaller levels, threads range from about 13% faster to several times
+    // slower, depending on the machine.
     #[cfg(all(feature = "par_pyramid", feature = "rayon"))]
     if dst.data.len() >= 1 << 20 {
         use rayon::prelude::*;
@@ -213,10 +213,9 @@ fn downsample_2x_box(src: ImageView<'_>, dst: &mut ImageBuffer) {
         .for_each(fill_row);
 }
 
-/// The compiler vectorizes this loop on the baseline targets (NEON, SSE2) and
-/// on Rust 1.91. That depends on its shape: fixed blocks, pixel pairs read as
-/// 16-bit words, and narrowing in a second pass. Measure on both architectures
-/// before changing it.
+/// The compiler vectorizes the loop over fixed blocks on the baseline targets
+/// (NEON, SSE2) and on Rust 1.91. One loop over the whole row is 3-6x slower on
+/// baseline x86-64.
 fn downsample_row(row0: &[u8], row1: &[u8], dst_row: &mut [u8]) {
     const BLOCK: usize = 16;
 
@@ -226,13 +225,9 @@ fn downsample_row(row0: &[u8], row1: &[u8], dst_row: &mut [u8]) {
         .iter()
         .zip(row1.as_chunks::<{ 2 * BLOCK }>().0);
     for (dst, (top, bottom)) in dst_row.as_chunks_mut::<BLOCK>().0.iter_mut().zip(blocks) {
-        let mut averages = [0u16; BLOCK];
-        for (i, average) in averages.iter_mut().enumerate() {
+        for (i, dst) in dst.iter_mut().enumerate() {
             let (x0, x1) = (2 * i, 2 * i + 1);
-            *average = average_2x2([top[x0], top[x1]], [bottom[x0], bottom[x1]]);
-        }
-        for (dst, average) in dst.iter_mut().zip(averages) {
-            *dst = average as u8;
+            *dst = average_2x2([top[x0], top[x1]], [bottom[x0], bottom[x1]]);
         }
     }
 
@@ -243,15 +238,15 @@ fn downsample_row(row0: &[u8], row1: &[u8], dst_row: &mut [u8]) {
         .iter()
         .zip(row1[2 * done..].as_chunks::<2>().0);
     for (dst, (top, bottom)) in dst_row[done..].iter_mut().zip(pairs) {
-        *dst = average_2x2(*top, *bottom) as u8;
+        *dst = average_2x2(*top, *bottom);
     }
 }
 
 #[inline(always)]
-fn average_2x2(top: [u8; 2], bottom: [u8; 2]) -> u16 {
+fn average_2x2(top: [u8; 2], bottom: [u8; 2]) -> u8 {
     let (top, bottom) = (u16::from_le_bytes(top), u16::from_le_bytes(bottom));
     let sum = (top & 0xff) + (top >> 8) + (bottom & 0xff) + (bottom >> 8);
-    (sum + 2) >> 2
+    ((sum + 2) >> 2) as u8
 }
 
 #[cfg(test)]

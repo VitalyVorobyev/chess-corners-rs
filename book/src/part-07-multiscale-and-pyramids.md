@@ -229,8 +229,9 @@ The downsampling kernel is a simple 2×2 **box filter**:
 
 The kernel is one plain loop that the compiler vectorizes, on stable Rust
 too. With the features `par_pyramid` and `rayon` together, a level of a
-million pixels or more is split over threads; smaller levels are faster on
-one. The result is the same bit for bit.
+million pixels or more is split over threads. Below that, threads range from
+about 13% faster to several times slower, depending on the machine. The
+result is the same bit for bit.
 
 Level \\(L\\) is therefore the average over blocks of
 \\(2^L \times 2^L\\) base pixels, apart from rounding to whole gray levels

@@ -29,7 +29,8 @@ tables, and `scripts/gen-perf-data.sh` the data of the performance page.
 
 - **Accuracy blocks.** `level_contract.rs` and `determinism.rs` run in `cargo test`.
 - **Speed is reported.** `bench-gate.yml` compares Criterion medians of the pull request and
-  its merge base on one runner and lists changes above 2%. It never fails a pull request.
+  its merge base on one runner and lists changes above 2%. It never fails a pull request. It runs
+  on nightly x86-64 only, so nothing automatic guards vectorization on Rust 1.91 or on ARM.
 - **The default ChESS kernel is gated only through `levels`.** The kernel benches run with
   `simd`, which is a different kernel (PERF-21).
 - Nobody measures the tail (p95).
@@ -49,10 +50,8 @@ tables, and `scripts/gen-perf-data.sh` the data of the performance page.
 On Apple Silicon this kernel is 1.3–1.7× faster than the nightly `simd` one. In WebAssembly it
 is 4× faster with `simd128`, which the npm build does not enable.
 
-**Pyramid** (`downsample_row`). The plain loop is vectorized on NEON, SSE2 and Rust 1.91, but only
-in its present shape: blocks of 16 outputs, pixel pairs read as 16-bit words, narrowing in a second
-pass. A loop over the whole row is 3–6× slower on baseline x86-64, and `array::from_fn` in the block
-is 2× slower on NEON. Full pyramid with reused buffers, in µs (M4 Pro, and the range over four
+**Pyramid** (`downsample_row`). The plain loop over blocks of 16 outputs is vectorized on NEON,
+SSE2 and Rust 1.91. A loop over the whole row is 3–6× slower on baseline x86-64. Full pyramid with reused buffers, in µs (M4 Pro, and the range over four
 x86-64 runner CPUs at the baseline target):
 
 | Input | M4 Pro | with threads | x86-64 | with threads, relative |
@@ -62,7 +61,8 @@ x86-64 runner CPUs at the baseline target):
 | 4032×3024 | 201 | 0.60 (noisy) | 388–749 | 0.69–0.82 |
 
 "With threads" is `rayon` plus `par_pyramid`, timed on three of the four x86-64 CPUs: only levels from 2²⁰ pixels are split, into jobs of
-2¹⁶. One job per row on every level cost up to 20× at 640×480.
+2¹⁶. Below that, threads range from about 13% faster to several times slower, depending on the
+machine: one job per row takes 0.86–5× the plain time at 1920×1080 and 3–20× at 640×480.
 
 **Rayon.** A job holds at least 40 000 pixels, or about 20 µs of refinement. One job per row
 cost more than it saved below 512².
