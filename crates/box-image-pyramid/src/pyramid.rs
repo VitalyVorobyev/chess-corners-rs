@@ -2,8 +2,7 @@
 //!
 //! The API is allocation-friendly: construct a [`PyramidBuffers`] once, then
 //! reuse it to build pyramids for successive frames without re-allocating
-//! intermediate levels. When both the `par_pyramid` and `simd` features are
-//! enabled, the 2x box downsample uses portable SIMD for higher throughput.
+//! intermediate levels.
 
 use crate::imageview::{ImageBuffer, ImageView};
 #[cfg(feature = "tracing")]
@@ -14,15 +13,12 @@ use tracing::instrument;
 /// Typically you construct a [`PyramidBuffers`] once (for example with
 /// [`PyramidBuffers::with_capacity`]) and reuse it across frames by
 /// passing a mutable reference into [`build_pyramid`]. The internal level
-/// buffers are resized on demand to match the requested pyramid shape.
+/// buffers are resized on demand to match the requested pyramid shape. They
+/// keep their memory when a frame gets smaller, so frames of alternating
+/// sizes do not allocate either.
+#[derive(Debug, Default)]
 pub struct PyramidBuffers {
     levels: Vec<ImageBuffer>,
-}
-
-impl Default for PyramidBuffers {
-    fn default() -> Self {
-        Self::new()
-    }
 }
 
 impl PyramidBuffers {
@@ -44,13 +40,14 @@ impl PyramidBuffers {
         }
 
         let level = &mut self.levels[idx];
-        if level.width != w || level.height != h {
-            *level = ImageBuffer::new(w, h);
-        }
+        level.width = w;
+        level.height = h;
+        level.data.resize(w.saturating_mul(h), 0);
     }
 }
 
 /// A single level of a [`Pyramid`].
+#[derive(Debug)]
 #[non_exhaustive]
 pub struct PyramidLevel<'a> {
     /// Image data for this level. Level 0 borrows the caller-supplied
@@ -59,6 +56,32 @@ pub struct PyramidLevel<'a> {
     /// Scale of this level relative to the base image. Level 0 is
     /// always `1.0`; each subsequent level is half the previous
     /// (i.e. `0.5`, `0.25`, …).
+    ///
+    /// With pixel centres at whole coordinates, position `x` in this level is
+    /// `(x + 0.5) / scale - 0.5` in the base image, and the same for `y`. It
+    /// is not `x / scale`: a pixel lies at the centre of the block it averages.
+    /// The mapping also holds for odd sizes, where a level drops the last row
+    /// or column of the level above.
+    ///
+    /// ```
+    /// use box_image_pyramid::{build_pyramid, ImageView, PyramidBuffers, PyramidParams};
+    ///
+    /// // A ramp: the gray level is four times the x coordinate.
+    /// let pixels: Vec<u8> = (0..63 * 8).map(|i| (4 * (i % 63)) as u8).collect();
+    /// let base = ImageView::new(63, 8, &pixels).unwrap();
+    /// let mut params = PyramidParams::default();
+    /// params.num_levels = 3;
+    /// params.min_size = 1;
+    /// let mut buffers = PyramidBuffers::new();
+    /// let pyramid = build_pyramid(base, &params, &mut buffers);
+    ///
+    /// for level in &pyramid.levels {
+    ///     for x in 0..level.img.width {
+    ///         let x_base = (x as f32 + 0.5) / level.scale - 0.5;
+    ///         assert_eq!(f32::from(level.img.data[x]), 4.0 * x_base);
+    ///     }
+    /// }
+    /// ```
     pub scale: f32,
 }
 
@@ -69,6 +92,7 @@ pub struct PyramidLevel<'a> {
 /// The number of levels is determined by [`PyramidParams::num_levels`]
 /// and [`PyramidParams::min_size`]; it is zero when the base image itself
 /// is smaller than `min_size` (see [`build_pyramid`]).
+#[derive(Debug)]
 #[non_exhaustive]
 pub struct Pyramid<'a> {
     /// Ordered pyramid levels from base (index 0) to coarsest. Can be
@@ -99,7 +123,8 @@ impl Default for PyramidParams {
 /// Build a top-down image pyramid using fixed 2x downsampling.
 ///
 /// The base image is level 0. Each subsequent level is a 2x downsampled copy
-/// (box filter) written into `buffers`. Construction stops when:
+/// (box filter) written into `buffers`. An odd last row or column is dropped.
+/// Construction stops when:
 /// - either dimension would fall below `min_size`, or
 /// - `num_levels` is reached.
 ///
@@ -123,305 +148,200 @@ pub fn build_pyramid<'a>(
         return Pyramid { levels: Vec::new() };
     }
 
-    #[derive(Clone, Copy)]
-    enum LevelSource {
-        Base,
-        Buffer(usize),
-    }
-
-    let mut sources: Vec<(LevelSource, f32)> = Vec::with_capacity(params.num_levels as usize);
-    sources.push((LevelSource::Base, 1.0));
-
-    let mut current_src = LevelSource::Base;
-    let mut current_w = base.width;
-    let mut current_h = base.height;
-    let mut scale = 1.0f32;
-
-    for level_idx in 1..params.num_levels {
-        let w2 = current_w / 2;
-        let h2 = current_h / 2;
-
-        if w2 == 0 || h2 == 0 || w2 < params.min_size || h2 < params.min_size {
+    let (mut w, mut h) = (base.width, base.height);
+    let mut built = 0;
+    for _ in 1..params.num_levels {
+        w /= 2;
+        h /= 2;
+        if w.min(h) < params.min_size.max(1) {
             break;
         }
 
-        let buf_idx = (level_idx - 1) as usize;
-        buffers.ensure_level_shape(buf_idx, w2, h2);
-
-        let (src_img, dst): (ImageView<'_>, &mut ImageBuffer) = match current_src {
-            LevelSource::Base => (base, &mut buffers.levels[buf_idx]),
-            LevelSource::Buffer(src_idx) => {
-                debug_assert!(src_idx < buf_idx);
-                let (head, tail) = buffers.levels.split_at_mut(buf_idx);
-                (head[src_idx].as_view(), &mut tail[0])
-            }
-        };
-
-        downsample_2x_box(src_img, dst);
-
-        scale *= 0.5;
-        current_src = LevelSource::Buffer(buf_idx);
-        current_w = w2;
-        current_h = h2;
-        sources.push((current_src, scale));
+        buffers.ensure_level_shape(built, w, h);
+        let (done, rest) = buffers.levels.split_at_mut(built);
+        let src = done.last().map_or(base, ImageBuffer::as_view);
+        downsample_2x_box(src, &mut rest[0]);
+        built += 1;
     }
 
-    let mut levels = Vec::with_capacity(sources.len());
-    for (source, lvl_scale) in sources {
-        let img = match source {
-            LevelSource::Base => base,
-            LevelSource::Buffer(idx) => buffers.levels[idx].as_view(),
-        };
+    let mut levels = Vec::with_capacity(built + 1);
+    levels.push(PyramidLevel {
+        img: base,
+        scale: 1.0,
+    });
+    let mut scale = 1.0;
+    for buffer in &buffers.levels[..built] {
+        scale *= 0.5;
         levels.push(PyramidLevel {
-            img,
-            scale: lvl_scale,
+            img: buffer.as_view(),
+            scale,
         });
     }
 
     Pyramid { levels }
 }
 
-/// Fast 2x downsample with a 2x2 box filter into a pre-allocated destination.
-///
-/// Uses SIMD and/or `rayon` specializations when the `par_pyramid`
-/// feature is enabled alongside the relevant flags.
-#[inline]
+/// 2x downsample with a 2x2 box filter into a pre-allocated destination.
 fn downsample_2x_box(src: ImageView<'_>, dst: &mut ImageBuffer) {
-    #[cfg(all(feature = "par_pyramid", feature = "rayon", feature = "simd"))]
-    return downsample_2x_box_parallel_simd(src, dst);
-
-    #[cfg(all(feature = "par_pyramid", feature = "rayon", not(feature = "simd")))]
-    return downsample_2x_box_parallel_scalar(src, dst);
-
-    #[cfg(all(feature = "par_pyramid", not(feature = "rayon"), feature = "simd"))]
-    return downsample_2x_box_simd(src, dst);
-
-    #[cfg(all(feature = "par_pyramid", not(feature = "rayon"), not(feature = "simd")))]
-    return downsample_2x_box_scalar(src, dst);
-
-    #[cfg(not(feature = "par_pyramid"))]
-    return downsample_2x_box_scalar(src, dst);
-}
-
-#[inline]
-#[cfg_attr(
-    all(feature = "par_pyramid", any(feature = "rayon", feature = "simd")),
-    allow(dead_code)
-)]
-fn downsample_2x_box_scalar(src: ImageView<'_>, dst: &mut ImageBuffer) {
     debug_assert_eq!(src.width / 2, dst.width);
     debug_assert_eq!(src.height / 2, dst.height);
 
-    let src_w = src.width;
-    let dst_w = dst.width;
-    let dst_h = dst.height;
+    let fill_row = |(y, dst_row): (usize, &mut [u8])| {
+        let rows = &src.data[2 * y * src.width..][..2 * src.width];
+        let (row0, row1) = rows.split_at(src.width);
+        downsample_row(row0, row1, dst_row);
+    };
 
-    for y in 0..dst_h {
-        let row0 = (y * 2) * src_w;
-        let row1 = row0 + src_w;
+    // Smaller levels gain little on some machines and lose several times over on
+    // others: starting the threads costs more than the work.
+    #[cfg(all(feature = "par_pyramid", feature = "rayon"))]
+    if dst.data.len() >= 1 << 20 {
+        use rayon::prelude::*;
 
-        downsample_row_scalar(
-            &src.data[row0..row0 + src_w],
-            &src.data[row1..row1 + src_w],
-            &mut dst.data[y * dst_w..(y + 1) * dst_w],
-        );
+        const JOB_PIXELS: usize = 1 << 16;
+        dst.data
+            .par_chunks_exact_mut(dst.width)
+            .with_min_len(JOB_PIXELS.div_ceil(dst.width))
+            .enumerate()
+            .for_each(fill_row);
+        return;
     }
-}
-
-#[cfg(all(feature = "par_pyramid", not(feature = "rayon"), feature = "simd"))]
-fn downsample_2x_box_simd(src: ImageView<'_>, dst: &mut ImageBuffer) {
-    debug_assert_eq!(src.width / 2, dst.width);
-    debug_assert_eq!(src.height / 2, dst.height);
-
-    let src_w = src.width;
-    let dst_w = dst.width;
-    let dst_h = dst.height;
-
-    for y_out in 0..dst_h {
-        let y0 = 2 * y_out;
-        let y1 = y0 + 1;
-
-        let row0 = &src.data[y0 * src_w..(y0 + 1) * src_w];
-        let row1 = &src.data[y1 * src_w..(y1 + 1) * src_w];
-
-        let dst_row = &mut dst.data[y_out * dst_w..(y_out + 1) * dst_w];
-
-        downsample_row_simd(row0, row1, dst_row);
-    }
-}
-
-#[cfg(all(feature = "par_pyramid", feature = "rayon", not(feature = "simd")))]
-fn downsample_2x_box_parallel_scalar(src: ImageView<'_>, dst: &mut ImageBuffer) {
-    use rayon::prelude::*;
-
-    debug_assert_eq!(src.width / 2, dst.width);
-    debug_assert_eq!(src.height / 2, dst.height);
-
-    let src_w = src.width;
-    let dst_w = dst.width;
 
     dst.data
-        .par_chunks_mut(dst_w)
+        .chunks_exact_mut(dst.width)
         .enumerate()
-        .for_each(|(y_out, dst_row)| {
-            let y0 = 2 * y_out;
-            let y1 = y0 + 1;
-
-            let row0 = &src.data[y0 * src_w..(y0 + 1) * src_w];
-            let row1 = &src.data[y1 * src_w..(y1 + 1) * src_w];
-
-            downsample_row_scalar(row0, row1, dst_row);
-        });
+        .for_each(fill_row);
 }
 
-#[cfg(all(feature = "par_pyramid", feature = "rayon", feature = "simd"))]
-fn downsample_2x_box_parallel_simd(src: ImageView<'_>, dst: &mut ImageBuffer) {
-    use rayon::prelude::*;
+/// The compiler vectorizes this loop on the baseline targets (NEON, SSE2) and
+/// on Rust 1.91. That depends on its shape: fixed blocks, pixel pairs read as
+/// 16-bit words, and narrowing in a second pass. Measure on both architectures
+/// before changing it.
+fn downsample_row(row0: &[u8], row1: &[u8], dst_row: &mut [u8]) {
+    const BLOCK: usize = 16;
 
-    debug_assert_eq!(src.width / 2, dst.width);
-    debug_assert_eq!(src.height / 2, dst.height);
-
-    let src_w = src.width;
-    let dst_w = dst.width;
-
-    dst.data
-        .par_chunks_mut(dst_w)
-        .enumerate()
-        .for_each(|(y_out, dst_row)| {
-            let y0 = 2 * y_out;
-            let y1 = y0 + 1;
-
-            let row0 = &src.data[y0 * src_w..(y0 + 1) * src_w];
-            let row1 = &src.data[y1 * src_w..(y1 + 1) * src_w];
-
-            downsample_row_simd(row0, row1, dst_row);
-        });
-}
-
-#[inline]
-fn downsample_row_scalar(row0: &[u8], row1: &[u8], dst_row: &mut [u8]) {
-    let dst_w = dst_row.len();
-
-    for (x, item) in dst_row.iter_mut().enumerate().take(dst_w) {
-        let sx = x * 2;
-        let p00 = row0[sx] as u16;
-        let p01 = row0[sx + 1] as u16;
-        let p10 = row1[sx] as u16;
-        let p11 = row1[sx + 1] as u16;
-        let sum = p00 + p01 + p10 + p11;
-        *item = ((sum + 2) >> 2) as u8;
-    }
-}
-
-#[cfg(all(feature = "par_pyramid", feature = "simd"))]
-fn downsample_row_simd(row0: &[u8], row1: &[u8], dst_row: &mut [u8]) {
-    use std::ops::Shr;
-    use std::simd::num::SimdUint;
-    use std::simd::{u16x16, u8x16};
-
-    const LANES: usize = 16;
-    let mut x_out = 0usize;
-
-    while x_out + LANES <= dst_row.len() {
-        let mut p00 = [0u8; LANES];
-        let mut p01 = [0u8; LANES];
-        let mut p10 = [0u8; LANES];
-        let mut p11 = [0u8; LANES];
-
-        for lane in 0..LANES {
-            let x = x_out + lane;
-            let sx = 2 * x;
-            p00[lane] = row0[sx];
-            p01[lane] = row0[sx + 1];
-            p10[lane] = row1[sx];
-            p11[lane] = row1[sx + 1];
+    let blocks = row0
+        .as_chunks::<{ 2 * BLOCK }>()
+        .0
+        .iter()
+        .zip(row1.as_chunks::<{ 2 * BLOCK }>().0);
+    for (dst, (top, bottom)) in dst_row.as_chunks_mut::<BLOCK>().0.iter_mut().zip(blocks) {
+        let mut averages = [0u16; BLOCK];
+        for (i, average) in averages.iter_mut().enumerate() {
+            let (x0, x1) = (2 * i, 2 * i + 1);
+            *average = average_2x2([top[x0], top[x1]], [bottom[x0], bottom[x1]]);
         }
-
-        let p00v = u8x16::from_array(p00).cast::<u16>();
-        let p01v = u8x16::from_array(p01).cast::<u16>();
-        let p10v = u8x16::from_array(p10).cast::<u16>();
-        let p11v = u8x16::from_array(p11).cast::<u16>();
-
-        let sum = p00v + p01v + p10v + p11v;
-        let avg = (sum + u16x16::splat(2)).shr(2);
-        let out = avg.cast::<u8>();
-
-        dst_row[x_out..x_out + LANES].copy_from_slice(out.as_array());
-        x_out += LANES;
+        for (dst, average) in dst.iter_mut().zip(averages) {
+            *dst = average as u8;
+        }
     }
 
-    // Tail
-    if x_out < dst_row.len() {
-        downsample_row_scalar(
-            &row0[2 * x_out..],
-            &row1[2 * x_out..],
-            &mut dst_row[x_out..],
-        );
+    let done = dst_row.len() / BLOCK * BLOCK;
+    let pairs = row0[2 * done..]
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .zip(row1[2 * done..].as_chunks::<2>().0);
+    for (dst, (top, bottom)) in dst_row[done..].iter_mut().zip(pairs) {
+        *dst = average_2x2(*top, *bottom) as u8;
     }
+}
+
+#[inline(always)]
+fn average_2x2(top: [u8; 2], bottom: [u8; 2]) -> u16 {
+    let (top, bottom) = (u16::from_le_bytes(top), u16::from_le_bytes(bottom));
+    let sum = (top & 0xff) + (top >> 8) + (bottom & 0xff) + (bottom >> 8);
+    (sum + 2) >> 2
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// One level, straight from the definition.
     fn reference_downsample(src: &ImageBuffer) -> ImageBuffer {
         let mut dst = ImageBuffer::new(src.width / 2, src.height / 2);
-        downsample_2x_box_scalar(src.as_view(), &mut dst);
+        for y in 0..dst.height {
+            for x in 0..dst.width {
+                let at = |dx, dy| u32::from(src.data[(2 * y + dy) * src.width + 2 * x + dx]);
+                let sum = at(0, 0) + at(1, 0) + at(0, 1) + at(1, 1);
+                dst.data[y * dst.width + x] = ((sum + 2) / 4) as u8;
+            }
+        }
         dst
     }
 
-    fn gray_to_buffer(w: u32, h: u32, data: Vec<u8>) -> ImageBuffer {
-        ImageBuffer {
-            width: w as usize,
-            height: h as usize,
-            data,
+    fn noise(width: usize, height: usize) -> ImageBuffer {
+        let mut img = ImageBuffer::new(width, height);
+        let mut state = 0x9e37_79b9_u32;
+        for p in &mut img.data {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            *p = (state >> 24) as u8;
         }
+        img
     }
 
-    fn make_checker(w: u32, h: u32, a: u8, b: u8) -> ImageBuffer {
-        let mut data = vec![0u8; (w * h) as usize];
-        for y in 0..h {
-            for x in 0..w {
-                data[(y * w + x) as usize] = if (x + y) % 2 == 0 { a } else { b };
+    /// Every level, for odd and even sizes and for row lengths on both sides of
+    /// any vector width, with buffers that still hold the previous frame.
+    #[test]
+    fn levels_match_reference_at_odd_and_even_sizes() {
+        let params = PyramidParams {
+            num_levels: u8::MAX,
+            min_size: 1,
+        };
+        let mut buffers = PyramidBuffers::new();
+        for width in 1..140 {
+            for height in [1, 2, 3, 6, 9, 32, 37] {
+                let mut expected = noise(width, height);
+                let base = expected.clone();
+                let pyramid = build_pyramid(base.as_view(), &params, &mut buffers);
+                assert_eq!(pyramid.levels.len(), width.min(height).ilog2() as usize + 1);
+                for level in &pyramid.levels[1..] {
+                    expected = reference_downsample(&expected);
+                    assert_eq!(level.img.width, expected.width);
+                    assert_eq!(level.img.height, expected.height);
+                    assert_eq!(level.img.data, expected.data, "{width}x{height}");
+                }
             }
         }
-        gray_to_buffer(w, h, data)
+    }
+
+    /// Large enough for the parallel path, when the features enable it.
+    #[test]
+    fn large_level_matches_reference() {
+        let base = noise(2051, 2049);
+        let params = PyramidParams {
+            num_levels: 2,
+            min_size: 1,
+        };
+        let mut buffers = PyramidBuffers::new();
+        let pyramid = build_pyramid(base.as_view(), &params, &mut buffers);
+        assert!(pyramid.levels[1].img.data == reference_downsample(&base).data);
     }
 
     #[test]
-    fn downsample_matches_reference() {
-        let mut src = ImageBuffer::new(8, 8);
-        for (i, p) in src.data.iter_mut().enumerate() {
-            *p = (i % 251) as u8;
+    fn alternating_sizes_reuse_the_same_memory() {
+        let params = PyramidParams {
+            num_levels: 3,
+            min_size: 8,
+        };
+        let (large, small) = (noise(128, 96), noise(50, 70));
+        let mut buffers = PyramidBuffers::new();
+        build_pyramid(large.as_view(), &params, &mut buffers);
+        let memory = |buffers: &PyramidBuffers| -> Vec<_> {
+            let levels = buffers.levels.iter();
+            levels
+                .map(|l| (l.data.as_ptr(), l.data.capacity()))
+                .collect()
+        };
+        let first = memory(&buffers);
+        assert_eq!(first.len(), 2);
+        for img in [&small, &large, &small] {
+            build_pyramid(img.as_view(), &params, &mut buffers);
+            assert_eq!(memory(&buffers), first);
         }
-        let mut dst = ImageBuffer::new(4, 4);
-        downsample_2x_box(src.as_view(), &mut dst);
-        let expected = reference_downsample(&src);
-        assert_eq!(dst.data, expected.data);
-    }
-
-    /// Widths on both sides of a multiple of the SIMD lane count: the columns
-    /// left over after the last full vector come from their own source pixels.
-    #[test]
-    fn downsample_matches_reference_at_every_row_length() {
-        for width in 2..100 {
-            let mut src = ImageBuffer::new(width, 6);
-            for (i, p) in src.data.iter_mut().enumerate() {
-                *p = (i * 37 % 251) as u8;
-            }
-            let mut dst = ImageBuffer::new(width / 2, 3);
-            downsample_2x_box(src.as_view(), &mut dst);
-            assert_eq!(dst.data, reference_downsample(&src).data, "width {width}");
-        }
-    }
-
-    #[test]
-    fn downsample_matches_reference_on_checker() {
-        let src = make_checker(16, 14, 0, 255);
-        let mut dst = ImageBuffer::new(src.width / 2, src.height / 2);
-        downsample_2x_box(src.as_view(), &mut dst);
-        let expected = reference_downsample(&src);
-        assert_eq!(dst.data, expected.data);
     }
 
     #[test]

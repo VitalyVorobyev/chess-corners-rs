@@ -1,4 +1,3 @@
-#![cfg_attr(all(feature = "simd", feature = "par_pyramid"), feature(portable_simd))]
 #![warn(missing_docs)]
 //! Minimal image pyramid using 2x box-filter downsampling.
 //!
@@ -12,10 +11,22 @@
 //!
 //! - **Reusable buffers**: construct a [`PyramidBuffers`] once and reuse it
 //!   across frames to avoid repeated allocations.
-//! - **Optional parallelism**: enable the `rayon` and `par_pyramid` features
-//!   for parallel row processing.
-//! - **Optional SIMD**: enable the `simd` and `par_pyramid` features for
-//!   portable SIMD acceleration (requires nightly Rust).
+//! - **Fast on stable Rust**: one plain loop that the compiler vectorizes.
+//! - **Optional threads**: with the features `rayon` and `par_pyramid` together,
+//!   levels of a million pixels or more are computed in parallel. Only images
+//!   above about 4 megapixels have such a level.
+//!
+//! The feature `simd` has no effect and will be removed in 3.0.
+//!
+//! # Aliasing
+//!
+//! Level `L` is the average over blocks of 2^L x 2^L base pixels, apart from
+//! rounding to whole gray levels at each step. Such an average weakens fine
+//! detail but does not remove it, and what is left shows up as a coarser
+//! pattern. For example, stripes at 3/8 cycle per pixel appear in level 1 as
+//! stripes at 1/8 cycle per input pixel, with 0.38 of their amplitude (-8 dB).
+//! If fine periodic texture must be suppressed, use a resampling crate with a
+//! wider kernel.
 //!
 //! # Example
 //!

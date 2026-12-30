@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `box-image-pyramid`: `PyramidBuffers`, `Pyramid` and `PyramidLevel` implement
+  `Debug`.
+
 ### Changed
 
 - **The default ChESS `threshold` is now `60`, up from `30`,** in
@@ -27,6 +32,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     blurred, faint or close to the border to score.
   - To go back: `DetectorConfig::balanced().with_threshold(30.0)`, or
     `"threshold": 30.0` in JSON.
+- `box-image-pyramid`: the default build is faster, most of all on x86-64 and on
+  Rust 1.91. The results are the same bit for bit.
+- `box-image-pyramid`: the features `rayon` and `par_pyramid` together use threads
+  only for levels of a million pixels or more. Smaller levels are faster on one
+  thread.
+- `box-image-pyramid`: `PyramidBuffers` keeps its memory when the image size changes.
+
+### Deprecated
+
+- `box-image-pyramid`: the feature `simd` has no effect and will be removed in 3.0.
 
 ## Past releases
 

@@ -149,6 +149,20 @@ pyramid's rounding shift bit for bit. Since then the plain ChESS loops vectorize
 themselves and beat the nightly kernel on Apple Silicon, so a SIMD crate would have to
 beat those. PERF-21 decides whether the nightly kernel stays. [PERF-11, PERF-20]
 
+### The pyramid has one kernel, the 2×2 box
+`L` levels are one 2^L × 2^L area average, apart from rounding. The box does alias: a pattern at
+3/8 cycle per pixel folds to 1/8 with 0.38 of its amplitude (−8 dB). That does not limit detection,
+because a coarse corner only places a search window and the position comes from the input image.
+Rejected: a kernel option with wider filters. General resampling crates have them, at 12–59× the
+run time here. Reopens with an image where aliasing adds or loses corners at a coarse level.
+
+### The pyramid keeps its threads and loses its explicit SIMD
+The rule, fixed before measuring: a path stays only if it beats the plain loop by more than 10% at
+1920×1080 or 4032×3024 on aarch64 or x86-64. `std::simd`, which gathered lane by lane, was 7–16×
+slower everywhere. `rayon` gains 18–31% at 4032×3024 on x86-64 and nothing below, so only levels
+from a million pixels use it. The `simd` feature stays as a no-op until 3.0.
+Evidence: [performance](performance.md#findings-that-still-hold).
+
 ### Published wheels are built without `rayon`
 The single-threaded kernel became about 10× faster, so the old gain no longer holds.
 Reopens when whole frames are measured with and without `rayon`.

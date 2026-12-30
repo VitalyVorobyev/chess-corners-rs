@@ -49,6 +49,21 @@ tables, and `scripts/gen-perf-data.sh` the data of the performance page.
 On Apple Silicon this kernel is 1.3–1.7× faster than the nightly `simd` one. In WebAssembly it
 is 4× faster with `simd128`, which the npm build does not enable.
 
+**Pyramid** (`downsample_row`). The plain loop is vectorized on NEON, SSE2 and Rust 1.91, but only
+in its present shape: blocks of 16 outputs, pixel pairs read as 16-bit words, narrowing in a second
+pass. A loop over the whole row is 3–6× slower on baseline x86-64, and `array::from_fn` in the block
+is 2× slower on NEON. Full pyramid with reused buffers, in µs (M4 Pro, and the range over four
+x86-64 runner CPUs at the baseline target):
+
+| Input | M4 Pro | with threads | x86-64 | with threads, relative |
+|---|---|---|---|---|
+| 640×480 | 5 | same | 9–15 | 1.00 |
+| 1920×1080 | 33 | same | 60–124 | 1.00 |
+| 4032×3024 | 201 | 0.60 (noisy) | 388–749 | 0.69–0.82 |
+
+"With threads" is `rayon` plus `par_pyramid`, timed on three of the four x86-64 CPUs: only levels from 2²⁰ pixels are split, into jobs of
+2¹⁶. One job per row on every level cost up to 20× at 640×480.
+
 **Rayon.** A job holds at least 40 000 pixels, or about 20 µs of refinement. One job per row
 cost more than it saved below 512².
 

@@ -181,7 +181,7 @@ Feature flags on the `chess-corners` facade:
 | `image`       | Default. `image::GrayImage` convenience entry points, no image-format codecs. |
 | `rayon`       | Parallelize response computation and multiscale refinement over cores. |
 | `simd`        | Explicit `std::simd` response kernels. Nightly only; the ChESS response is vectorized without it. |
-| `par_pyramid` | SIMD / Rayon acceleration inside the pyramid downsampler.              |
+| `par_pyramid` | With `rayon`: parallel pyramid construction above about 4 megapixels.   |
 | `tracing`     | Structured `tracing` spans for the detector pipeline.                  |
 | `cli`         | Build the `chess-corners` binary.                                      |
 
