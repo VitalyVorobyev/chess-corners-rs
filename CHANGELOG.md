@@ -21,15 +21,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Corner::at_fallback_position` in `chess-corners-core`: the image refiner did not place
   this corner.
 
-### Deprecated
-
-- The older response maps, which ignore the pyramid, and for ChESS also the upscaling: use
-  the response map above. In Rust `DetectorDiagnostics::{chess_response_u8,
-  radon_heatmap_u8, radon_heatmap}` and the free `radon_heatmap_u8` and
-  `radon_heatmap_image`; in Python `chess_response` and `radon_heatmap`, which now raise a
-  `DeprecationWarning`; in JavaScript `diagnosticsResponse*` (not `diagnosticsResponseMap*`)
-  and `diagnosticsRadonHeatmap*`. They return the same values as before.
-
 ### Changed
 
 - **The default ChESS `threshold` is now `60`, up from `30`,** in
@@ -60,6 +51,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Deprecated
 
 - `box-image-pyramid`: the feature `simd` has no effect and will be removed in 3.0.
+- The older response maps, which ignore the pyramid, and for ChESS also the upscaling: use
+  the response map above. In Rust `DetectorDiagnostics::{chess_response_u8,
+  radon_heatmap_u8, radon_heatmap}` and the free `radon_heatmap_u8` and
+  `radon_heatmap_image`; in Python `chess_response` and `radon_heatmap`, which now raise a
+  `DeprecationWarning`; in JavaScript `diagnosticsResponse*` (not `diagnosticsResponseMap*`)
+  and `diagnosticsRadonHeatmap*`. They return the same values as before.
 - **The position covariance and the image-noise estimate behind it.** They keep
   working in 2.x, off by default as before, and will be removed in 3.0. On five
   real calibration sets 97 to 99% of the reported variance is a constant, and σ
