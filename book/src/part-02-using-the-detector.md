@@ -37,9 +37,9 @@ corners unless it says otherwise.
 
 | Level | Looks for corners at | Smallest chessboard square | Smallest ChArUco square | Run time | False corners |
 |-------|----------------------|---------------------------:|------------------------:|----------|--------------:|
-| `fast()` | half resolution | 14 px | 80 px | 10–30% less than `balanced()` | 90 |
+| `fast()` | half resolution | 14 px | 80 px | 15–35% less than `balanced()` | 90 |
 | `balanced()` (default) | full resolution | 7 px | 40 px | the reference | 1200 |
-| `thorough()` | double resolution | 5 px | 20 px | 3–7 times `balanced()` | 5200 |
+| `thorough()` | double resolution | 5 px | 20 px | 4–8 times `balanced()` | 5200 |
 
 At these chessboard sizes a level finds at least 99% of the corners of every
 board tested (aligned, rotated and sheared), sharp or under a Gaussian blur of
@@ -111,7 +111,7 @@ to 20 px, and chessboard squares below 8 px that are also badly blurred. For
 6 px squares at a blur of σ 2.5 px, on the hardest pose, it finds 84% of the
 corners and `thorough()` 10%. It has three costs:
 
-- It takes 3 to 6 times as long as `thorough()`.
+- It takes 3 to 4 times as long as `thorough()`.
 - It reports false corners: 3800 per megapixel of the texture, and along the
   edges of large blurred squares (0.4 per real corner at 48 px and σ 1.5 px).
 - It misses corners that are more blurred or darker than the sharpest ones in the

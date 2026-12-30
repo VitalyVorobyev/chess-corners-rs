@@ -34,8 +34,7 @@ One breaking release that makes the library smaller. No date.
 
 ## Later
 
-No release assigned: images with a row stride without a copy (`API-15`), Radon
-without summed-area tables (`RADON-05`, only if measurements favour it), and the
+No release assigned: images with a row stride without a copy (`API-15`) and the
 vcpkg port (`CPP-05`), which is installed and tested, or deleted, before 3.0.
 
 ## Not planned
