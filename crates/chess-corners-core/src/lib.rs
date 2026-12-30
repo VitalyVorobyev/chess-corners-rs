@@ -90,7 +90,7 @@ pub use crate::detect::{
     detect_corners_from_response, detect_corners_from_response_with_refiner,
     detect_peaks_from_response_with_refine_radius, find_corners_u8, merge_corners_simple,
     refine_corners_on_image, refine_corners_on_image_with_fallback, AxisEstimate, Corner,
-    CornerDescriptor,
+    CornerDescriptor, PeakRejects,
 };
 pub use crate::frame::FrameMap;
 // Re-exporting a deprecated item counts as using it.

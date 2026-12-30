@@ -18,6 +18,8 @@
 //! Radon-side factor lives in the [`RadonConfig`](crate::RadonConfig)
 //! payload of [`DetectionStrategy::Radon`](crate::DetectionStrategy)).
 
+#![allow(deprecated)]
+
 use chess_corners_core::{radon_response_u8, ImageView, RadonBuffers, ResponseMap};
 
 use crate::config::DetectorConfig;
@@ -39,6 +41,11 @@ use crate::upscale::{self, UpscaledImage};
 ///
 /// Returns [`ChessError::DimensionMismatch`] if `img.len() != width * height`.
 /// Returns [`ChessError::Upscale`] if the upscale configuration is invalid.
+#[deprecated(
+    since = "2.3.0",
+    note = "use `Detector::diagnostics().response_map_u8(..)`, the map the detector searches, with \
+            its scale"
+)]
 pub fn radon_heatmap_u8(
     img: &[u8],
     width: u32,
@@ -88,6 +95,11 @@ pub fn radon_heatmap_u8(
 /// A dimension mismatch is not possible for `GrayImage` since the `image` crate
 /// guarantees `as_raw().len() == width * height`.
 #[cfg(feature = "image")]
+#[deprecated(
+    since = "2.3.0",
+    note = "use `Detector::diagnostics().response_map(..)`, the map the detector searches, with \
+            its scale"
+)]
 pub fn radon_heatmap_image(
     img: &::image::GrayImage,
     cfg: &DetectorConfig,
