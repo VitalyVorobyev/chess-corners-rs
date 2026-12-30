@@ -358,15 +358,14 @@ interpolation as well as the corner. The stages therefore split:
 | Stage | Pixels it reads |
 |-------|-----------------|
 | Response, peaks, the detector's own localizer | upscaled copy |
-| Image refiner (`refiner`), noise estimate, position covariance | input |
+| Image refiner (`refiner`) | input |
 | Merging (`merge_radius`) | input coordinates |
 | Orientation fit | upscaled copy, at the final position |
 
 Each peak is mapped to the input, `x = (x' + 0.5) / k − 0.5`, before the
 image refiner runs. Without an image refiner, or for a peak that
 `OnRefinerReject::KeepCenterOfMass` keeps, the center of mass is computed on
-the enlarged response and mapped the same way; such a corner has no position
-covariance ([Part VIII](part-08-uncertainty.md)).
+the enlarged response and mapped the same way.
 
 Squares of about 3 px need a smaller `merge_radius` than the default of
 `3.0`, or neighbouring corners merge: use half a square.
@@ -463,5 +462,6 @@ let cfg = DetectorConfig::fast()
 
 ---
 
-Next: [Part VIII](part-08-uncertainty.md) — what the per-corner
-position covariance describes, where it holds, and how to use it.
+Next: [Part VIII](part-08-uncertainty.md) — the errors of a
+refined position, the deprecated position covariance, and the standard
+error of the axes.

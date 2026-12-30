@@ -37,8 +37,6 @@ arrays:
 - `det.response` — `(N,)` float32, raw detector response at each peak
 - `det.angles` — `(N, 2)` float32, `[axis0_angle, axis1_angle]` in radians `[0, π)`, or `None` when orientation is disabled
 - `det.fit_std_errors` — `(N, 2)` float32, the residual-based least-squares standard error of each axis fit in radians: a fit-quality score for ranking and gating axes (larger means a less reliable axis), not a calibrated error bound; `None` when orientation is disabled
-- `det.position_covariance` — `(N, 2, 2)` float32, each corner's position covariance in px²; rows are `NaN` for corners without one (every localizer reports it under `Uncertainty.propagated()`, selected with `cfg.with_uncertainty(chess_corners.Uncertainty.propagated())`, or `Uncertainty.propagated(noise_sigma=1.2)` when the image noise is known; none does under the default `Uncertainty.off()`, and on upscaled input only an image refiner does); `chess_corners.estimate_noise_sigma(img)` returns the per-image noise estimate used when no `noise_sigma` is given. The covariance includes a per-localizer floor measured on real images that usually dominates it there; weighting by it has not been shown to beat uniform weighting on real data
-- `det.noise_sigma` — the image noise σ (gray levels) behind `position_covariance`: the known `noise_sigma` when given, otherwise the per-image estimate; `None` when no corner has a covariance
 
 Rotating CCW from `axis0_angle` toward `axis1_angle` (by less than π)
 traverses a **dark** sector of the corner; the two grid axes are **not**
@@ -62,7 +60,7 @@ The rows are sorted deterministically by `response` descending, then `x`, then `
 `DetectorConfig` is strategy-typed: detector-specific tuning lives
 inside a `DetectionStrategy` variant. Top-level fields are
 `threshold`, `detection`, `multiscale`, `upscale`, `orientation_method`,
-`merge_radius`, `uncertainty` and `refiner`.
+`merge_radius` and `refiner`.
 
 Start from a preset:
 
@@ -100,9 +98,7 @@ detector, so it survives `with_chess` / `with_radon`.
 On ChESS the refiner starts from the integer peak and drops corners it
 rejects, unless `with_chess(on_refiner_reject=OnRefinerReject.KEEP_CENTER_OF_MASS)`
 gives the corners it rejects or does not converge on their center-of-mass position; on Radon it starts from the peak fit and keeps the peak fit where
-it does not converge. `ImageRefiner.saddle_point()` reports a position
-covariance under `Uncertainty.propagated()` with either detector. Its
-tuning is reachable via the `payload` property
+it does not converge. Its tuning is reachable via the `payload` property
 (a copy; rebuild the refiner to change it). The default radius of
 `SaddlePointConfig` is 2, while `fast()` and `balanced()` use 3:
 

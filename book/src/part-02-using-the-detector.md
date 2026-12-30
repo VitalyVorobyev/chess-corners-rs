@@ -185,7 +185,7 @@ Lengths on it are not input pixels.
 | `strategy` | ChESS | The detector, with its own settings (below). | Through a preset |
 | `threshold` | ChESS: absolute response, 60. Radon: fraction of the frame's maximum response, 0.28 | A candidate must exceed it. Higher gives fewer corners. | Yes |
 | `orientation_method` | `RingFit` | How the two axes are fitted. `without_orientation()` skips the fit. | Turn it off if you do not use the axes; `DiskFit` for strong perspective ([Part VI](part-06-orientation-methods.md#65-choosing-a-method)) |
-| `uncertainty` | `Off` | `Propagated` adds a covariance in px² to each corner. Its `noise` is estimated from the image, or a known σ in gray levels. | If you use the covariance ([Part VIII](part-08-uncertainty.md)) |
+| `uncertainty` | `Off` | Deprecated ([Part VIII](part-08-uncertainty.md)). | No |
 | `refiner` | saddle point, `radius` 3 px of the input image | Refines each corner on the image. `None` keeps the detector's own position. | `radius` 5 for defocused images ([§2.1.4](#214-accuracy)) |
 | `refiner`: `max_offset`, `det_margin`, `min_abs_det` | input px; no unit | When the refiner rejects a corner ([Part V](part-05-refiners.md#55-saddlepoint-image-refiner)). | No |
 | `multiscale`: `levels`, `min_size`, `refinement_radius` | count; px and px of the coarsest level | Search on a smaller copy, then refine on the image. More than 2 levels need larger squares. | Through a preset |
@@ -382,8 +382,6 @@ print(det.response.shape) # (N,)  float32
 - `det.response` — `(N,)` float32, raw detector response at each peak
 - `det.angles` — `(N, 2)` float32, `[axis0_angle, axis1_angle]` in radians `[0, π)`, or `None` when orientation is disabled
 - `det.fit_std_errors` — `(N, 2)` float32, the standard error of each axis fit in radians (a fit-quality score: larger means a less reliable axis; not a calibrated error bound), or `None` when orientation is disabled
-- `det.position_covariance` — `(N, 2, 2)` float32, each corner's position covariance in px²; rows are `NaN` for corners without one (under `Uncertainty.off()`, the default, or on upscaled input without an image refiner; `cfg.with_uncertainty(chess_corners.Uncertainty.propagated())` reports it, or `Uncertainty.propagated(noise_sigma=σ)` with a known noise level)
-- `det.noise_sigma` — the image noise σ (gray levels) behind `position_covariance`, supplied or estimated; `None` when no corner has a covariance
 
 The Python `DetectorConfig` has the fields of
 [§2.2](#22-configuration-reference) and the same presets. Assign to a field, or

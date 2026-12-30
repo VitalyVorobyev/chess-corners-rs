@@ -123,7 +123,7 @@ facade. Fields:
 | `x`, `y`        | `f32`                       | Subpixel position in input image pixels.                                |
 | `response`      | `f32`                       | Raw detector response at the peak. Scale is detector-specific.          |
 | `axes`          | `Option<[AxisEstimate; 2]>` | The two local grid axis directions, each with the standard error of its fit in radians (a fit-quality score, not a calibrated error bound) — or `None` when the orientation fit is disabled. |
-| `position_covariance` | `Option<PositionCovariance>` | 2×2 covariance of `(x, y)` in px² — or `None`; every localizer reports one when `DetectorConfig::uncertainty` is `Propagated` (the default is `Off`; [Part VIII](part-08-uncertainty.md)). |
+| `position_covariance` | `Option<PositionCovariance>` | Deprecated; `None` by default ([Part VIII](part-08-uncertainty.md)). |
 
 The two axes are **not** assumed orthogonal — projective warp or
 lens distortion tilts the sectors independently, and the fit
@@ -152,7 +152,6 @@ positions you use.
   [Part IX](part-09-benchmarks.md) for measurements.
 - Orientation methods (`RingFit` / `DiskFit`): [Part VI](part-06-orientation-methods.md).
 - Multiscale pipeline and pyramid tuning: [Part VII](part-07-multiscale-and-pyramids.md).
-- Per-corner position uncertainty: [Part VIII](part-08-uncertainty.md).
 - From C or C++: [Part X](part-10-cpp-bindings.md).
 - To contribute: [Part XI](part-11-contributing.md).
 - Upgrading from 1.x: [Part XII](part-12-migrating-to-2.0.md).

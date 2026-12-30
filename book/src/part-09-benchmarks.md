@@ -172,11 +172,7 @@ The Pareto frontier, fast-to-slow:
 | `SaddlePoint`       | ~180 ns       | 0.045 px              | Lowest mean error among the built-in refiners on every row.           |
 | `cv2.cornerSubPix`  | ~2.7 µs       | 0.07 px               | OpenCV's iterative gradient refiner.                                  |
 
-The times are the refinement alone, under the default
-`Uncertainty::Off`. Under `Uncertainty::Propagated` each refiner also
-computes its
-position covariance, which brings it to about 0.5 µs per corner
-([Part VIII §8.2.1](part-08-uncertainty.md#821-cost)).
+The times are the refinement alone.
 
 A measurement loop that includes fixture construction in the timed
 region reports ~300 µs for `cv2.cornerSubPix`; the refinement-only

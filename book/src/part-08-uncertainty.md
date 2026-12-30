@@ -1,12 +1,25 @@
 # Part VIII: Uncertainty
 
-On request, every corner the detector refines carries a 2×2 covariance
-of its position, in px², in the input image frame. A calibration or pose
-solver can use it to tell well-localised corners from poorly localised
-ones, to propagate corner error into its parameters, and to check its
-own residuals. This Part shows what the covariance describes, how it is
-computed, how well it matches measured error on synthetic and real
-images, where it does not, and how to use it.
+> **The position covariance and the image-noise estimate behind it are
+> deprecated since 2.3 and will be removed in 3.0.** Use one constant for
+> all corners instead: about 0.05 px per axis for the saddle-point refiner
+> on real images. If you weight corners in a calibration, weight them
+> equally.
+>
+> The reason is that the covariance does not tell accurate corners from
+> inaccurate ones. Against held-out reprojection errors on five real
+> calibration sets, its rank correlation with the measured error is at most
+> 0.04 on four sets and 0.15 on the fifth, the one it was fitted on, and
+> its σ is 1.8 to 5.4 times too small. 97 to 99% of the reported variance
+> is a constant. Image noise, the part that is computed for each corner,
+> moves a saddle-point corner by only 0.001 to 0.01 px.
+>
+> Everything in this Part keeps working in 2.x and is off by default. The
+> standard error of the axes (§8.7) is not affected.
+
+A corner position is not exact. This Part shows the two kinds of error it
+has, how the optional position covariance models them, how well that model
+matches measured error on synthetic and real images, and where it fails.
 
 ## 8.1 Two kinds of error
 

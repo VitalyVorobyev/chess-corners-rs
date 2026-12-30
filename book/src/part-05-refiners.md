@@ -49,8 +49,8 @@ it cannot refine, follows the detector:
 
 - **ChESS** — the image refiner *replaces* the center of mass. It
   starts from the integer response peak; a corner it rejects is dropped,
-  and a corner it does not converge on keeps the integer-grid fit, without
-  a position covariance. `ChessConfig::on_refiner_reject` set to
+  and a corner it does not converge on keeps the integer-grid fit.
+  `ChessConfig::on_refiner_reject` set to
   `OnRefinerReject::KeepCenterOfMass` gives both kinds of corner their
   center-of-mass position instead. The corners the image refiner converges
   on are the same either way. On cluttered or blurred boards the refiner
@@ -64,9 +64,6 @@ it cannot refine, follows the detector:
 - **Radon** — the image refiner runs *on top of* the peak fit. It
   starts from the peak-fit position, and a corner it does not refine to
   convergence keeps its peak-fit position; no corner is dropped.
-
-Under `Uncertainty::Propagated` a corner's position covariance comes from whichever localizer produced
-its final position ([Part VIII](part-08-uncertainty.md)).
 
 ```rust
 use chess_corners::{DetectorConfig, ImageRefiner};
@@ -116,15 +113,6 @@ A `RefineResult` carries the refined `(x, y)`, a refiner-specific
 - `Rejected` — the refined offset exceeded the refiner's
   `max_offset`, or a per-refiner score threshold fired.
 
-Under `Uncertainty::Propagated` (the default is `Off`), an accepted result also
-carries `noise_covariance_per_unit_variance()`: the image noise propagated to
-the refined position through the refiner's exact Jacobian, per unit
-noise variance (px² per gray-level²). The center of mass always sets it,
-the saddle-point refiner when its re-centring converges. The detector
-scales it by the image's noise level and adds the localizer's
-systematic term to give each corner's `position_covariance`
-([Part VIII](part-08-uncertainty.md)).
-
 The trait is sealed; the built-in implementations are
 `CenterOfMassRefiner`, `SaddlePointRefiner` and the `Refiner` enum that
 dispatches over them. Core's `RefinerKind` selects an image refiner
@@ -154,7 +142,7 @@ detector's seeds are positive response peaks, so it never hits this.
 | Input            | ChESS response map                              |
 | Config           | `ChessConfig::center_of_mass` (`radius`)        |
 | Default `radius` | 2 (5×5 window)                                  |
-| Typical cost     | ~20 ns per corner; ~0.5 µs with the covariance |
+| Typical cost     | ~20 ns per corner                              |
 | Strengths        | Cheapest option in the benchmark; closed-form   |
 | Weaknesses       | Centroid bias when the response is asymmetric;  |
 |                  | fails when `radius` crosses neighboring corners |
@@ -183,9 +171,8 @@ window — Newton steps, refitting on the patch resampled bilinearly at
 each position — until the fitted saddle is within 0.001 px of the window
 centre; re-centred, the window is point-symmetric about the corner and
 that pull vanishes. Where this does not converge it returns the single
-fit without a covariance; on ChESS that single fit is the corner's
-position, on Radon the corner keeps its peak-fit position instead. [Part VIII §8.3.1](part-08-uncertainty.md#831-noise-through-the-localizer)
-derives the covariance at the converged position.
+fit; on ChESS that single fit is the corner's
+position, on Radon the corner keeps its peak-fit position instead.
 
 The determinant of the Hessian is `4·a·c − b²`. A true X‑junction is a
 saddle, so the Hessian should be indefinite (`det < 0`). The refiner
@@ -200,7 +187,7 @@ rejects:
 | Input            | Image                                           |
 | Config           | `ImageRefiner::SaddlePoint(SaddlePointConfig)`  |
 | Default `radius` | 2 (5×5 patch); `fast()` and `balanced()` set 3  |
-| Typical cost     | ~0.2 µs per corner; ~0.6 µs with the covariance |
+| Typical cost     | ~0.2 µs per corner                              |
 | Strengths        | Lowest error of the geometric refiners, sharp or blurred, synthetic or real |
 | Weaknesses       | Biased by illumination gradients and asymmetric lens blur (0.02–0.10 px); on ~5 px cells with strong shear and blur, the window holds neighbouring corners and the re-centred position can be worse than a single fit |
 

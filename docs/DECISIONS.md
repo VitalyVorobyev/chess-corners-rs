@@ -39,11 +39,6 @@ Evidence: the limits in [book §2.1](../book/src/part-02-using-the-detector.md#2
 not be compared with each other invite misuse. New evidence about a detection goes to
 `chess_corners::diagnostics`, which promises less stability. [API-01]
 
-### The frame's noise σ is a getter, not part of the return type
-`Detector::last_noise_sigma()` depends on call order. The alternative changes the
-return type of every `detect*` for metadata that is off by default. Python and C
-return it with the result. [UQ-40, UQ-43]
-
 ### Unknown config keys are errors at every level
 A 1.x `refiner` key inside `strategy` was silently ignored by the npm package.
 Consequences: every config struct has `deny_unknown_fields`; `fromJson` parses with
@@ -129,29 +124,36 @@ worst case. False corners cost users more than missed ones. [UQ-20]
 At quarter resolution a peak can lie farther from its corner than the search window
 reaches. Three levels matched 4 of 72 corners on `small.png`, two levels 61. [UQ-21]
 
-### `fit_std_error` is a score, not a 1σ
-Every definition was tested, including noise propagation and fitted floors. None is
-calibrated: the angle error is mostly fit bias (up to 2° without noise), which no value
-from one corner can see. calib-targets-rs gates on this field, so a change of scale
-breaks it. Evidence: [orientation-sigma](reference/orientation-sigma.md). [UQ-06]
+### `fit_std_error` stays: it rejects false corners
+It is a score, not a 1σ. It does not predict the angle error (Spearman about .03 on real
+images), which is mostly fit bias (up to 2° without noise) that no value from one corner can
+see; noise propagation and fitted floors were tried too. But calib-targets-rs gates on it at
+15°. Without the gate, it labelled 33 false corners on the outer board edge of the DS8 set and
+lost 3 of 80 synthetic ChArUco boards. Correct corners stay below 12.6° on 12 real sets; those
+false ones score 14–18°. A change of scale breaks the gate.
+Rejected as replacements, each because it failed on some set: the response, the response
+relative to the frame, and the angle between the axes.
+Evidence for the calibration: [orientation-sigma](reference/orientation-sigma.md). [UQ-06]
 
-### Position covariance is off by default
-Weighting a calibration by it brought no benefit over uniform weights: no variant
-lowered the held-out error by the 0.5% set in advance, and some raised it. It adds up to
-14% to a frame on one thread, and up to 47% with `rayon`.
-Reopens with a second real rig (UQ-45) or an end-to-end test in calibration-rs (UQ-08).
-Evidence: [uncertainty-model](reference/uncertainty-model.md#end-to-end-calibration-uq-38). [UQ-38]
+### The position covariance goes in 3.0
+Deprecated in 2.3 with the noise estimate that serves it. Until 3.0 both work and are off by
+default. Measured with held-out reprojection residuals (5 folds over the views) on five real
+sets, with the default saddle point:
 
-### The covariance keeps its edge-width tables
-"Noise plus a constant floor" is simpler and saves about half the cost per corner. It
-failed a rule fixed in advance: center of mass lost its ranking on real data (Spearman
-.13 → .02), and Radon became overconfident on ten more synthetic conditions.
-Evidence: [ablation](reference/uncertainty-model.md#systematic-model-ablation-and-held-out-floor-uq-36-uq-37-uq-38). [UQ-36]
+- It does not rank corners: Spearman −.005, .043, .024 and .036 on four public sets, .154 on the
+  private ChArUco set that its floors were fitted on. Edge blur over contrast does better on average.
+- Its σ is 1.8–5.4 times too small, and 97–99% of the variance is the constant floor of 0.053 px.
+- Center of mass ranks the wrong way on four of the five sets [#136]. Its model assumes that the
+  centroid follows the corner with gain 1; real gains are .72–.91.
+- Weighting a calibration by it brought no gain, here [UQ-38] or in calibration-rs. In
+  calib-targets-rs, switching it on changes no detection on 517 images.
 
-### The covariance floors stay as fitted on one rig
-They do not transfer between that rig's two cameras (σ̂₀² 1.5–5.5). A refit across the
-cameras failed its own rule, because their floors differ by up to 2×. Reopens with UQ-45.
-Evidence: [cross-camera floor](reference/uncertainty-model.md#cross-camera-floor-uq-44-results). [UQ-37, UQ-44]
+Rejected repairs: a floor proportional to the edge width, which did not transfer to other
+cameras; noise plus a constant floor [UQ-36]; floors refitted across cameras [UQ-37, UQ-44].
+What a user needs is one constant: image noise alone moves a saddle-point corner by .001–.01 px,
+and its own error is about 0.05 px per axis on real images.
+Reopens only for a real rig with a noise σ above about 7 gray levels.
+Evidence for the model: [uncertainty-model](reference/uncertainty-model.md).
 
 ### Accuracy tests need boards blurred before pixel sampling
 Blurring a finished rendering keeps the aliasing of its sharp edges. That aliasing is a
