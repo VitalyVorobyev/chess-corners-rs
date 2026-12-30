@@ -91,12 +91,14 @@ pub enum OnRefinerReject {
     /// Give the corner its ChESS center-of-mass position (with that
     /// localizer's position covariance); a corner the center of mass cannot
     /// localize either is treated as under `Drop`. The corners the image
-    /// refiner converges on are unchanged, so a single-scale detection
-    /// returns the `Drop` corners, with the non-converged ones moved to their
-    /// center-of-mass position, plus the rejected corners the center of mass
-    /// localizes. Under a pyramid the
-    /// coarse seeds follow the same rule, so a moved or kept coarse seed
-    /// also moves or adds the base-level window the image refiner then
-    /// localizes corners in.
+    /// refiner converges on are unchanged, so a detection returns the `Drop`
+    /// corners, with the non-converged ones moved to their center-of-mass
+    /// position, plus the rejected corners the center of mass localizes.
+    ///
+    /// The refiner then filters nothing: image noise and texture above
+    /// [`DetectorConfig::threshold`](crate::DetectorConfig::threshold) stay,
+    /// as they do without an image refiner, and nothing in the output marks
+    /// them. On a noisy image raise the threshold; `Drop` removes only some
+    /// of them.
     KeepCenterOfMass,
 }

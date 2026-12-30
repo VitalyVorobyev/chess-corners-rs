@@ -56,7 +56,11 @@ it cannot refine, follows the detector:
   on are the same either way. On cluttered or blurred boards the refiner
   rejects real corners as well as clutter, so keeping them preserves the
   center of mass's recall while every corner it can fit gets the image
-  refiner's accuracy.
+  refiner's accuracy. The refiner then filters nothing: false corners from
+  image noise stay, unmarked, as they do without a refiner, and a grid
+  finder may label one in place of a true corner. Remove them with a higher
+  `threshold`. `Drop` is no substitute, because noise often looks like a
+  small saddle that the refiner accepts.
 - **Radon** — the image refiner runs *on top of* the peak fit. It
   starts from the peak-fit position, and a corner it does not refine to
   convergence keeps its peak-fit position; no corner is dropped.

@@ -101,6 +101,24 @@ A seed only places a search window. When the refiner rejected a seed, the corner
 lost. This fix and the centring of the window on the projected seed raised three-level
 recall on 6–10 px squares from .06 to .30. [ALGO-03]
 
+### `KeepCenterOfMass` keeps noise peaks; the threshold removes them
+At threshold 15, calib-targets-rs gives some noise peaks a grid label. On 384 simulated
+boards (blur up to 3 px, noise σ up to 10) every labelled corner more than 3 px off was
+such a peak, never a misplaced true corner. Their number:
+
+| | 2.1 | 2.2 | no-saddle peaks dropped | threshold 60 |
+|---|---|---|---|---|
+| no refiner | 86 | 86 | 86 | 7 |
+| SaddlePoint | 61 | 77 | 46 | 7 |
+| `upscale` 2 | 232 | 233 | 233 | 32 |
+| `upscale` 2, SaddlePoint | 241 | 228 | 245 | 32 |
+
+2.2 moved non-converged peaks to the center of mass, where a grid accepts them as often
+as without a refiner. Dropping peaks without a saddle does not help under `upscale`, where
+most noise converges; a mark on fallback corners would miss 63% there. Threshold 60 loses no
+true corner without `upscale`; with it, 0.7%, all at blur σ above 2 px, yet the grids label
+98% of the corners instead of 81%. [#161]
+
 ### A Radon peak must be a saddle in the image
 Without the test, sharp boards near 45° give peaks beside edges with a third of a real
 corner's response. A curvature ratio of 0.2 separates them (corners ≥ 0.66, edges
