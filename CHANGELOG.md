@@ -36,6 +36,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   setting, the detector it applies to, and whether to change it.
 - The quick starts for Rust, Python, JavaScript and C use `balanced()` without
   other settings. The preset docs state the smallest ChArUco squares.
+- `OnRefinerReject::KeepCenterOfMass` also keeps false corners from image noise,
+  as a detection without an image refiner does. Its documentation now says so and
+  names the remedy, a higher `threshold`.
 
 ## Past releases
 

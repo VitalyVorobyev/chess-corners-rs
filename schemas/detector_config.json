@@ -221,7 +221,7 @@
         },
         {
           "const": "keep_center_of_mass",
-          "description": "Give the corner its ChESS center-of-mass position (with that\nlocalizer's position covariance); a corner the center of mass cannot\nlocalize either is treated as under `Drop`. The corners the image\nrefiner converges on are unchanged, so a single-scale detection\nreturns the `Drop` corners, with the non-converged ones moved to their\ncenter-of-mass position, plus the rejected corners the center of mass\nlocalizes. Under a pyramid the\ncoarse seeds follow the same rule, so a moved or kept coarse seed\nalso moves or adds the base-level window the image refiner then\nlocalizes corners in.",
+          "description": "Give the corner its ChESS center-of-mass position (with that\nlocalizer's position covariance); a corner the center of mass cannot\nlocalize either is treated as under `Drop`. The corners the image\nrefiner converges on are unchanged, so a detection returns the `Drop`\ncorners, with the non-converged ones moved to their center-of-mass\nposition, plus the rejected corners the center of mass localizes.\n\nThe refiner then filters nothing: image noise and texture above\n`DetectorConfig::threshold` stay,\nas they do without an image refiner, and nothing in the output marks\nthem. On a noisy image raise the threshold; `Drop` removes only some\nof them.",
           "type": "string"
         }
       ],
