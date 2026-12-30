@@ -195,7 +195,7 @@ board rotation; the saddle-point fit on the pixels measures lower there
 
 ## 4.5 ChESS and Radon compared
 
-[Choosing a level](part-02-using-the-detector.md#21-choosing-a-level) says when to use
+[Which config do I need?](part-02-using-the-detector.md#21-which-config-do-i-need) says when to use
 which. The differences behind that advice:
 
 | Property                          | ChESS (Part III)                 | Radon (this chapter)                      |

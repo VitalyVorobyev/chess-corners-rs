@@ -9,7 +9,7 @@ expose a failure mode are especially helpful because they can be
 added directly to the test suite.
 
 **Tests, benchmarks, and datasets.** The Python helpers under `tools/`
-and the images in `testdata/` are designed for rerunning accuracy and
+and the images in `testimages/` are designed for rerunning accuracy and
 performance experiments after code changes. Extending them, or
 contributing new datasets, is a good way to validate improvements.
 The benchmark fixture in [Part IX §9.1](part-09-benchmarks.md#91-the-benchmark-fixture)

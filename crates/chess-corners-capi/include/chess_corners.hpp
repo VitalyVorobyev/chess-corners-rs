@@ -259,14 +259,14 @@ struct Config {
     /// Default configuration: `balanced()`.
     static Config default_() noexcept { return from_c(cc_config_default()); }
     /// ChESS seeded at half resolution: the fastest level, for chessboard
-    /// squares of about 14 px and up. ChArUco boards need larger squares: see
-    /// `cc_config_fast()`.
+    /// squares of 14 px and more, ChArUco squares of 80 px and more.
     static Config fast() noexcept { return from_c(cc_config_fast()); }
     /// ChESS at full resolution: the default level, for chessboard squares of
-    /// about 7 px and up.
+    /// 7 px and more, ChArUco squares of 40 px and more.
     static Config balanced() noexcept { return from_c(cc_config_balanced()); }
     /// ChESS at double resolution: the slowest level, for chessboard squares
-    /// of about 5 px and up. It finds smaller squares, not better positions.
+    /// of 5 px and more, ChArUco squares of 20 px and more. It finds smaller
+    /// squares, not better positions.
     static Config thorough() noexcept { return from_c(cc_config_thorough()); }
     /// The ChESS detector alone: single-scale, with no image refiner.
     static Config chess() noexcept { return from_c(cc_config_chess()); }
@@ -275,9 +275,11 @@ struct Config {
         "use Config::balanced(), or Config::fast() for chessboards with squares of 14 px or "
         "more; to keep this exact config, set multiscale = 1 in Config::chess()")]]
     static Config chess_multiscale() noexcept { return from_c(cc_config_chess_multiscale()); }
-    /// Single-scale Radon preset, with the saddle-point refiner.
+    /// Radon detector, for ChArUco squares of 10 to 20 px and for small, badly
+    /// blurred chessboard squares. Slow.
     static Config radon() noexcept { return from_c(cc_config_radon()); }
-    /// Two-level coarse-to-fine Radon preset, with the saddle-point refiner.
+    /// Radon seeded at half resolution: faster than `radon()`, for chessboard
+    /// squares of 8 px and more.
     static Config radon_multiscale() noexcept { return from_c(cc_config_radon_multiscale()); }
 
 private:

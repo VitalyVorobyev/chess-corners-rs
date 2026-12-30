@@ -30,12 +30,7 @@ use image::ImageReader;
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let img = ImageReader::open("board.png")?.decode()?.to_luma8();
 
-    // ChESS reads `threshold` as an absolute floor on the raw response
-    // (default 60); raise it to suppress more textured-region noise.
-    let cfg = DetectorConfig::balanced()
-        .with_threshold(100.0);
-
-    let mut detector = Detector::new(cfg)?;
+    let mut detector = Detector::new(DetectorConfig::balanced())?;
     let corners = detector.detect(&img)?;
     println!("found {} corners", corners.len());
     Ok(())
@@ -48,10 +43,12 @@ re-allocate.
 
 ## Presets
 
+[Which config do I need?](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-which-config-do-i-need)
+lists the common cases with one line of code each.
+
 - `DetectorConfig::fast()`, `balanced()` (the default) and `thorough()` are the
-  ChESS detector at three levels.
-  [Choosing a level](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-choosing-a-level)
-  shows which one your images need.
+  ChESS detector at three levels, for chessboard squares of 14, 7 and 5 px and
+  more, and ChArUco squares of 80, 40 and 20 px and more.
 - `DetectorConfig::chess()` is ChESS at full resolution without an image
   refiner. Every other preset refines the corners with the saddle-point fit.
 - `DetectorConfig::radon()` and `DetectorConfig::radon_multiscale()` are the
@@ -64,28 +61,18 @@ re-allocate.
 level:
 
 ```rust
-use chess_corners::{
-    ChessRing, DetectorConfig, ImageRefiner, MultiscaleConfig, UpscaleConfig,
-};
+use chess_corners::DetectorConfig;
 
-let cfg = DetectorConfig::chess()
-    .with_threshold(60.0) // ChESS: absolute floor on the raw response (30 in this preset)
-    .with_merge_radius(3.0)
-    .with_multiscale(MultiscaleConfig::pyramid(2, 128, 3))
-    .with_upscale(UpscaleConfig::Fixed(2))
-    .with_chess(|c| {
-        c.ring = ChessRing::Broad;
-        c.center_of_mass.radius = 2;
-    })
-    .with_refiner(ImageRefiner::saddle_point())
-    .with_detection(|d| {
-        d.nms_radius = 2;
-        d.min_cluster_size = 2;
-    });
-// Or switch to the Radon strategy (the image refiner stays). Radon reads
-// the threshold as a fraction of the frame's maximum response:
-let cfg = cfg.with_radon(|_| {}).with_threshold(0.28);
+let cfg = DetectorConfig::balanced()
+    .with_threshold(100.0) // ChESS: absolute response floor
+    .without_orientation();
 ```
+
+Start Radon from `DetectorConfig::radon()`. It reads `threshold` as a fraction of
+the frame's maximum response and needs a wider `nms_radius`, and `with_radon`
+sets neither. The
+[configuration reference](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#22-configuration-reference)
+gives the unit of every field and says which ones to leave alone.
 
 Three guarantees follow from this shape:
 
@@ -181,9 +168,8 @@ input images.
 
 See:
 
-- `config/chess_algorithm_config_example.json` for the pure
-  `DetectorConfig` shape (round-trips through the Rust and Python
-  APIs).
+- `config/chess_algorithm_config_example.json` for a `DetectorConfig`
+  on its own. An omitted key takes its value from `balanced()`.
 - `config/chess_cli_config_example.json` for a complete CLI runner
   input (I/O fields + `detector`).
 

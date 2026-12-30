@@ -26,9 +26,9 @@
 //! In most applications you start from one of three levels,
 //! [`DetectorConfig::fast`], [`DetectorConfig::balanced`] (the default) or
 //! [`DetectorConfig::thorough`], optionally tweak its fields, build a
-//! [`Detector`], and call [`Detector::detect`]. [Choosing a
-//! level](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-choosing-a-level)
-//! says which one an image needs. [`DetectorConfig::radon`] and
+//! [`Detector`], and call [`Detector::detect`]. [Which config do I
+//! need?](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-which-config-do-i-need)
+//! lists the common cases. [`DetectorConfig::radon`] and
 //! [`DetectorConfig::radon_multiscale`] select the Radon detector.
 //!
 //! Building a [`Detector`] once and calling [`Detector::detect`] in a
@@ -51,9 +51,7 @@
 //!     .decode()?
 //!     .to_luma8();
 //!
-//! let cfg = DetectorConfig::balanced().with_threshold(120.0);
-//!
-//! let mut detector = Detector::new(cfg)?;
+//! let mut detector = Detector::new(DetectorConfig::balanced())?;
 //! let corners = detector.detect(&img)?;
 //! println!("found {} corners", corners.len());
 //!
@@ -149,7 +147,8 @@
 //! lower-level parameter structs internally. To drive those stages
 //! yourself, lower a config with [`DetectorConfig::chess_params`] or
 //! [`DetectorConfig::radon_detector_params`] and call the stage
-//! functions re-exported from `chess-corners-core`.
+//! functions of the `chess-corners-core` crate, which you add as a
+//! dependency of your own.
 //!
 //! Intermediate response maps and Radon heatmaps for debugging and
 //! visualization live in the opt-in [`diagnostics`] module, which
@@ -207,11 +206,8 @@ mod radon;
 mod upscale;
 
 // The crate root surfaces the stable facade: the detector, its
-// configuration and result types, errors, and the config-lowering and
-// pipeline-stage primitives for callers that compose the stages
-// themselves. Diagnostic outputs are reachable via [`diagnostics`];
-// deeper internals (ring offsets, SAT views, scalar reference paths)
-// via a direct `chess-corners-core` dependency.
+// configuration and result types, and errors. Diagnostic outputs are reachable via [`diagnostics`];
+// the pipeline stages and deeper internals via a direct `chess-corners-core` dependency.
 pub use crate::config::{
     ChessConfig, ChessRing, DetectionParams, DetectionStrategy, DetectorConfig, ImageRefiner,
     MultiscaleConfig, NoiseLevel, OnRefinerReject, RadonConfig, Uncertainty,

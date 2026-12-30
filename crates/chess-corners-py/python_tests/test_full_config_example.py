@@ -96,23 +96,17 @@ def test_full_config_example_rejects_unknown_keys():
         raise AssertionError("expected ConfigError for unknown config keys")
 
 
-def test_code_config_example_is_lazy_about_pillow_and_builds_full_config():
+def test_code_config_example_is_lazy_about_pillow_and_builds_a_valid_config():
     before = {name for name in sys.modules if name == "PIL" or name.startswith("PIL.")}
     module = _load_example_module(CODE_EXAMPLE_PATH)
     after = {name for name in sys.modules if name == "PIL" or name.startswith("PIL.")}
 
     assert before == after
 
+    expected = chess_corners.DetectorConfig.balanced().with_threshold(100.0)
     cfg = module.build_chess_config()
-    assert cfg.strategy.kind == "chess"
-    assert cfg.strategy.chess.ring is chess_corners.ChessRing.BROAD
-    assert abs(cfg.threshold - 0.5) < 1e-6
-    assert cfg.refiner.kind == "saddle_point"
-    assert cfg.refiner.payload.max_offset == 2.0
-    ms = cfg.multiscale
-    assert ms.kind == "pyramid"
-    assert ms.levels == 3
-    assert ms.min_size == 96
+    assert cfg.to_dict() == expected.to_dict()
+    chess_corners.Detector(cfg)
 
 
 def test_public_package_exposes_py_typed():

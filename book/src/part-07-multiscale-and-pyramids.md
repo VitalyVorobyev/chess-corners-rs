@@ -382,7 +382,7 @@ successive frames to it.
 
 ## 7.3 Tuning the pyramid
 
-[Choosing a level](part-02-using-the-detector.md#21-choosing-a-level) says when a pyramid
+[Which config do I need?](part-02-using-the-detector.md#21-which-config-do-i-need) says when a pyramid
 is worth using. This section covers its parameters, which work the same
 way with both detectors.
 

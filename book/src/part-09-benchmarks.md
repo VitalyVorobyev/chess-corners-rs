@@ -186,7 +186,7 @@ boundaries.
 
 ## 9.8 Whole-pipeline run time
 
-[Choosing a level](part-02-using-the-detector.md#21-choosing-a-level) compares what the
+[Which config do I need?](part-02-using-the-detector.md#21-which-config-do-i-need) compares what the
 levels cost and find. `fast()` takes 10 to 30% less time than `balanced()`: past
 the search, both do the same work on every corner. `thorough()` takes 3 to 7
 times as long as `balanced()`, and `radon()` 3 to 6 times as long as
@@ -319,7 +319,7 @@ When a frame returns fewer corners than expected:
 
 1. Check the `coarse_detect` span's candidate count. If it is zero
    or very low, the detector failed to seed and no refinement ran:
-   see [Part II §2.1.4](part-02-using-the-detector.md#214-missing-and-false-corners).
+   see [Part II §2.1.5](part-02-using-the-detector.md#215-it-found-nothing).
 2. If seeds are present but most `refine` results are rejected,
    the image refiner's thresholds are firing. Swap it via
    `DetectorConfig::refiner` (`None` keeps the detector's own

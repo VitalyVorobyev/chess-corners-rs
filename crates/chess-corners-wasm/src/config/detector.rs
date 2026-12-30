@@ -109,21 +109,23 @@ impl DetectorConfig {
     }
 
     /// ChESS seeded at half resolution: the fastest level, for chessboard
-    /// squares of about 14 px and up. ChArUco boards need larger squares: see
-    /// <https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-choosing-a-level>.
+    /// squares of 14 px and more, ChArUco squares of 80 px and more. See
+    /// <https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-which-config-do-i-need>.
     /// JS: `DetectorConfig.fast()`.
     pub fn fast() -> Self {
         Self::from_value(RsDetectorConfig::fast())
     }
 
     /// ChESS at full resolution: the default level, for chessboard squares of
-    /// about 7 px and up. JS: `DetectorConfig.balanced()`.
+    /// 7 px and more, ChArUco squares of 40 px and more.
+    /// JS: `DetectorConfig.balanced()`.
     pub fn balanced() -> Self {
         Self::from_value(RsDetectorConfig::balanced())
     }
 
     /// ChESS at double resolution: the slowest level, for chessboard squares of
-    /// about 5 px and up. It finds smaller squares, not better positions.
+    /// 5 px and more, ChArUco squares of 20 px and more. It finds smaller
+    /// squares, not better positions.
     /// JS: `DetectorConfig.thorough()`.
     pub fn thorough() -> Self {
         Self::from_value(RsDetectorConfig::thorough())
@@ -146,16 +148,16 @@ impl DetectorConfig {
         Self::chess().with_multiscale(&MultiscaleConfig::pyramid_default())
     }
 
-    /// Whole-image Radon detector preset (relative threshold 0.28, the
-    /// `chess-corners-core` `RadonDetectorParams::DEFAULT_THRESHOLD_REL`), with
-    /// the saddle-point refiner at its default radius.
+    /// Radon detector, for ChArUco squares of 10 to 20 px and for small, badly
+    /// blurred chessboard squares. Slow. Its `threshold` is a fraction of the
+    /// frame's maximum response.
     /// JS: `DetectorConfig.radon()`.
     pub fn radon() -> Self {
         Self::from_value(RsDetectorConfig::radon())
     }
 
-    /// Two-level coarse-to-fine Radon preset, with the saddle-point refiner at
-    /// its default radius. JS: `DetectorConfig.radonMultiscale()`.
+    /// Radon seeded at half resolution: faster than `radon()`, for chessboard
+    /// squares of 8 px and more. JS: `DetectorConfig.radonMultiscale()`.
     #[wasm_bindgen(js_name = radonMultiscale)]
     pub fn radon_multiscale() -> Self {
         Self::from_value(RsDetectorConfig::radon_multiscale())

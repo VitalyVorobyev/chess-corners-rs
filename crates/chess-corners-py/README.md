@@ -15,9 +15,7 @@ import chess_corners
 
 img = np.zeros((128, 128), dtype=np.uint8)
 
-cfg = chess_corners.DetectorConfig.balanced()  # the default; also fast() and thorough()
-cfg.threshold = 100.0  # ChESS: absolute floor on the raw response (default 60)
-
+cfg = chess_corners.DetectorConfig.balanced()
 detector = chess_corners.Detector(cfg)
 det = detector.detect(img)
 print(det.xy.shape, det.xy.dtype)  # (N, 2) float32
@@ -25,6 +23,12 @@ if det.angles is not None:
     print(det.angles.shape)        # (N, 2) float32
 print(cfg)
 ```
+
+`balanced()` is for chessboard squares of 7 px and more, and ChArUco squares of
+40 px and more.
+**[Which config do I need?](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-which-config-do-i-need)**
+lists the other cases: smaller squares, video, a cluttered background, missing
+corners.
 
 `Detector(cfg).detect(image)` returns a `Detections` object with named
 arrays:
@@ -62,49 +66,29 @@ inside a `DetectionStrategy` variant. Top-level fields are
 
 Start from a preset:
 
-- `DetectorConfig.fast()`, `DetectorConfig.balanced()` (the default) and
-  `DetectorConfig.thorough()` are the ChESS detector at three levels.
-  [Choosing a level](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-choosing-a-level)
-  shows which one your images need.
-- `DetectorConfig.chess()` is ChESS at full resolution without an image refiner.
-- `DetectorConfig.radon()` and `DetectorConfig.radon_multiscale()` are the Radon
-  detector, single-scale and on a 2-level pyramid.
+| Preset | Detector | Chessboard squares | ChArUco squares |
+|--------|----------|-------------------:|----------------:|
+| `fast()` | ChESS at half resolution | 14 px and more | 80 px and more |
+| `balanced()` (the default) | ChESS at full resolution | 7 px and more | 40 px and more |
+| `thorough()` | ChESS at double resolution | 5 px and more | 20 px and more |
+| `radon()` | Radon | small and badly blurred | 10 to 20 px |
+
+`radon_multiscale()` is a faster Radon for chessboard squares of 8 px and more,
+and `chess()` is ChESS with its own subpixel localizer and no image refiner.
+
+Assign to a field, or use a `with_*` method, which returns a changed copy:
 
 ```python
 cfg = chess_corners.DetectorConfig.balanced()
-cfg.threshold = 100.0  # plain float; ChESS = absolute response floor (default 60), Radon = fraction of per-frame max (default 0.28)
-cfg.merge_radius = 3.0
+cfg.threshold = 100.0  # cluttered background
 
-# Enable the coarse-to-fine pyramid (both detectors honour this):
-cfg.multiscale = chess_corners.MultiscaleConfig.pyramid(
-    levels=2, min_size=128, refinement_radius=3,
-)
-
-# Detector-specific knobs live inside the strategy. Nested getters
-# return the live shared object, so direct attribute assignment
-# propagates back to `cfg` — no rebuild needed:
-cfg.strategy.chess.ring = chess_corners.ChessRing.BROAD
-cfg.detection.nms_radius = 2
-cfg.detection.min_cluster_size = 2
-
-# Switch the active strategy by assigning a new one:
-cfg.strategy = chess_corners.DetectionStrategy.from_radon(
-    chess_corners.RadonConfig()
-)
+cfg = chess_corners.DetectorConfig.fast().without_orientation()  # video
 ```
 
-For one-shot configuration, the chainable `with_chess(**kwargs)` /
-`with_radon(**kwargs)` builders return a new config with only the
-named fields replaced:
-
-```python
-cfg = (
-    chess_corners.DetectorConfig.balanced()
-    .with_chess(ring=chess_corners.ChessRing.BROAD)
-    .with_detection(nms_radius=2, min_cluster_size=2)
-    .with_refiner(chess_corners.ImageRefiner.saddle_point())
-)
-```
+Start Radon from `radon()`. It reads `threshold` as a fraction of the frame's
+maximum response, so `Detector` rejects a ChESS config whose strategy was only
+switched to Radon. The [configuration reference](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#22-configuration-reference)
+gives the unit of every field and says which ones to leave alone.
 
 Each detector has its own localizer: the center of mass on
 the ChESS response (tuned by `cfg.strategy.chess.center_of_mass`) or the
@@ -119,15 +103,16 @@ gives the corners it rejects or does not converge on their center-of-mass positi
 it does not converge. `ImageRefiner.saddle_point()` reports a position
 covariance under `Uncertainty.propagated()` with either detector. Its
 tuning is reachable via the `payload` property
-(a copy; rebuild the refiner to change it):
+(a copy; rebuild the refiner to change it). The default radius of
+`SaddlePointConfig` is 2, while `fast()` and `balanced()` use 3:
 
 ```python
 scfg = chess_corners.SaddlePointConfig()
-scfg.max_offset = 2.0
+scfg.radius = 5  # for defocused images
 cfg.refiner = chess_corners.ImageRefiner.saddle_point(scfg)
 
 assert cfg.refiner.kind == "saddle_point"
-assert cfg.refiner.payload.max_offset == 2.0
+assert cfg.refiner.payload.radius == 5
 ```
 
 Tagged classes:
@@ -178,57 +163,16 @@ restored.print()
 If `rich` is installed, `.print()` uses it automatically and the config objects
 also expose a Rich render hook.
 
-## Canonical JSON schema
+## JSON schema
 
-The same algorithm config schema is used by Rust, Python, docs, and the CLI:
-
-```json
-{
-  "strategy": {
-    "chess": {
-      "ring": "broad",
-      "center_of_mass": { "radius": 2 }
-    }
-  },
-  "refiner": {
-    "saddle_point": {
-      "radius": 3,
-      "det_margin": 0.001,
-      "max_offset": 2.0,
-      "min_abs_det": 0.0001
-    }
-  },
-  "threshold": 60.0,
-  "detection": { "nms_radius": 3, "min_cluster_size": 1 },
-  "multiscale": {
-    "pyramid": {
-      "levels": 2,
-      "min_size": 96,
-      "refinement_radius": 4
-    }
-  },
-  "upscale": "disabled",
-  "orientation_method": "ring_fit",
-  "merge_radius": 2.5
-}
-```
-
-Switch to the Radon strategy by replacing the `strategy` object and setting the threshold (a fraction of the frame's maximum response) and the shared detection params:
+Rust, Python, JavaScript and the CLI read the same JSON. A config needs only the
+keys that differ from `DetectorConfig.balanced()`:
 
 ```json
-{
-  "strategy": {
-    "radon": {
-      "ray_radius": 4,
-      "image_upsample": 2,
-      "response_blur_radius": 1,
-      "peak_fit": "gaussian"
-    }
-  },
-  "threshold": 0.28,
-  "detection": { "nms_radius": 4, "min_cluster_size": 2 }
-}
+{ "threshold": 100.0, "orientation_method": null }
 ```
+
+For Radon, start from the output of `DetectorConfig.radon().to_json()`.
 
 Every key is optional, and an absent key takes the value of
 `DetectorConfig.balanced()`. So an absent `refiner` is the saddle-point refiner
@@ -241,7 +185,7 @@ threshold above `1`.
 
 ## Example runners
 
-For a complete Pillow-based example that loads the full config from JSON, run:
+This example loads the config from JSON:
 
 ```bash
 uv run --python .venv/bin/python python crates/chess-corners-py/examples/run_with_full_config.py \
@@ -249,8 +193,7 @@ uv run --python .venv/bin/python python crates/chess-corners-py/examples/run_wit
   config/chess_algorithm_config_example.json
 ```
 
-For a complete Pillow-based example that defines the entire config directly in
-Python code and only takes the image path as an argument, run:
+This one builds the config in Python:
 
 ```bash
 uv run --python .venv/bin/python python crates/chess-corners-py/examples/run_with_code_config.py \

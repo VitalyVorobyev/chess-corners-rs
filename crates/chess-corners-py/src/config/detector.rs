@@ -84,47 +84,23 @@ impl DetectorConfig {
         Self::build(py)
     }
 
-    /// ChESS seeded at half resolution: the fastest level, for squares of
-    /// about 14 px and up.
-    ///
-    /// It finds at least 99% of the corners of synthetic chessboards with
-    /// squares of 14 px or more, sharp or under Gaussian blur of σ 1.5 px.
-    /// ChArUco boards need larger squares: on real ones it finds 98%, 82%, 5%
-    /// and 3% of the corners at squares of 87, 43, 22 and 11 px, so use
-    /// `balanced()` for ChArUco squares below about 80 px. The position
-    /// error is about 0.014 px RMS per axis on sharp images and 0.025 px under
-    /// that blur. The detector scans a quarter of the pixels, plus a small
-    /// window around each corner.
+    /// ChESS seeded at half resolution: the fastest level, for chessboard
+    /// squares of 14 px and more, ChArUco squares of 80 px and more.
     #[classmethod]
     fn fast(_cls: &Bound<'_, PyType>, py: Python<'_>) -> PyResult<Self> {
         Self::from_rs(py, RsDetectorConfig::fast())
     }
 
-    /// ChESS at full resolution: the default level, for squares of about 7 px
-    /// and up.
-    ///
-    /// It finds at least 99% of the corners of synthetic chessboards with
-    /// squares of 7 px or more, sharp or under Gaussian blur of σ 1.5 px.
-    /// ChArUco boards need larger squares: on real ones it finds 99%, 100%,
-    /// 82% and 3% of the corners at squares of 87, 43, 22 and 11 px. The
-    /// position error is about 0.014 px RMS per axis on sharp images and
-    /// 0.025 px under that blur. The detector scans every pixel once.
+    /// ChESS at full resolution: the default level, for chessboard squares of
+    /// 7 px and more, ChArUco squares of 40 px and more.
     #[classmethod]
     fn balanced(_cls: &Bound<'_, PyType>, py: Python<'_>) -> PyResult<Self> {
         Self::from_rs(py, RsDetectorConfig::balanced())
     }
 
-    /// ChESS at double resolution: the slowest level, for squares of about
-    /// 5 px and up.
-    ///
-    /// It finds at least 99% of the corners of synthetic chessboards with
-    /// squares of 5 px or more, sharp or under Gaussian blur of σ 1.5 px.
-    /// ChArUco boards need larger squares: on real ones it finds 96%, 100%,
-    /// 100% and 80% of the corners at squares of 87, 43, 22 and 11 px. The
-    /// position error is about 0.014 px RMS per axis on sharp images and
-    /// 0.035 px under that blur: the extra work finds smaller squares, not
-    /// better positions. The detector processes 4 times the pixels of
-    /// `balanced()`.
+    /// ChESS at double resolution: the slowest level, for chessboard squares of
+    /// 5 px and more, ChArUco squares of 20 px and more. It finds smaller
+    /// squares, not better positions.
     #[classmethod]
     fn thorough(_cls: &Bound<'_, PyType>, py: Python<'_>) -> PyResult<Self> {
         Self::from_rs(py, RsDetectorConfig::thorough())
@@ -156,15 +132,15 @@ impl DetectorConfig {
         )
     }
 
-    /// Whole-image Radon detector preset, with the saddle-point refiner at its
-    /// default radius.
+    /// Radon detector, for ChArUco squares of 10 to 20 px and for small, badly
+    /// blurred chessboard squares. Slow.
     #[classmethod]
     fn radon(_cls: &Bound<'_, PyType>, py: Python<'_>) -> PyResult<Self> {
         Self::from_rs(py, RsDetectorConfig::radon())
     }
 
-    /// Two-level coarse-to-fine Radon preset, with the saddle-point refiner at
-    /// its default radius.
+    /// Radon seeded at half resolution: faster than `radon()`, for chessboard
+    /// squares of 8 px and more.
     #[classmethod]
     fn radon_multiscale(_cls: &Bound<'_, PyType>, py: Python<'_>) -> PyResult<Self> {
         Self::from_rs(py, RsDetectorConfig::radon_multiscale())

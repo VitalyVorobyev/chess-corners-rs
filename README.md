@@ -71,9 +71,7 @@ use image::ImageReader;
 
 let img = ImageReader::open("board.png")?.decode()?.to_luma8();
 
-let cfg = DetectorConfig::balanced(); // the default; also fast() and thorough()
-
-let mut detector = Detector::new(cfg)?;
+let mut detector = Detector::new(DetectorConfig::balanced())?;
 let corners = detector.detect(&img)?;
 
 for c in &corners {
@@ -81,19 +79,10 @@ for c in &corners {
 }
 ```
 
-`fast()`, `balanced()` and `thorough()` trade run time for how small the
-board's squares may be.
-**[Choosing a level](book/src/part-02-using-the-detector.md#21-choosing-a-level)**
-shows which one your images need.
-
-Switching detector families is a config change; the image refiner
-applies to either:
-
-```rust
-let cfg = DetectorConfig::radon();
-let mut detector = Detector::new(cfg)?;
-let corners = detector.detect(&img)?;
-```
+`balanced()` is for chessboard squares of 7 px and more, and ChArUco squares of
+40 px and more. For smaller squares, video, a cluttered background, or missing
+corners see
+**[Which config do I need?](book/src/part-02-using-the-detector.md#21-which-config-do-i-need)**
 
 ## Output
 
@@ -162,7 +151,6 @@ import chess_corners
 img = np.zeros((128, 128), dtype=np.uint8)
 
 cfg = chess_corners.DetectorConfig.balanced()
-
 detector = chess_corners.Detector(cfg)
 det = detector.detect(img)
 print(det.xy.shape)      # (N, 2) float32
@@ -193,7 +181,7 @@ await init();
 const cfg = DetectorConfig.balanced();
 const detector = ChessDetector.withConfig(cfg);
 const imageData = ctx.getImageData(0, 0, width, height);
-const corners = detector.detect_rgba(imageData.data, width, height);
+const corners = detector.detectRgba(imageData.data, width, height);
 ```
 
 See [`crates/chess-corners-wasm/README.md`](crates/chess-corners-wasm/README.md)
@@ -214,7 +202,8 @@ a JSON summary and optional overlay PNG. It reads PNG, JPEG, TIFF, BMP,
 WebP and GIF input images. Useful config examples:
 
 - [`config/chess_algorithm_config_example.json`](config/chess_algorithm_config_example.json)
-  — a `DetectorConfig`, shared by Rust, Python and JavaScript.
+  — a `DetectorConfig` for Rust, Python and JavaScript. An omitted key takes its
+  value from `balanced()`.
 - [`config/chess_cli_config_example.json`](config/chess_cli_config_example.json)
   — CLI input/output fields with the `DetectorConfig` under `detector`.
 

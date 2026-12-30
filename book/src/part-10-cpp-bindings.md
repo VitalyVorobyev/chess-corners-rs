@@ -84,16 +84,7 @@ int main() {
     std::vector<std::uint8_t> pixels = /* width * height grayscale bytes */;
 
     try {
-        // Presets: fast(), balanced() (the default), thorough(), chess(),
-        // radon(), radon_multiscale(). The flat fields are public,
-        // so you can tweak a preset before detecting:
         chess_corners::Config config = chess_corners::Config::balanced();
-        config.threshold = 100.0f;  // ChESS: absolute floor on raw response (default 60)
-        // config.orientation_method = CC_ORIENTATION_DISK_FIT;  // alternative fit
-        // config.orientation_method = CC_ORIENTATION_NONE;      // skip the fit
-        // config.chess_ring = CC_CHESS_RING_BROAD;  // radius-10 sampling ring
-        // config.upscale_factor = 2;                // 2x upscale before detection
-        // config.merge_radius = 4.0f;               // cross-level de-duplication
 
         std::vector<chess_corners::Corner> corners =
             chess_corners::detect(pixels, width, height, config);
@@ -118,6 +109,18 @@ int main() {
     }
     return 0;
 }
+```
+
+`Config` has the same presets as the other languages: `fast()`, `balanced()`,
+`thorough()`, `chess()`, `radon()` and `radon_multiscale()`. `balanced()` is for
+chessboard squares of 7 px and more, and ChArUco squares of 40 px and more;
+[Which config do I need?](part-02-using-the-detector.md#21-which-config-do-i-need)
+lists the other cases. Its fields are public, so a preset can be changed before
+detection:
+
+```cpp
+config.threshold = 100.0f;                        // cluttered background
+config.orientation_method = CC_ORIENTATION_NONE;  // the axes are not used
 ```
 
 A few things the wrapper does for you:
@@ -153,9 +156,7 @@ int main(void) {
     uint32_t height = /* image height */;
     const uint8_t *pixels = /* width * height grayscale bytes */;
 
-    cc_config cfg = cc_config_default();  /* or cc_config_fast(), ... */
-    cfg.threshold = 60.0f;               /* ChESS: absolute floor on raw response */
-    /* cfg.orientation_method = CC_ORIENTATION_NONE;  // skip the per-corner fit */
+    cc_config cfg = cc_config_balanced();  /* or cc_config_fast(), ... */
 
     cc_result result;
     cc_status status = cc_detect_u8(pixels, width, height, &cfg, &result);
@@ -254,7 +255,7 @@ past the struct.
 **Config threshold.** `cc_config` carries a single `threshold` field —
 just a `float`, with no separate kind tag and no threshold-kind
 constants. ChESS reads it as an absolute floor on the raw response
-(default `30`); the Radon presets read it as a fraction in `[0, 1]` of
+(default `60`; `30` in `thorough` and `chess`); the Radon presets read it as a fraction in `[0, 1]` of
 the per-frame maximum (default `0.28`). See [Part III §3.3.1](part-03-chess-detector.md#331-thresholding-and-nms)
 and [Part IV §4.4](part-04-radon-detector.md#44-peak-fit-pipeline).
 

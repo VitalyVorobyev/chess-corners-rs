@@ -26,7 +26,7 @@ export interface DetectedCorner {
   response: number;
   /** The two estimated orientation axes. */
   axes: [Axis, Axis];
-  /** Position covariance in px², or `null` when the refiner reports none. */
+  /** Position covariance in px², or `null` when the corner has none. */
   covariance: PositionCovariance | null;
 }
 
@@ -44,31 +44,22 @@ export interface HeatmapData {
   height: number;
 }
 
-/** Which dense detector drives the pipeline. */
-export type Strategy = "chess" | "radon";
+/** A library preset: the three ChESS levels, or Radon. */
+export type Preset = "fast" | "balanced" | "thorough" | "radon";
 
 /** Two-axis orientation-fit method. */
 export type OrientationKind = "ringFit" | "diskFit";
-
-/** Image refiner: none keeps the detector's own subpixel localizer. */
-export type RefinerKind = "none" | "saddlePoint";
 
 /** Position-uncertainty tier. */
 export type UncertaintyKind = "off" | "propagated";
 
 /** UI-facing detector configuration, mapped to the typed WASM config tree. */
 export interface DetectorSettings {
-  strategy: Strategy;
-  multiscale: boolean;
-  /** Acceptance threshold. ChESS: absolute response floor (0–100). Radon: fraction of per-frame max (0–0.5). */
+  preset: Preset;
+  /** Acceptance threshold. ChESS: absolute response floor. Radon: fraction of the frame's maximum response. */
   threshold: number;
   orientation: OrientationKind;
-  refiner: RefinerKind;
   uncertainty: UncertaintyKind;
   /** Pixel-noise σ in gray levels supplied by the user; `null` lets the detector estimate it per image. */
   noiseSigma: number | null;
-  /** Non-maximum-suppression radius (px). */
-  nmsRadius: number;
-  /** Minimum cluster size for a detection to survive. */
-  minClusterSize: number;
 }
