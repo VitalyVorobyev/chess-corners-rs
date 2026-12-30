@@ -57,8 +57,8 @@ pub enum OrientationMethod {
     /// fit. Each axis reports the residual-scaled least-squares standard
     /// error of this fit ([`crate::AxisEstimate::fit_std_error`]).
     ///
-    /// This is the **default** method. Suitable for the full range of
-    /// standard chessboard images.
+    /// This is the **default** method: fast, and accurate enough to find a
+    /// board. Overexposed squares turn its axes by about 3°.
     #[default]
     RingFit,
     /// Fit a model of the blurred corner to every pixel within 5.5 px, and
@@ -69,13 +69,15 @@ pub enum OrientationMethod {
     /// than drawn, unknown blur, and axes far from 90° apart. On such images
     /// [`Self::RingFit`] is off by a few degrees. Use this method when the
     /// axis angles matter; it costs several times more per corner.
-    /// [`Self::RingFit`] can be the better choice on squares below 10 px
-    /// with strong blur, where the disk reaches the neighbouring corners.
+    /// On squares below about 15 px with strong blur the disk reaches the
+    /// neighbouring corners, and [`Self::RingFit`] leaves fewer axes far off.
     ///
     /// Output axes use the same canonical convention as [`Self::RingFit`]
     /// — see the type-level doc comment above and
     /// [`crate::CornerDescriptor`]. Each axis reports the residual-scaled
-    /// least-squares standard error over the disk pixels.
+    /// least-squares standard error over the disk pixels, which is 3 to 5
+    /// times smaller than that of [`Self::RingFit`]
+    /// ([`crate::AxisEstimate::fit_std_error`] gives gates for both).
     DiskFit,
 }
 

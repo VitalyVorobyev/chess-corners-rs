@@ -41,14 +41,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `OrientationMethod::DiskFit` runs on every corner. It used to cover the 80
   strongest corners of an image and return the `RingFit` angles for the rest and
   for clean corners. It now accounts for overexposed (clipped) pixels, edges
-  shifted by print gain or the camera's tone curve, and unknown blur. The median
-  axis error on an overexposed ChArUco board falls from 1.4–2.2° to 0.4°, and a
-  `balanced()` frame with 584 corners takes 8 ms instead of 17 ms. On squares
-  below 10 px with a blur of σ ≥ 2 px, `RingFit` is more accurate.
-- The `fit_std_error` of `DiskFit` is about half of what it was (median 0.25°
-  instead of 0.5–0.6° on the same board), and there is no 10° minimum any more. A
-  gate on this field has to be set again if you use `DiskFit`. `RingFit`, the
-  default, is unchanged in angles and errors.
+  shifted by print gain or the camera's tone curve, and unknown blur. On an overexposed
+  ChArUco set the median axis error of the two cameras falls from 3.3° and 2.2° to
+  0.4°. A `balanced()` frame with 584 corners takes 8 ms instead of 17 ms, one with
+  1,734 corners about 40 ms instead of 33 ms. On squares below about 15 px with
+  strong blur, `RingFit` leaves fewer corners far off (13 px, blur σ 3 px: 4.9%
+  more than 20° off, `DiskFit` 8.8%).
+- The scale of `fit_std_error` depends on the method: `DiskFit` now reports values
+  3 to 5 times smaller than `RingFit`, and no 10° minimum. If you gate on it, start
+  at about 3° for `DiskFit` and 15° for `RingFit`. 3° rejected none of 30,658
+  correct corners in three real image sets, and 4.8% on a hard synthetic set.
+  `RingFit`, the default, is unchanged in angles and errors.
 
 ### Deprecated
 

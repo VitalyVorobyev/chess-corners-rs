@@ -274,6 +274,9 @@ on every corner. Per-axis error, median / p90, and share of corners more than 20
 | Synthetic, judging, 131 239 corners | 2.06° / 12.1°, 2.9% | 1.21° / 10.8°, 5.3% | 0.34° / 5.0°, 0.8% |
 | Synthetic with ±0.35–0.6 px print gain | 4.24° / 7.7° | 3.74° / 7.7° | 0.54° / 1.6° |
 
+"Before" is the fit called for each corner. The detector used it for 80 corners of a frame
+only, so what it returned was 3.3° and 2.2° off on the two cameras.
+
 The synthetic sets cover squares of 5–40 px, axes 90–30° apart, blur σ 0–2.5 and noise
 σ 0–10. The judging set has other rotations, sizes and seeds, and perspective. No constant was fitted
 to the judging sets, but variants were compared on them, so they are not strictly held out.
@@ -311,3 +314,24 @@ RingFit: 0.81° and 1.06°) and 0.33–0.43° on synthetic boards (before: 0.7�
 with the error is 0.44–0.51 on the real set (before: 0.53–0.59) and 0.69–0.74 on synthetic boards
 (before: 0.65). A gate at 15°, as calib-targets-rs uses, rejects almost nothing with DiskFit (at most 0.02%; before: about 2%);
 the share of accepted corners more than 5° off falls from 18–22% to 5–11% on synthetic boards.
+
+A gate has to follow the method. DS8, kuka_1 and stereo, `balanced`, 30 658 correct corners and
+64 junctions of a square with the outer edge of the board:
+
+| Gate | RingFit: correct rejected / junctions passed | DiskFit: correct rejected / junctions passed |
+|---|---|---|
+| 3° | 1.80% / 0% | 0.00% / 0% |
+| 5° | 0.07% / 0% | 0.00% / 23% |
+| 8° | 0.00% / 0% | 0.00% / 89% |
+| 15° | 0.00% / 81% | 0.00% / 100% |
+
+On a hard synthetic set (182 965 corners; squares 6–60 px, tilt to 65°, blur σ to 5, noise σ to 10)
+DiskFit at 3° rejects 4.8% of the correct corners. In the same set its weak spot is strong blur on
+squares below about 15 px: at 13 px and blur σ 3, 8.8% are more than 20° off (RingFit 4.9%), at
+18 px 6.0% (5.8%). Its median is still the lower one there (3.6° against 6.0°).
+
+**Black-and-white images.** Without gray pixels every pixel would leave the fit as clipped. With
+fewer than 12 gray pixels in the disk, clipped pixels therefore count as gray. On 34 930 corners of
+seven kinds of clipped or 0/255 board with squares of 10 px and more, and on 28 237 that
+the three presets find on 0/255 boards, none is left
+without axes.

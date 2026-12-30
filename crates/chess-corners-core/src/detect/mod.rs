@@ -155,8 +155,9 @@ pub struct AxisEstimate {
     /// error bound: it does not contain the bias of the fit, which can be
     /// larger (`RingFit`: up to about 2° on clean corners and several
     /// degrees on overexposed ones). Larger means a less reliable axis; `π`
-    /// means no information. `DiskFit` reports values about 3 to 5 times
-    /// smaller than `RingFit`, so a gate has to be set per method. It uses neither the image noise level nor the
+    /// means no information. The scale depends on the method: `DiskFit`
+    /// reports values 3 to 5 times smaller than `RingFit`. A gate can start
+    /// at about 3° for `DiskFit` and 15° for `RingFit`. It uses neither the image noise level nor the
     /// position-uncertainty setting and is computed whenever orientation is
     /// enabled.
     pub fit_std_error: f32,

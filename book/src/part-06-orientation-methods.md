@@ -40,8 +40,21 @@ for a fit of \\(P\\) parameters to \\(N\\) values: 4 to 16 for
 `RingFit`, 6 to about 95 or 220 for `DiskFit`. It is a fit-quality score for
 ranking and gating axes, not a calibrated error bound: it does not see the
 bias of the fit ([Part VIII §8.7](part-08-uncertainty.md#87-orientation-uncertainty)).
-The values of `DiskFit` are 3 to 5 times smaller on the same image, so a gate
-has to be set for the method in use. `π` means no information.
+`π` means no information.
+
+The scale depends on the method: `DiskFit` reports values 3 to 5 times smaller
+than `RingFit` on the same image. Gate at about 3° with `DiskFit` and 15° with
+`RingFit` to begin with. On three real image sets with 30,658 correct corners
+and 64 false ones, where a square meets the outer edge of the board:
+
+| Gate | Correct corners rejected | False ones passed |
+|---|---|---|
+| `RingFit`, 15° | 0% | 81% |
+| `DiskFit`, 15° | 0% | 100% |
+| `DiskFit`, 3° | 0% | 0% |
+
+On a hard synthetic set (small, blurred, noisy squares) 3° rejects 4.8% of the
+correct corners.
 
 Disabling skips the stage altogether — see [§6.5](#65-choosing-a-method).
 
@@ -124,7 +137,8 @@ dark squares by \\(\sigma D/A\\) px, to first order.
 
 **Clipping.** A pixel at 255 says only that the scene is at least that bright.
 It is left out of the sum while the model predicts more than 255, and counts as
-an ordinary pixel otherwise. Pixels at 0 are treated alike.
+an ordinary pixel otherwise. Pixels at 0 are treated alike. In an image of pure
+black and white, with fewer than 12 gray pixels in the disk, all pixels count.
 
 **Start.** Over the angle around the corner, the second harmonic of the image
 gives the middle of the dark sector and the fourth its width. Both are sums over
@@ -152,10 +166,13 @@ Axis error in degrees, median / 90th percentile, at the positions found by
 | Synthetic, 5–40 px, axes 30–90° apart, blur σ 0–2.5 px, noise σ 0–10 | 2.1 / 12.1 | 0.3 / 5.0 |
 | … of these, blur σ ≤ 0.7 px | 1.5 / 10.8 | 0.2 / 0.7 |
 
-Prefer `DiskFit` when the angles are used as measurements, and for overexposed
-images or strong perspective. Prefer `RingFit` when time matters, and for squares
-below 10 px with a blur of σ ≥ 2 px, where the disk reaches the neighbouring
-corners: there `DiskFit` has a median error of 5.2° and `RingFit` 3.5°.
+Use `RingFit` to find a board, and `DiskFit` when you use the angles themselves.
+Overexposed squares are the cause of the 3° of `RingFit` in the first row.
+
+`RingFit` is also the safer choice for squares below about 15 px with strong blur,
+where the disk reaches the neighbouring corners. On 13 px squares with a blur of
+σ = 3 px, 8.8% of the corners of `DiskFit` are more than 20° off, against 4.9% of
+`RingFit`; at 18 px both have about 6%.
 
 `DiskFit` costs 9–15 µs per corner and `RingFit` 1.5–3.5 µs, the upper ends on
 small, skewed or noisy corners (Apple M4 Pro, one thread). A `balanced()` frame of

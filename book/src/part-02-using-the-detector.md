@@ -217,7 +217,7 @@ Lengths on it are not input pixels.
 |-------|---------------|---------|------------|
 | `strategy` | ChESS | The detector, with its own settings (below). | Through a preset |
 | `threshold` | ChESS: absolute response, 60. Radon: fraction of the frame's maximum response, 0.28 | A candidate must exceed it. Higher gives fewer corners. | Yes |
-| `orientation_method` | `RingFit` | How the two axes are fitted. `without_orientation()` skips the fit. | Turn it off if you do not use the axes; `DiskFit` for overexposed images or strong perspective ([Part VI](part-06-orientation-methods.md#65-choosing-a-method)) |
+| `orientation_method` | `RingFit` | How the two axes are fitted. `without_orientation()` skips the fit. | `RingFit` to find a board, `DiskFit` when you use the angles themselves, off if you do not use the axes ([Part VI](part-06-orientation-methods.md#65-choosing-a-method)) |
 | `uncertainty` | `Off` | Deprecated ([Part VIII](part-08-uncertainty.md)). | No |
 | `refiner` | saddle point, `radius` 3 px of the input image | Refines each corner on the image. `None` keeps the detector's own position. | `radius` 5 for defocused images ([§2.1.4](#214-accuracy)) |
 | `refiner`: `max_offset`, `det_margin`, `min_abs_det` | input px; no unit | When the refiner rejects a corner ([Part V](part-05-refiners.md#55-saddlepoint-image-refiner)). | No |
