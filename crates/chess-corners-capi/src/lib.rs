@@ -358,22 +358,23 @@ pub extern "C" fn cc_config_default() -> cc_config {
 }
 
 /// ChESS seeded at half resolution: the fastest level, for chessboard squares
-/// of about 14 px and up. ChArUco boards need larger squares: see
-/// <https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-choosing-a-level>
+/// of 14 px and more, ChArUco squares of 80 px and more. See
+/// <https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-which-config-do-i-need>
 #[no_mangle]
 pub extern "C" fn cc_config_fast() -> cc_config {
     config_preset(DetectorConfig::fast)
 }
 
-/// ChESS at full resolution: the default level, for chessboard squares of
-/// about 7 px and up.
+/// ChESS at full resolution: the default level, for chessboard squares of 7 px
+/// and more, ChArUco squares of 40 px and more.
 #[no_mangle]
 pub extern "C" fn cc_config_balanced() -> cc_config {
     config_preset(DetectorConfig::balanced)
 }
 
 /// ChESS at double resolution: the slowest level, for chessboard squares of
-/// about 5 px and up. It finds smaller squares, not better positions.
+/// 5 px and more, ChArUco squares of 20 px and more. It finds smaller squares,
+/// not better positions.
 #[no_mangle]
 pub extern "C" fn cc_config_thorough() -> cc_config {
     config_preset(DetectorConfig::thorough)
@@ -395,15 +396,15 @@ pub extern "C" fn cc_config_chess_multiscale() -> cc_config {
     config_preset(|| DetectorConfig::chess().with_multiscale(MultiscaleConfig::pyramid_default()))
 }
 
-/// Single-scale Radon preset, with the saddle-point refiner at its default
-/// radius.
+/// Radon detector, for ChArUco squares of 10 to 20 px and for small, badly
+/// blurred chessboard squares. Slow.
 #[no_mangle]
 pub extern "C" fn cc_config_radon() -> cc_config {
     config_preset(DetectorConfig::radon)
 }
 
-/// Two-level coarse-to-fine Radon preset, with the saddle-point refiner at its
-/// default radius.
+/// Radon seeded at half resolution: faster than `cc_config_radon()`, for
+/// chessboard squares of 8 px and more.
 #[no_mangle]
 pub extern "C" fn cc_config_radon_multiscale() -> cc_config {
     config_preset(DetectorConfig::radon_multiscale)

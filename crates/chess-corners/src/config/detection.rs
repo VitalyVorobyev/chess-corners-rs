@@ -107,7 +107,7 @@ impl Default for DetectionStrategy {
 ///
 /// - [`fast`](DetectorConfig::fast), [`balanced`](DetectorConfig::balanced)
 ///   (the default) and [`thorough`](DetectorConfig::thorough) are the ChESS
-///   detector at three levels. [Choosing a level][guide] says which one an
+///   detector at three levels. [Which config do I need?][guide] says which one an
 ///   image needs.
 /// - [`chess`](DetectorConfig::chess) is the ChESS detector with its own
 ///   subpixel localizer and nothing else.
@@ -115,7 +115,7 @@ impl Default for DetectionStrategy {
 ///   [`radon_multiscale`](DetectorConfig::radon_multiscale) are the Radon
 ///   detector.
 ///
-/// [guide]: https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-choosing-a-level
+/// [guide]: https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-which-config-do-i-need
 ///
 /// The detector translates the config into the low-level [`ChessParams`] /
 /// [`RadonDetectorParams`] consumed by `chess-corners-core` at the detection
@@ -242,7 +242,7 @@ fn saddle_point(radius: i32) -> ImageRefiner {
 
 impl DetectorConfig {
     /// ChESS seeded at half resolution: the fastest level, for chessboard
-    /// squares of about 14 px and up.
+    /// squares of 14 px and more, ChArUco squares of 80 px and more.
     ///
     /// Corners are found on a half-resolution copy of the image and refined at
     /// full resolution in a small window around each one, by the saddle-point
@@ -251,9 +251,8 @@ impl DetectorConfig {
     /// An image whose shorter side is below 256 px has no room for the
     /// half-resolution level and is searched at full resolution.
     ///
-    /// [Choosing a level](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-choosing-a-level)
-    /// gives the limits for ChArUco boards, which need larger squares, and the
-    /// accuracy and false corners of each level.
+    /// [Which config do I need?](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-which-config-do-i-need)
+    /// gives the accuracy and false corners of each level.
     ///
     /// ```
     /// use chess_corners::{Detector, DetectorConfig};
@@ -269,7 +268,7 @@ impl DetectorConfig {
     }
 
     /// ChESS at full resolution: the default level, for chessboard squares of
-    /// about 7 px and up.
+    /// 7 px and more, ChArUco squares of 40 px and more.
     ///
     /// Corners are found on the image as it is and refined by the saddle-point
     /// refiner (radius 3).
@@ -279,7 +278,7 @@ impl DetectorConfig {
     /// dim or blurred images it also costs the faintest corners;
     /// `.with_threshold(30.0)` brings them back.
     ///
-    /// [Choosing a level](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-choosing-a-level)
+    /// [Which config do I need?](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-which-config-do-i-need)
     /// compares it with [`Self::fast`] and [`Self::thorough`].
     pub fn balanced() -> Self {
         Self {
@@ -290,7 +289,7 @@ impl DetectorConfig {
     }
 
     /// ChESS at double resolution: the slowest level, for chessboard squares of
-    /// about 5 px and up.
+    /// 5 px and more, ChArUco squares of 20 px and more.
     ///
     /// Corners are found on a copy of the image upscaled 2× and refined on the
     /// image itself by the saddle-point refiner (radius 2, so that its window
@@ -306,7 +305,7 @@ impl DetectorConfig {
     ///
     /// The detector processes 4× the pixels of [`Self::balanced`]. It finds
     /// smaller squares, not better positions; see
-    /// [Choosing a level](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-choosing-a-level).
+    /// [Which config do I need?](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-which-config-do-i-need).
     pub fn thorough() -> Self {
         Self {
             upscale: UpscaleConfig::Fixed(2),
@@ -351,7 +350,7 @@ impl DetectorConfig {
     /// Whole-image Radon detector preset, with the saddle-point refiner at its
     /// default radius (2). A corner the refiner does not converge on keeps its
     /// peak-fit position, so the refiner loses no corner. See
-    /// [Choosing a level](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-choosing-a-level)
+    /// [Which config do I need?](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-which-config-do-i-need)
     /// for when it finds more than the ChESS levels, and
     /// [`Self::radon_multiscale`] for a faster variant.
     pub fn radon() -> Self {

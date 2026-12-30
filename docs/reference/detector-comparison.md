@@ -12,7 +12,7 @@ Both paths return `CornerDescriptor` values in input-image coordinates,
 so downstream code can usually switch strategies without changing its
 output handling.
 
-[Choosing a level](../../book/src/part-02-using-the-detector.md#21-choosing-a-level)
+[Which config do I need?](../../book/src/part-02-using-the-detector.md#21-which-config-do-i-need)
 in the book says which detector and preset to use.
 
 ## Why Both Exist

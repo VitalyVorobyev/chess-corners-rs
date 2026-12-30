@@ -2,13 +2,13 @@
 // uncertainty summary. Built from @vitavision/ui and @vitavision/workbench.
 
 import type { ReactNode } from "react";
-import { Badge, Button, Checkbox, DensityProvider, Disclosure, Field, InfoHint, NumberInput, SegmentedControl, Section, Select, Slider, Switch } from "@vitavision/ui";
+import { Badge, Button, Checkbox, DensityProvider, Field, InfoHint, NumberInput, SegmentedControl, Section, Select, Slider } from "@vitavision/ui";
 import { FileDrop } from "@vitavision/workbench";
 import { OVERLAY_COLORS, RAMP_STEPS, rampCss } from "./overlays";
 import type { CornerColoring, LayerId } from "./Viewer";
 import { formatSigma, type UncertaintySummary } from "../lib/uncertainty";
 import { defaultThreshold, type DetectResult } from "../lib/detector";
-import type { DetectorSettings, OrientationKind, RefinerKind, Strategy, UncertaintyKind } from "../types/chess-corners";
+import type { DetectorSettings, OrientationKind, Preset, UncertaintyKind } from "../types/chess-corners";
 
 export const SAMPLES = [
   { label: "Small", url: "./samples/small.png" },
@@ -48,7 +48,7 @@ const COVARIANCE_GAPS =
 
 export function Inspector(p: InspectorProps) {
   const s = p.settings;
-  const chess = s?.strategy === "chess";
+  const chess = s.preset !== "radon";
   const propagated = s.uncertainty === "propagated";
   const noiseDeclined = propagated && s.noiseSigma === null && p.noiseEstimate === null;
 
@@ -85,12 +85,22 @@ export function Inspector(p: InspectorProps) {
         {(
           <>
             <Section title="Detector">
-              <Field label="Strategy">
+              <Field
+                label="Preset"
+                annotation={
+                  <InfoHint>
+                    By the size of the squares in the image. Chessboard: Fast 14 px, Balanced 7 px, Thorough 5 px and more. ChArUco: 80, 40 and
+                    20 px and more; Radon for 10 to 20 px.
+                  </InfoHint>
+                }
+              >
                 <Select
-                  value={s.strategy}
-                  onValueChange={(v) => p.onSettings({ strategy: v as Strategy, threshold: defaultThreshold(v as Strategy) })}
+                  value={s.preset}
+                  onValueChange={(v) => p.onSettings({ preset: v as Preset, threshold: defaultThreshold(v as Preset) })}
                   options={[
-                    { value: "chess", label: "ChESS" },
+                    { value: "fast", label: "Fast" },
+                    { value: "balanced", label: "Balanced (default)" },
+                    { value: "thorough", label: "Thorough" },
                     { value: "radon", label: "Radon" },
                   ]}
                 />
@@ -109,19 +119,6 @@ export function Inspector(p: InspectorProps) {
                 />
               </Field>
               <Field
-                label="Image refiner"
-                annotation={<InfoHint>Without one, each detector keeps its own subpixel localizer (ChESS: center of mass, Radon: peak fit). Saddle point refines on the input image with either detector.</InfoHint>}
-              >
-                <Select
-                  value={s.refiner}
-                  onValueChange={(v) => p.onSettings({ refiner: v as RefinerKind })}
-                  options={[
-                    { value: "none", label: "None (detector's own)" },
-                    { value: "saddlePoint", label: "Saddle point" },
-                  ]}
-                />
-              </Field>
-              <Field
                 label={chess ? "Threshold" : "Relative threshold"}
                 annotation={
                   <InfoHint>
@@ -136,32 +133,12 @@ export function Inspector(p: InspectorProps) {
                   aria-label="Threshold"
                   value={s.threshold}
                   min={0}
-                  max={chess ? 100 : 0.5}
+                  max={chess ? 200 : 0.5}
                   step={chess ? 1 : 0.01}
                   readout={chess ? s.threshold.toFixed(0) : s.threshold.toFixed(2)}
                   onValueChange={(v) => p.onSettings({ threshold: v })}
                 />
               </Field>
-              <Switch
-                checked={s.multiscale}
-                onCheckedChange={(v) => p.onSettings({ multiscale: v })}
-                label={
-                  <span className="inline-flex items-center gap-1.5">
-                    Multiscale (coarse-to-fine pyramid)
-                    <InfoHint>Runs the detector across an image pyramid: more robust to scale, at extra cost.</InfoHint>
-                  </span>
-                }
-              />
-              <Disclosure summary="Advanced">
-                <div className="flex flex-col gap-2">
-                  <Field label="NMS radius">
-                    <NumberInput unit="px" precision={0} min={1} value={s.nmsRadius} onValueChange={(v) => p.onSettings({ nmsRadius: Math.round(v) })} />
-                  </Field>
-                  <Field label="Min cluster">
-                    <NumberInput precision={0} min={1} value={s.minClusterSize} onValueChange={(v) => p.onSettings({ minClusterSize: Math.round(v) })} />
-                  </Field>
-                </div>
-              </Disclosure>
             </Section>
 
             <Section title="Layers">

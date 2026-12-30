@@ -60,6 +60,11 @@ int main() {
 }
 ```
 
+`balanced()` is for chessboard squares of 7 px and more, and ChArUco squares of
+40 px and more.
+[Which config do I need?](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-which-config-do-i-need)
+lists the other cases.
+
 A complete, buildable version of this example (self-contained, no
 image-decode dependency) lives at
 [`examples/cpp/detect.cpp`](examples/cpp/detect.cpp).

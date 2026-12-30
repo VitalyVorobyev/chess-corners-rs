@@ -282,19 +282,19 @@ class DetectorConfig:
     @classmethod
     def fast(cls) -> "DetectorConfig":
         """ChESS seeded at half resolution: the fastest level, for chessboard
-        squares of about 14 px and up. ChArUco boards need larger squares: see
-        https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-choosing-a-level"""
+        squares of 14 px and more, ChArUco squares of 80 px and more. See
+        https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-which-config-do-i-need"""
         ...
     @classmethod
     def balanced(cls) -> "DetectorConfig":
         """ChESS at full resolution: the default level, for chessboard squares
-        of about 7 px and up."""
+        of 7 px and more, ChArUco squares of 40 px and more."""
         ...
     @classmethod
     def thorough(cls) -> "DetectorConfig":
         """ChESS at double resolution: the slowest level, for chessboard
-        squares of about 5 px and up. It finds smaller squares, not better
-        positions."""
+        squares of 5 px and more, ChArUco squares of 20 px and more. It finds
+        smaller squares, not better positions."""
         ...
     @classmethod
     def chess(cls) -> "DetectorConfig":
@@ -312,13 +312,13 @@ class DetectorConfig:
         ...
     @classmethod
     def radon(cls) -> "DetectorConfig":
-        """Whole-image Radon detector preset, with the saddle-point refiner at
-        its default radius."""
+        """Radon detector, for ChArUco squares of 10 to 20 px and for small,
+        badly blurred chessboard squares. Slow."""
         ...
     @classmethod
     def radon_multiscale(cls) -> "DetectorConfig":
-        """Two-level coarse-to-fine Radon preset, with the saddle-point refiner
-        at its default radius."""
+        """Radon seeded at half resolution: faster than :meth:`radon`, for
+        chessboard squares of 8 px and more."""
         ...
     def with_threshold(self, threshold: float) -> "DetectorConfig": ...
     def with_multiscale(self, multiscale: MultiscaleConfig) -> "DetectorConfig": ...

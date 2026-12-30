@@ -40,7 +40,7 @@ single configuration type:
 
 Both produce the same `CornerDescriptor` output, and both feed the
 same [multiscale pipeline](part-07-multiscale-and-pyramids.md).
-[Choosing a level](part-02-using-the-detector.md#21-choosing-a-level) says which
+[Which config do I need?](part-02-using-the-detector.md#21-which-config-do-i-need) says which
 configuration to start from.
 
 Each detector brings its peaks under a pixel with its own localizer on
@@ -107,7 +107,7 @@ Layering rules enforced by CI:
 Support directories:
 
 - `config/` — example CLI JSON configs.
-- `testdata/` — sample images used by tests, examples, and book plots.
+- `testimages/` — sample images used by tests, examples, and book plots.
 - `tools/` — Python scripts for plotting and benchmarking.
 - `docs/` — design notes, proposals, and backlog.
 - `book/` — this book (mdBook source under `book/src/`).
@@ -144,7 +144,7 @@ positions you use.
 ## 1.5 Where to go next
 
 - To choose a configuration for your images:
-  [Part II §2.1](part-02-using-the-detector.md#21-choosing-a-level).
+  [Part II §2.1](part-02-using-the-detector.md#21-which-config-do-i-need).
 - To run the detector on an image: [Part II](part-02-using-the-detector.md).
 - To understand the ChESS response: [Part III](part-03-chess-detector.md).
 - To understand the Radon response: [Part IV](part-04-radon-detector.md).

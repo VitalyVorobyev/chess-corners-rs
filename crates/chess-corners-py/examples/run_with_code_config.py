@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the chess_corners detector with a complete config defined in code."""
+"""Run the chess_corners detector with a config defined in code."""
 
 from __future__ import annotations
 
@@ -28,35 +28,18 @@ def load_grayscale_image(path: Path) -> np.ndarray:
 
 
 def build_chess_config() -> chess_corners.DetectorConfig:
-    cfg = chess_corners.DetectorConfig.chess()
-
-    # Strategy-specific knobs live inside ChessConfig.
-    cfg.strategy.chess.ring = chess_corners.ChessRing.BROAD
-    cfg.detection.nms_radius = 3
-    cfg.detection.min_cluster_size = 1
-
-    scfg = chess_corners.SaddlePointConfig()
-    scfg.radius = 3
-    scfg.det_margin = 0.001
-    scfg.max_offset = 2.0
-    scfg.min_abs_det = 0.0001
-    # The image refiner is independent of the detector.
-    cfg.refiner = chess_corners.ImageRefiner.saddle_point(scfg)
-
-    cfg.threshold = 0.5
-    cfg.merge_radius = 2.5
-    cfg.multiscale = chess_corners.MultiscaleConfig.pyramid(
-        levels=3, min_size=96, refinement_radius=4
-    )
-
+    # Start from a preset and change only what your images need. A higher
+    # threshold reports fewer corners on a cluttered background.
+    cfg = chess_corners.DetectorConfig.balanced()
+    cfg.threshold = 100.0
     return cfg
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
-            "Run chess_corners on a user-provided image using a complete detector "
-            "configuration defined directly in Python code."
+            "Run chess_corners on a user-provided image using a detector "
+            "configuration defined in Python code."
         )
     )
     parser.add_argument("image", type=Path, help="Input image path.")

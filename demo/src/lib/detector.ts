@@ -9,8 +9,6 @@ import init, {
   ChessDetector,
   DetectorConfig,
   OrientationMethod,
-  ImageRefiner,
-  MultiscaleConfig,
   Uncertainty,
   estimateNoiseSigmaRgba,
 } from "@vitavision/chess-corners";
@@ -19,8 +17,7 @@ import type {
   DetectedCorner,
   DetectorSettings,
   HeatmapData,
-  RefinerKind,
-  Strategy,
+  Preset,
 } from "../types/chess-corners";
 
 let detector: ChessDetector | null = null;
@@ -46,36 +43,22 @@ export function isReady(): boolean {
 }
 
 // ---------------------------------------------------------------------------
-// Defaults (read from the WASM presets so the initial run matches the library)
-// ---------------------------------------------------------------------------
-
-/** Return the preset threshold for the given strategy (reads from the WASM preset). */
-export function defaultThreshold(strategy: Strategy): number {
-  return strategy === "radon" ? DetectorConfig.radon().threshold : DetectorConfig.chess().threshold;
-}
-
-/** Seed the UI from the WASM `chess()` / `radon()` presets. */
-export function defaultSettings(): DetectorSettings {
-  const chess = DetectorConfig.chess();
-  return {
-    strategy: "chess",
-    multiscale: false,
-    threshold: chess.threshold,
-    orientation: "ringFit",
-    refiner: chess.refiner ? "saddlePoint" : "none",
-    uncertainty: chess.uncertainty.kind === "propagated" ? "propagated" : "off",
-    noiseSigma: null,
-    nmsRadius: chess.detection.nmsRadius,
-    minClusterSize: chess.detection.minClusterSize,
-  };
-}
-
-// ---------------------------------------------------------------------------
 // Config construction
 // ---------------------------------------------------------------------------
 
-function buildRefiner(cfg: DetectorConfig, kind: RefinerKind): DetectorConfig {
-  return kind === "saddlePoint" ? cfg.withRefiner(ImageRefiner.saddlePoint()) : cfg.withoutRefiner();
+export function defaultThreshold(preset: Preset): number {
+  return DetectorConfig[preset]().threshold;
+}
+
+/** The library default, `balanced()`. */
+export function defaultSettings(): DetectorSettings {
+  return {
+    preset: "balanced",
+    threshold: defaultThreshold("balanced"),
+    orientation: "ringFit",
+    uncertainty: "off",
+    noiseSigma: null,
+  };
 }
 
 /** The per-image noise σ (gray levels) the detector derives when none is supplied; `null` when it declines. */
@@ -84,30 +67,10 @@ export function estimateNoise(rgba: Uint8Array, width: number, height: number): 
 }
 
 function buildConfig(s: DetectorSettings): DetectorConfig {
-  let cfg =
-    s.strategy === "radon"
-      ? s.multiscale
-        ? DetectorConfig.radonMultiscale()
-        : DetectorConfig.radon()
-      : s.multiscale
-        ? DetectorConfig.chess().withMultiscale(MultiscaleConfig.pyramidDefault())
-        : DetectorConfig.chess();
-
-  cfg = cfg.withThreshold(s.threshold);
-  cfg = cfg.withOrientationMethod(
-    s.orientation === "diskFit"
-      ? OrientationMethod.DiskFit
-      : OrientationMethod.RingFit,
-  );
-  cfg = buildRefiner(cfg, s.refiner);
-  cfg = cfg.withUncertainty(
-    s.uncertainty === "off" ? Uncertainty.off() : Uncertainty.propagated(s.noiseSigma ?? undefined),
-  );
-  cfg = cfg.withDetection({
-    nmsRadius: s.nmsRadius,
-    minClusterSize: s.minClusterSize,
-  });
-  return cfg;
+  return DetectorConfig[s.preset]()
+    .withThreshold(s.threshold)
+    .withOrientationMethod(s.orientation === "diskFit" ? OrientationMethod.DiskFit : OrientationMethod.RingFit)
+    .withUncertainty(s.uncertainty === "off" ? Uncertainty.off() : Uncertainty.propagated(s.noiseSigma ?? undefined));
 }
 
 // ---------------------------------------------------------------------------
@@ -171,7 +134,7 @@ export function detect(
 
   let heatmap: HeatmapData | null = null;
   if (computeHeatmap) {
-    if (settings.strategy === "radon") {
+    if (settings.preset === "radon") {
       const data = detector.diagnosticsRadonHeatmapRgba(rgba, width, height);
       heatmap = {
         data,

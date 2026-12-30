@@ -463,20 +463,21 @@ struct cc_config cc_config_default(void);
 
 /**
  * ChESS seeded at half resolution: the fastest level, for chessboard squares
- * of about 14 px and up. ChArUco boards need larger squares: see
- * <https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-choosing-a-level>
+ * of 14 px and more, ChArUco squares of 80 px and more. See
+ * <https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-which-config-do-i-need>
  */
 struct cc_config cc_config_fast(void);
 
 /**
- * ChESS at full resolution: the default level, for chessboard squares of
- * about 7 px and up.
+ * ChESS at full resolution: the default level, for chessboard squares of 7 px
+ * and more, ChArUco squares of 40 px and more.
  */
 struct cc_config cc_config_balanced(void);
 
 /**
  * ChESS at double resolution: the slowest level, for chessboard squares of
- * about 5 px and up. It finds smaller squares, not better positions.
+ * 5 px and more, ChArUco squares of 20 px and more. It finds smaller squares,
+ * not better positions.
  */
 struct cc_config cc_config_thorough(void);
 
@@ -495,14 +496,14 @@ struct cc_config cc_config_chess(void);
 struct cc_config cc_config_chess_multiscale(void);
 
 /**
- * Single-scale Radon preset, with the saddle-point refiner at its default
- * radius.
+ * Radon detector, for ChArUco squares of 10 to 20 px and for small, badly
+ * blurred chessboard squares. Slow.
  */
 struct cc_config cc_config_radon(void);
 
 /**
- * Two-level coarse-to-fine Radon preset, with the saddle-point refiner at its
- * default radius.
+ * Radon seeded at half resolution: faster than `cc_config_radon()`, for
+ * chessboard squares of 8 px and more.
  */
 struct cc_config cc_config_radon_multiscale(void);
 

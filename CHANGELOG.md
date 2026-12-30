@@ -28,6 +28,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - To go back: `DetectorConfig::balanced().with_threshold(30.0)`, or
     `"threshold": 30.0` in JSON.
 
+### Documentation
+
+- The book has a new section, "Which config do I need?" (Part II), with one
+  line of code for each common case and steps for "it found nothing" and "it
+  found too many". The configuration reference after it gives the unit of each
+  setting, the detector it applies to, and whether to change it.
+- The quick starts for Rust, Python, JavaScript and C use `balanced()` without
+  other settings. The preset docs state the smallest ChArUco squares.
+
 ## Past releases
 
 Detailed notes for prior releases live under `docs/changelog/`.

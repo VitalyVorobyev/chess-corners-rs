@@ -42,9 +42,9 @@ enum Commands {
         /// Path to config JSON.
         config: PathBuf,
         /// Detector configuration by speed/accuracy level: `fast` for chessboard
-        /// squares of about 14 px and up, `balanced` (the library default) for
-        /// 7 px and up, `thorough` for 5 px and up. Not allowed when the config
-        /// file has a "detector" block.
+        /// squares of 14 px and more (ChArUco: 80 px), `balanced` (the library
+        /// default) for 7 px (40 px), `thorough` for 5 px (20 px). Not allowed
+        /// when the config file has a "detector" block.
         #[arg(long, value_enum)]
         level: Option<Level>,
         /// Override pyramid levels (1 => single scale, >=2 => multiscale).

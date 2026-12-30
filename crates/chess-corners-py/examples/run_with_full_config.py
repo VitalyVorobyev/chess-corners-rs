@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the chess_corners detector with a complete canonical JSON config."""
+"""Run the chess_corners detector with a JSON config."""
 
 from __future__ import annotations
 
@@ -44,8 +44,8 @@ def load_chess_config(path: Path) -> chess_corners.DetectorConfig:
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
-            "Run chess_corners on a user-provided image using a complete canonical "
-            "JSON detector configuration."
+            "Run chess_corners on a user-provided image using a JSON detector "
+            "configuration."
         )
     )
     parser.add_argument("image", type=Path, help="Input image path.")

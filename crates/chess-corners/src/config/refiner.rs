@@ -38,7 +38,9 @@ pub enum ImageRefiner {
 }
 
 impl ImageRefiner {
-    /// Saddle-point refinement with default tuning.
+    /// Saddle-point refinement with default tuning: a window of radius 2.
+    /// [`DetectorConfig::fast`](crate::DetectorConfig::fast) and
+    /// [`DetectorConfig::balanced`](crate::DetectorConfig::balanced) use 3.
     pub fn saddle_point() -> Self {
         Self::SaddlePoint(SaddlePointConfig::default())
     }

@@ -30,7 +30,7 @@ performance and observability, not the numerical output.
 
 The ChESS response is built around a fixed **16‑sample ring** at a
 given radius. The core crate encodes these rings in
-`crates/chess-corners-core/src/ring.rs`.
+`crates/chess-corners-core/src/detect/chess/ring.rs`.
 
 ### 3.1.1 Canonical rings
 
@@ -296,7 +296,7 @@ Fields:
 - `response` – raw, unnormalized ChESS response
   `R = SR − DR − 16·MR` at the detected peak. Units are 8‑bit pixel
   sums; a real corner clears the acceptance floor (`threshold`,
-  default `30`) from §3.3.1.
+  default `60`) from §3.3.1.
 - `axes` – `Some([axis0, axis1])` carries the two local grid axis
   directions and the standard errors of their fits, or `None` when the
   orientation fit was disabled (§3.4.6).
