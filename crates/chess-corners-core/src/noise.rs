@@ -47,6 +47,7 @@
 //! The windows are a fixed sample of about [`WINDOWS`] on a staggered grid
 //! (four times as many, once, when too few are free of edges); everything
 //! after sampling works on the sample alone.
+#![allow(deprecated)]
 
 /// About this many 4×4 windows are sampled per image.
 const WINDOWS: usize = 8192;
@@ -133,6 +134,10 @@ const OPERATOR_GAIN: f64 = 20.0;
 /// # Panics
 ///
 /// Panics if `img.len() != w * h`.
+#[deprecated(
+    since = "2.3.0",
+    note = "it serves only the deprecated position covariance; to weight corners, use one constant, about 0.05 px per axis for the saddle-point refiner on real images"
+)]
 pub fn estimate_noise_sigma_u8(img: &[u8], w: usize, h: usize) -> Option<f32> {
     assert_eq!(
         img.len(),

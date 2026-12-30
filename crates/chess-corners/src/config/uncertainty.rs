@@ -1,3 +1,5 @@
+#![allow(deprecated)]
+
 use serde::{Deserialize, Serialize};
 
 use crate::ChessError;
@@ -11,6 +13,10 @@ use crate::ChessError;
 ///
 /// In JSON: `"off"`, `{"propagated": {"noise": "estimate"}}` or
 /// `{"propagated": {"noise": {"known": 1.2}}}`.
+#[deprecated(
+    since = "2.3.0",
+    note = "the position covariance does not tell accurate corners from inaccurate ones; use one constant, about 0.05 px per axis for the saddle-point refiner on real images"
+)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
@@ -52,6 +58,10 @@ pub enum Uncertainty {
 /// px² (see [`Uncertainty::Propagated`]).
 ///
 /// In JSON: `"estimate"` or `{"known": 1.2}`.
+#[deprecated(
+    since = "2.3.0",
+    note = "it serves only the deprecated position covariance; to weight corners, use one constant, about 0.05 px per axis for the saddle-point refiner on real images"
+)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]

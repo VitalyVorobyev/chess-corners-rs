@@ -8,6 +8,7 @@
 //! generator of `tools/refiner_robustness/synth.py`, whose noise-free
 //! irradiance images `tools/refiner_robustness/export_uq24.py` writes to a
 //! directory (`UQ24_SYNTH_DIR`); tests that need them skip when it is unset.
+#![allow(deprecated)]
 
 use crate::detect::radon::{detect_peaks_from_radon, radon_response_u8, RadonBuffers};
 use crate::uncertainty::{edge_width, PixelTile, ROUNDING_VAR};

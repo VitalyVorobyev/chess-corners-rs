@@ -460,6 +460,7 @@ mod tests {
 
     /// Covariance-reporting refiners for the non-convergence tests: the
     /// saddle-point image refiner and the center-of-mass fallback.
+    #[allow(deprecated)]
     fn reporting_refiners() -> (Refiner, Refiner) {
         use crate::refine::RefinerKind;
         let saddle = Refiner::from_kind(RefinerKind::SaddlePoint(Default::default()));

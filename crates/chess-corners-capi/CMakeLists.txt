@@ -242,6 +242,15 @@ if(CHESS_CORNERS_BUILD_TESTS)
   add_test(NAME cc_cpp_smoke COMMAND cc_cpp_smoke)
   set_tests_properties(cc_cpp_smoke PROPERTIES PASS_REGULAR_EXPRESSION "detected 49 corners")
 
+  add_executable(cc_cpp_covariance "${CMAKE_CURRENT_SOURCE_DIR}/tests/covariance.cpp")
+  target_compile_features(cc_cpp_covariance PRIVATE cxx_std_17)
+  # The test uses the deprecated functions on purpose.
+  target_compile_options(cc_cpp_covariance PRIVATE
+    $<IF:$<CXX_COMPILER_ID:MSVC>,/wd4996,-Wno-deprecated-declarations>)
+  target_link_libraries(cc_cpp_covariance PRIVATE chess-corners::chess-corners)
+  add_dependencies(cc_cpp_covariance chess_corners_cargo)
+  add_test(NAME cc_cpp_covariance COMMAND cc_cpp_covariance)
+
   # A shared build-tree library may not sit on the default loader path.
   if(_cc_shared)
     if(APPLE)
@@ -249,7 +258,7 @@ if(CHESS_CORNERS_BUILD_TESTS)
     else()
       set(_cc_loader_var "LD_LIBRARY_PATH")
     endif()
-    set_tests_properties(cc_c_smoke cc_cpp_smoke PROPERTIES
+    set_tests_properties(cc_c_smoke cc_cpp_smoke cc_cpp_covariance PROPERTIES
       ENVIRONMENT "${_cc_loader_var}=${_cc_artifact_dir}")
   endif()
 endif()

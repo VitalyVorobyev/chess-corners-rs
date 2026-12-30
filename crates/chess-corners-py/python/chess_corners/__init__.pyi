@@ -13,6 +13,7 @@ from os import PathLike
 from typing import Any, Optional, TextIO, Union
 
 import numpy as np
+from typing_extensions import deprecated  # every type checker ships it; not needed at runtime
 
 class ConfigError(ValueError): ...
 
@@ -47,11 +48,23 @@ class Uncertainty:
     dominates the covariance there. ``noise_sigma`` is the known image noise
     in gray levels (rounding included); ``None`` estimates it from each
     image. A negative or non-finite ``noise_sigma`` is rejected when the
-    ``Detector`` is built."""
+    ``Detector`` is built.
+
+    .. deprecated:: 2.3.0
+        The position covariance does not tell accurate corners from
+        inaccurate ones. Use one constant, about 0.05 px per axis for the
+        saddle-point refiner on real images. :meth:`propagated`, a config
+        that contains it, and reading an ``uncertainty``,
+        ``position_covariance`` or ``noise_sigma`` attribute raise a
+        ``DeprecationWarning``."""
 
     @classmethod
     def off(cls) -> "Uncertainty": ...
     @classmethod
+    @deprecated(
+        "the position covariance does not tell accurate corners from inaccurate ones; "
+        "use one constant, about 0.05 px per axis for the saddle-point refiner on real images"
+    )
     def propagated(cls, noise_sigma: float | None = None) -> "Uncertainty": ...
     @property
     def kind(self) -> str:
@@ -274,7 +287,14 @@ class DetectorConfig:
     upscale: UpscaleConfig
     orientation_method: Optional[OrientationMethod]
     merge_radius: float
-    uncertainty: Uncertainty
+    @property
+    @deprecated(
+        "the position covariance does not tell accurate corners from inaccurate ones; "
+        "use one constant, about 0.05 px per axis for the saddle-point refiner on real images"
+    )
+    def uncertainty(self) -> Uncertainty: ...
+    @uncertainty.setter
+    def uncertainty(self, value: Uncertainty) -> None: ...
     refiner: Optional[ImageRefiner]
     def __init__(self) -> None:
         """The default configuration, :meth:`balanced`."""
@@ -326,6 +346,10 @@ class DetectorConfig:
     def with_orientation_method(self, method: OrientationMethod) -> "DetectorConfig": ...
     def without_orientation(self) -> "DetectorConfig": ...
     def with_merge_radius(self, radius: float) -> "DetectorConfig": ...
+    @deprecated(
+        "the position covariance does not tell accurate corners from inaccurate ones; "
+        "use one constant, about 0.05 px per axis for the saddle-point refiner on real images"
+    )
     def with_uncertainty(self, uncertainty: Uncertainty) -> "DetectorConfig": ...
     def with_refiner(self, refiner: ImageRefiner) -> "DetectorConfig": ...
     def without_refiner(self) -> "DetectorConfig": ...
@@ -378,18 +402,20 @@ class Detections:
         ...
 
     @property
+    @deprecated(
+        "the position covariance does not tell accurate corners from inaccurate ones; "
+        "use one constant, about 0.05 px per axis for the saddle-point refiner on real images"
+    )
     def position_covariance(self) -> np.ndarray:
         """``(N, 2, 2)`` float32 array of per-corner position covariance in px²
         (``[[xx, xy], [xy, yy]]``). Rows are ``NaN`` for corners without one:
         every localizer reports it under ``Uncertainty.propagated()``; none
         does under ``Uncertainty.off()`` (the default), and on upscaled input
-        only an image refiner does. The covariance includes a
-        per-localizer floor measured on real images that usually dominates
-        it there; weighting by it has not been shown to beat uniform
-        weighting on real data."""
+        only an image refiner does."""
         ...
 
     @property
+    @deprecated("it serves only the deprecated position covariance")
     def noise_sigma(self) -> float | None:
         """Image noise σ in gray levels that ``position_covariance`` was
         computed with: the known ``noise_sigma`` of
@@ -428,6 +454,7 @@ class Detector:
         """
         ...
 
+@deprecated("it serves only the deprecated position covariance")
 def estimate_noise_sigma(image: np.ndarray) -> Optional[float]:
     """Standard deviation of the pixel noise of a ``(H, W)`` ``uint8`` image,
     in gray levels: the per-image estimate the detector uses for position

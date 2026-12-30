@@ -39,7 +39,7 @@ struct Axis {
 };
 
 /// Symmetric 2x2 covariance of a corner position, in px^2, matching
-/// `cc_covariance`.
+/// `cc_covariance`. Deprecated, see `Uncertainty`.
 struct Covariance {
     float xx = 0.0f;
     float xy = 0.0f;
@@ -58,7 +58,8 @@ struct Covariance {
 /// scatter plus the localizer's systematic error; see `cc_corner`). It is
 /// set under `CC_UNCERTAINTY_PROPAGATED` for every localizer (a ChESS
 /// saddle-point refinement only when it converged), and not under
-/// `CC_UNCERTAINTY_OFF` (the default) or on upscaled input.
+/// `CC_UNCERTAINTY_OFF` (the default) or on upscaled input. Deprecated, see
+/// `Uncertainty`.
 struct Corner {
     float x = 0.0f;
     float y = 0.0f;
@@ -101,6 +102,11 @@ private:
 /// deviation in gray levels (rounding included), used to express the
 /// covariances in px^2, and empty estimates it from each image (see
 /// `estimate_noise_sigma`). Positions are identical under both.
+///
+/// Deprecated: the position covariance does not tell accurate corners from
+/// inaccurate ones. Use one constant, about 0.05 px per axis for the
+/// saddle-point refiner on real images. The compiler warns where the
+/// covariance is switched on.
 class Uncertainty {
 public:
     /// No position covariance (the default).
@@ -113,6 +119,9 @@ public:
     /// with a known noise sigma, or the per-image estimate when empty. A
     /// negative or non-finite sigma makes detection throw
     /// `CC_ERR_INVALID_CONFIG`.
+    [[deprecated(
+        "the position covariance does not tell accurate corners from inaccurate ones; use one "
+        "constant, about 0.05 px per axis for the saddle-point refiner on real images")]]
     static Uncertainty propagated(std::optional<float> noise_sigma = std::nullopt) noexcept {
         return Uncertainty(CC_UNCERTAINTY_PROPAGATED, noise_sigma);
     }
@@ -184,7 +193,7 @@ private:
 /// `CC_ON_REFINER_REJECT_DROP`.
 ///
 /// `uncertainty` selects the position covariance and its noise level (see
-/// `Uncertainty`); every preset selects `Uncertainty::off()`.
+/// `Uncertainty`); every preset selects `Uncertainty::off()`. Deprecated.
 struct Config {
     cc_strategy_t strategy;
     float threshold;
@@ -332,7 +341,8 @@ private:
 /// `noise_sigma` is non-null it receives the image noise sigma, in gray
 /// levels, the corners' position covariances were computed with
 /// (the known sigma of `Uncertainty::propagated`, or the per-image estimate
-/// `estimate_noise_sigma` returns), or `std::nullopt` when no corner has a covariance. Throws
+/// `estimate_noise_sigma` returns), or `std::nullopt` when no corner has a covariance; deprecated, see
+/// `Uncertainty`. Throws
 /// `chess_corners::Error` if the C ABI returns a non-`CC_OK` status, or
 /// `std::runtime_error` on an ABI-version mismatch.
 inline std::vector<Corner> detect(const std::uint8_t* pixels,
@@ -381,6 +391,9 @@ inline std::vector<Corner> detect(const std::uint8_t* pixels,
 /// 4x4 or has too few structure-free areas. `pixels` must point to at least
 /// `width * height` readable bytes. Throws `chess_corners::Error` on a
 /// non-`CC_OK` status, or `std::runtime_error` on an ABI-version mismatch.
+[[deprecated(
+    "it serves only the deprecated position covariance; to weight corners, use one constant, about "
+    "0.05 px per axis for the saddle-point refiner on real images")]]
 inline std::optional<float> estimate_noise_sigma(const std::uint8_t* pixels,
                                                  std::uint32_t width,
                                                  std::uint32_t height) {

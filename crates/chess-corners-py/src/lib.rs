@@ -18,9 +18,9 @@ use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyModule};
 
 use crate::config::{
-    CenterOfMassConfig, ChessConfig, ChessRing, ConfigError, DetectionParams, DetectionStrategy,
-    DetectorConfig, ImageRefiner, MultiscaleConfig, OnRefinerReject, OrientationMethod,
-    PeakFitMode, RadonConfig, SaddlePointConfig, Uncertainty, UpscaleConfig,
+    warn_deprecated, CenterOfMassConfig, ChessConfig, ChessRing, ConfigError, DetectionParams,
+    DetectionStrategy, DetectorConfig, ImageRefiner, MultiscaleConfig, OnRefinerReject,
+    OrientationMethod, PeakFitMode, RadonConfig, SaddlePointConfig, Uncertainty, UpscaleConfig,
 };
 
 fn extract_image<'py>(
@@ -94,13 +94,14 @@ impl Detections {
     /// (`[[xx, xy], [xy, yy]]`). Rows are `NaN` for corners without one:
     /// every localizer reports it under `Uncertainty.propagated()`; none
     /// does under `Uncertainty.off()` (the default), and on upscaled input
-    /// only an image refiner does. The covariance includes a
-    /// per-localizer floor measured on real images that usually dominates
-    /// it there; weighting by it has not been shown to beat uniform
-    /// weighting on real data.
+    /// only an image refiner does.
+    ///
+    /// Deprecated, see `Uncertainty`. Reading it raises a
+    /// `DeprecationWarning`.
     #[getter]
-    fn position_covariance(&self, py: Python<'_>) -> Py<PyAny> {
-        self.position_covariance.clone_ref(py)
+    fn position_covariance(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        warn_deprecated(py)?;
+        Ok(self.position_covariance.clone_ref(py))
     }
 
     /// Image noise σ in gray levels that `position_covariance` was computed
@@ -109,9 +110,13 @@ impl Detections {
     /// same image). `None` when no corner has a covariance (`Uncertainty.off()`,
     /// the default; upscaled input without an image refiner) or the estimate
     /// declined.
+    ///
+    /// Deprecated, see `Uncertainty`. Reading it raises a
+    /// `DeprecationWarning`.
     #[getter]
-    fn noise_sigma(&self) -> Option<f32> {
-        self.noise_sigma
+    fn noise_sigma(&self, py: Python<'_>) -> PyResult<Option<f32>> {
+        warn_deprecated(py)?;
+        Ok(self.noise_sigma)
     }
 
     fn __len__(&self) -> usize {
@@ -124,6 +129,7 @@ impl Detections {
     }
 }
 
+#[allow(deprecated)]
 fn build_detections(
     py: Python<'_>,
     mut corners: Vec<chess_corners_rs::CornerDescriptor>,
@@ -272,6 +278,7 @@ impl Detector {
     /// Detect chessboard corners in `image`. Returns a [`Detections`] object
     /// with named array fields. `image` must be a C-contiguous `uint8` array
     /// of shape `(H, W)`.
+    #[allow(deprecated)]
     fn detect<'py>(&mut self, py: Python<'py>, image: &Bound<'py, PyAny>) -> PyResult<Detections> {
         let (array, height, width) = extract_image(image)?;
         let view = array.as_array();
@@ -389,8 +396,13 @@ impl Detector {
 /// `noise_sigma`. `image` must
 /// be a C-contiguous `uint8` array of shape `(H, W)`. Returns `None` when
 /// the image is smaller than 4×4 or has too few structure-free areas.
+///
+/// Deprecated: it serves only the position covariance. Raises a
+/// `DeprecationWarning`.
 #[pyfunction]
+#[allow(deprecated)]
 fn estimate_noise_sigma(py: Python<'_>, image: &Bound<'_, PyAny>) -> PyResult<Option<f32>> {
+    warn_deprecated(py)?;
     let (array, height, width) = extract_image(image)?;
     let view = array.as_array();
     let slice = view.as_slice().ok_or_else(|| {

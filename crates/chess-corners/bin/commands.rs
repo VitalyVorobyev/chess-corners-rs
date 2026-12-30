@@ -171,8 +171,23 @@ pub struct DetectionDump {
     pub corners: Vec<CornerOut>,
 }
 
+/// What to tell a user whose config switches on a deprecated setting.
+#[allow(deprecated)]
+fn deprecation_warning(cfg: &DetectorConfig) -> Option<&'static str> {
+    (cfg.uncertainty != chess_corners::Uncertainty::Off).then_some(
+        "the \"uncertainty\" setting is deprecated: the position covariance does not tell accurate \
+         corners from inaccurate ones. Use one constant, about 0.05 px per axis for the \
+         saddle-point refiner on real images",
+    )
+}
+
+#[allow(deprecated)]
 pub fn run_detection(cfg: DetectionConfig) -> Result<()> {
     let mut detector = Detector::new(cfg.detector).context("invalid detector config")?;
+    if let Some(warning) = deprecation_warning(&cfg.detector) {
+        // Not through the logger: `log_level` could hide it.
+        eprintln!("warning: {warning}");
+    }
 
     let img = ImageReader::open(&cfg.image)?.decode()?.to_luma8();
 
@@ -212,6 +227,7 @@ pub fn run_detection(cfg: DetectionConfig) -> Result<()> {
 }
 
 impl From<&CornerDescriptor> for CornerOut {
+    #[allow(deprecated)]
     fn from(c: &CornerDescriptor) -> Self {
         Self {
             x: c.x,
@@ -562,6 +578,22 @@ mod tests {
         )
         .unwrap();
         assert_ne!(algorithm_only, DetectorConfig::default());
+        for detector in [cfg.detector, algorithm_only] {
+            assert_eq!(deprecation_warning(&detector), None);
+        }
+    }
+
+    #[test]
+    fn switching_on_the_uncertainty_warns() {
+        for (uncertainty, warns) in [
+            (r#""off""#, false),
+            (r#"{"propagated": {"noise": "estimate"}}"#, true),
+        ] {
+            let json =
+                format!(r#"{{"image": "a.png", "detector": {{"uncertainty": {uncertainty}}}}}"#);
+            let cfg = config_file(&json).resolve(None).unwrap();
+            assert_eq!(deprecation_warning(&cfg.detector).is_some(), warns);
+        }
     }
 
     #[test]

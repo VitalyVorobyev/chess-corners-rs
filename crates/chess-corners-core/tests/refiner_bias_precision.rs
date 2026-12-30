@@ -315,6 +315,7 @@ fn render(fx: Fixture, phase: (usize, usize)) -> (Vec<u8>, (f32, f32)) {
 
 /// Every refiner × noise model at one fixture and phase:
 /// `out[noise][refiner]`.
+#[allow(deprecated)]
 fn run_item(item: usize, fx: Fixture, phase: (usize, usize)) -> Vec<[PhaseStats; 2]> {
     let (clean, truth) = render(fx, phase);
     let seed = [truth.0.round(), truth.1.round()];

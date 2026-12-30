@@ -1,6 +1,8 @@
 //! PyO3 wrapper for `Uncertainty` and its noise level.
+#![allow(deprecated)]
 
 use chess_corners::{NoiseLevel as RsNoiseLevel, Uncertainty as RsUncertainty};
+use pyo3::exceptions::PyDeprecationWarning;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyType};
 
@@ -8,6 +10,19 @@ use super::parse::{
     accept_dict_or_bare_string, config_error, extract_float, reject_unknown_keys, require_dict,
     unknown_variant,
 };
+
+/// Raise the `DeprecationWarning` of the position covariance and the noise
+/// estimate behind it, at the caller's line.
+pub(crate) fn warn_deprecated(py: Python<'_>) -> PyResult<()> {
+    PyErr::warn(
+        py,
+        &py.get_type::<PyDeprecationWarning>(),
+        c"the position covariance and the noise estimate behind it are deprecated: they do not \
+          tell accurate corners from inaccurate ones; use one constant, about 0.05 px per axis \
+          for the saddle-point refiner on real images",
+        1,
+    )
+}
 
 /// Which position uncertainty each corner reports, and the image noise
 /// level behind it. An immutable value: build one with `off()` (the
@@ -17,6 +32,10 @@ use super::parse::{
 /// levels, `None` to estimate it from each image).
 ///
 /// Positions are identical under every variant.
+///
+/// Deprecated: the position covariance does not tell accurate corners from
+/// inaccurate ones. Use one constant, about 0.05 px per axis for the
+/// saddle-point refiner on real images.
 #[pyclass(module = "chess_corners", frozen, eq, from_py_object)]
 #[derive(Clone, Debug, PartialEq)]
 pub struct Uncertainty {
@@ -91,17 +110,19 @@ impl Uncertainty {
     /// `noise_sigma` is the standard deviation of the image's pixel noise
     /// in gray levels, rounding included (what `estimate_noise_sigma`
     /// measures); `None` estimates it from each image. A negative or
-    /// non-finite value is rejected when the `Detector` is built.
+    /// non-finite value is rejected when the `Detector` is built. Deprecated;
+    /// raises a `DeprecationWarning`.
     #[classmethod]
     #[pyo3(signature = (noise_sigma=None))]
-    fn propagated(_cls: &Bound<'_, PyType>, noise_sigma: Option<f32>) -> Self {
+    fn propagated(cls: &Bound<'_, PyType>, noise_sigma: Option<f32>) -> PyResult<Self> {
+        warn_deprecated(cls.py())?;
         let noise = match noise_sigma {
             Some(sigma) => RsNoiseLevel::Known(sigma),
             None => RsNoiseLevel::Estimate,
         };
-        Self {
+        Ok(Self {
             inner: RsUncertainty::Propagated { noise },
-        }
+        })
     }
 
     /// Variant tag: `"off"` or `"propagated"`.
@@ -144,9 +165,10 @@ impl Uncertainty {
 
     /// Parse a config value: the bare string `"off"`, `{"off": None}`, or
     /// `{"propagated": {"noise": "estimate" | {"known": σ}}}`. Any other
-    /// shape raises `ConfigError`.
+    /// shape raises `ConfigError`. `propagated` raises a
+    /// `DeprecationWarning`.
     #[classmethod]
-    pub(crate) fn from_dict(_cls: &Bound<'_, PyType>, data: &Bound<'_, PyAny>) -> PyResult<Self> {
+    pub(crate) fn from_dict(cls: &Bound<'_, PyType>, data: &Bound<'_, PyAny>) -> PyResult<Self> {
         const PATH: &str = "uncertainty";
         if accept_dict_or_bare_string(data, &["off"], &["propagated"], PATH)?.is_some() {
             return Ok(Self {
@@ -178,6 +200,7 @@ impl Uncertainty {
             .get_item("noise")?
             .ok_or_else(|| config_error(format!("{path}.noise is required")))?;
         let noise = Self::parse_noise(&noise, &format!("{path}.noise"))?;
+        warn_deprecated(cls.py())?;
         Ok(Self {
             inner: RsUncertainty::Propagated { noise },
         })

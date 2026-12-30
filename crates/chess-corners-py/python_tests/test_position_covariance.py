@@ -1,9 +1,13 @@
 import json
+import warnings
 
 import numpy as np
 import pytest
 
 import chess_corners
+
+# The feature is deprecated: every use below warns.
+pytestmark = pytest.mark.filterwarnings("ignore:the position covariance:DeprecationWarning")
 
 
 def _noisy_board(size: int = 128, cell: int = 8, sigma: float = 2.0) -> np.ndarray:
@@ -160,11 +164,9 @@ def test_uncertainty_default_and_round_trip():
     assert not hasattr(cfg, "with_noise_sigma")
 
 
-@pytest.mark.parametrize(
-    "cfg",
-    [_chess(), _radon(), _saddle_config()],
-)
-def test_uncertainty_off_drops_covariance_not_positions(cfg):
+@pytest.mark.parametrize("make", [_chess, _radon, _saddle_config])
+def test_uncertainty_off_drops_covariance_not_positions(make):
+    cfg = make()
     img = _noisy_board()
     on = chess_corners.Detector(cfg).detect(img)
     off = chess_corners.Detector(cfg.with_uncertainty(chess_corners.Uncertainty.off())).detect(img)
@@ -232,3 +234,38 @@ def test_detections_report_the_frame_noise_sigma(make):
     quiet = chess_corners.Detector(off).detect(img)
     assert len(quiet) > 0
     assert quiet.noise_sigma is None
+
+
+def test_code_that_does_not_use_the_covariance_never_warns(capsys):
+    config = chess_corners.DetectorConfig
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        for cfg in (config(), config.fast(), config.balanced(), config.thorough(), config.radon()):
+            detector = chess_corners.Detector(cfg)
+            detections = detector.detect(_noisy_board())
+            repr(detections), len(detections), detections.xy, detections.fit_std_errors
+            detector.apply_config(detector.config())
+            assert config.from_dict(cfg.to_dict()).to_json() == cfg.to_json()
+            repr(cfg), str(cfg), cfg.pretty()
+            cfg.print()
+            cfg.with_threshold(20.0).with_chess().without_refiner()
+
+
+@pytest.mark.parametrize(
+    "use",
+    [
+        lambda: chess_corners.Uncertainty.propagated(),
+        lambda: chess_corners.Uncertainty.from_dict({"propagated": {"noise": "estimate"}}),
+        lambda: chess_corners.DetectorConfig.from_json(
+            '{"uncertainty": {"propagated": {"noise": {"known": 1.5}}}}'
+        ),
+        lambda: chess_corners.DetectorConfig().uncertainty,
+        lambda: chess_corners.Detector().detect(_noisy_board()).position_covariance,
+        lambda: chess_corners.Detector().detect(_noisy_board()).noise_sigma,
+        lambda: chess_corners.estimate_noise_sigma(_noisy_board()),
+    ],
+)
+def test_switching_on_or_reading_the_covariance_warns(use):
+    with pytest.warns(DeprecationWarning, match="use one constant") as caught:
+        use()
+    assert [w.filename for w in caught] == [__file__]

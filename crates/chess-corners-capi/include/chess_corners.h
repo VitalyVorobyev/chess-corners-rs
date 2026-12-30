@@ -88,6 +88,12 @@ typedef uint32_t cc_peak_fit_t;
 
 /**
  * Position-uncertainty tag stored in `cc_config::uncertainty`.
+ *
+ * Deprecated, with everything that serves it (`cc_covariance`, the
+ * covariance and noise fields, `cc_estimate_noise_sigma_u8`): the position
+ * covariance does not tell accurate corners from inaccurate ones. Use one
+ * constant, about 0.05 px per axis for the saddle-point refiner on real
+ * images.
  */
 typedef uint32_t cc_uncertainty_t;
 
@@ -195,7 +201,7 @@ typedef struct cc_config {
    * The noise level of `CC_UNCERTAINTY_PROPAGATED`, which turns each
    * corner's position covariance into px²: `0` estimates it from each
    * image; any non-zero value uses `noise_sigma`. Read only under
-   * `CC_UNCERTAINTY_PROPAGATED`.
+   * `CC_UNCERTAINTY_PROPAGATED`. Deprecated, see `cc_uncertainty_t`.
    */
   uint32_t has_noise_sigma;
   /**
@@ -203,13 +209,14 @@ typedef struct cc_config {
    * total noise of the 8-bit image, rounding included, as
    * `cc_estimate_noise_sigma_u8` measures it (finite, `>= 0`; otherwise
    * `CC_ERR_INVALID_CONFIG`). Read only under `CC_UNCERTAINTY_PROPAGATED`
-   * when `has_noise_sigma` is non-zero.
+   * when `has_noise_sigma` is non-zero. Deprecated, see
+   * `cc_uncertainty_t`.
    */
   float noise_sigma;
   /**
    * One of the `CC_UNCERTAINTY_*` constants (any other value is
    * `CC_ERR_INVALID_CONFIG`). The presets and a zero-initialised config
-   * select `CC_UNCERTAINTY_OFF`.
+   * select `CC_UNCERTAINTY_OFF`. Deprecated, see `cc_uncertainty_t`.
    */
   cc_uncertainty_t uncertainty;
   /**
@@ -259,7 +266,8 @@ typedef struct cc_axis {
 } cc_axis;
 
 /**
- * Symmetric 2×2 covariance of a corner position, in px².
+ * Symmetric 2×2 covariance of a corner position, in px². Deprecated, see
+ * `cc_uncertainty_t`.
  */
 typedef struct cc_covariance {
   /**
@@ -306,7 +314,8 @@ typedef struct cc_corner {
    * Covariance of `(x, y)` in px²: first-order scatter due to white
    * pixel noise plus the localizer's systematic error (the Rust
    * `Corner::position_covariance` documents the model). Valid only
-   * when `has_position_covariance` is `1`; zeroed otherwise.
+   * when `has_position_covariance` is `1`; zeroed otherwise. Deprecated,
+   * see `cc_uncertainty_t`.
    */
   struct cc_covariance position_covariance;
   /**
@@ -320,7 +329,8 @@ typedef struct cc_corner {
    * `CC_UNCERTAINTY_PROPAGATED` every localizer reports one (a ChESS
    * saddle-point refinement only when it converged), except that on
    * upscaled input (`upscale_factor` other than `0`) only an image
-   * refiner does. None does under `CC_UNCERTAINTY_OFF`.
+   * refiner does. None does under `CC_UNCERTAINTY_OFF`. Deprecated, see
+   * `cc_uncertainty_t`.
    */
   uint8_t has_position_covariance;
 } cc_corner;
@@ -344,13 +354,15 @@ typedef struct cc_result {
    * `1` when `noise_sigma` is set: at least one corner has a position
    * covariance. `0` under `CC_UNCERTAINTY_OFF`, on upscaled input
    * without an image refiner, or when the noise estimate declined.
+   * Deprecated, see `cc_uncertainty_t`.
    */
   uint32_t has_noise_sigma;
   /**
    * Image noise σ in gray levels the corners' position covariances were
    * computed with: `cc_config::noise_sigma` when supplied, otherwise the
    * per-image estimate (what `cc_estimate_noise_sigma_u8` returns for the
-   * same image). `0` when `has_noise_sigma` is `0`.
+   * same image). `0` when `has_noise_sigma` is `0`. Deprecated, see
+   * `cc_uncertainty_t`.
    */
   float noise_sigma;
 } cc_result;
@@ -408,11 +420,9 @@ typedef struct cc_result {
 /**
  * Every corner whose localizer supports it reports a position covariance:
  * image noise propagated through the localizer plus its systematic error.
- * That error includes a per-localizer floor measured on real images,
- * usually the largest part of the covariance there; weighting by it has not
- * been shown to beat uniform weighting on real data. The noise level comes
- * from `cc_config::has_noise_sigma` / `cc_config::noise_sigma`. Positions
- * are identical to `CC_UNCERTAINTY_OFF`.
+ * The noise level comes from `cc_config::has_noise_sigma` /
+ * `cc_config::noise_sigma`. Positions are identical to
+ * `CC_UNCERTAINTY_OFF`. Deprecated, see `cc_uncertainty_t`.
  */
 #define CC_UNCERTAINTY_PROPAGATED 1
 
@@ -549,6 +559,8 @@ void cc_result_free(struct cc_result *r);
  * or `*out_has_sigma` is `0` (and `*out_sigma` is `0`) when the image is
  * smaller than 4×4 or has too few structure-free areas for an estimate.
  * On any error status the outputs are left untouched.
+ *
+ * Deprecated, see `cc_uncertainty_t`.
  *
  * # Safety
  *

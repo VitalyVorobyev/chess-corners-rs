@@ -1,3 +1,7 @@
+// The derives of `DetectorConfig` name the type of its deprecated field in code
+// of their own, which an attribute on the struct does not reach.
+#![allow(deprecated)]
+
 use box_image_pyramid::PyramidParams;
 use chess_corners_core::{ChessParams, OrientationMethod, RadonDetectorParams, SaddlePointConfig};
 use serde::{Deserialize, Serialize};
@@ -141,8 +145,6 @@ impl Default for DetectionStrategy {
 ///   [`chess`](DetectorConfig::chess) sets the saddle-point one.
 /// - [`orientation_method`](DetectorConfig::orientation_method) — how corner
 ///   axis orientations are estimated when building descriptors.
-/// - [`uncertainty`](DetectorConfig::uncertainty) — whether each corner
-///   reports a position covariance, and the image noise level behind it.
 ///
 /// # Advanced tuning
 ///
@@ -219,6 +221,10 @@ pub struct DetectorConfig {
     /// and the image noise level that expresses it in px². See
     /// [`Uncertainty`]; [`Uncertainty::Off`] (the default) reports none and
     /// makes no noise estimate.
+    #[deprecated(
+        since = "2.3.0",
+        note = "the position covariance does not tell accurate corners from inaccurate ones; use one constant, about 0.05 px per axis for the saddle-point refiner on real images"
+    )]
     pub uncertainty: Uncertainty,
 }
 
@@ -463,6 +469,10 @@ impl DetectorConfig {
     }
     /// Select which position uncertainty each corner reports, and its
     /// noise level. See [`DetectorConfig::uncertainty`].
+    #[deprecated(
+        since = "2.3.0",
+        note = "the position covariance does not tell accurate corners from inaccurate ones; use one constant, about 0.05 px per axis for the saddle-point refiner on real images"
+    )]
     pub fn with_uncertainty(mut self, uncertainty: Uncertainty) -> Self {
         self.uncertainty = uncertainty;
         self

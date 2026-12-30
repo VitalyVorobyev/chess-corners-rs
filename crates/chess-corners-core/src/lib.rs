@@ -93,13 +93,17 @@ pub use crate::detect::{
     CornerDescriptor,
 };
 pub use crate::frame::FrameMap;
+// Re-exporting a deprecated item counts as using it.
+#[allow(deprecated)]
 pub use crate::noise::estimate_noise_sigma_u8;
 pub use crate::orientation::{
     describe_corners, fit_axes_at_point, AxisFitResult, OrientationMethod,
 };
+#[allow(deprecated)]
+pub use crate::refine::PositionCovariance;
 pub use crate::refine::{
-    CenterOfMassConfig, CenterOfMassRefiner, CornerRefiner, PositionCovariance, RefineContext,
-    RefineResult, RefineStatus, Refiner, RefinerKind, SaddlePointConfig, SaddlePointRefiner,
+    CenterOfMassConfig, CenterOfMassRefiner, CornerRefiner, RefineContext, RefineResult,
+    RefineStatus, Refiner, RefinerKind, SaddlePointConfig, SaddlePointRefiner,
 };
 pub use imageview::ImageView;
 

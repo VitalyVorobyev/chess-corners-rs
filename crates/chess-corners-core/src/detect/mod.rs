@@ -27,6 +27,7 @@ pub use chess::detect::{
 pub use merge::merge_corners_simple;
 pub(crate) use neighbors::{count_positive_neighbors, is_local_max};
 
+#[allow(deprecated)]
 use crate::refine::PositionCovariance;
 use crate::uncertainty::CovarianceModel;
 
@@ -68,7 +69,12 @@ impl Corner {
     /// [`position_covariance`](Self::position_covariance)'s
     /// `Σ = max(σₙ², 1/12)·C + Σ_sys`, the first-order scatter that white
     /// pixel noise causes. `None` when the corner carries no covariance.
+    #[deprecated(
+        since = "2.3.0",
+        note = "it does not tell accurate corners from inaccurate ones; use one constant, about 0.05 px per axis for the saddle-point refiner on real images"
+    )]
     #[inline]
+    #[allow(deprecated)]
     pub fn noise_covariance_per_unit_variance(&self) -> Option<PositionCovariance> {
         self.model.map(|m| m.noise)
     }
@@ -119,7 +125,12 @@ impl Corner {
     /// is not reliable: pass a `σₙ` measured on the delivered images, and
     /// the noise term is then approximate. `None` when the corner carries no
     /// covariance.
+    #[deprecated(
+        since = "2.3.0",
+        note = "it does not tell accurate corners from inaccurate ones; use one constant, about 0.05 px per axis for the saddle-point refiner on real images"
+    )]
     #[inline]
+    #[allow(deprecated)]
     pub fn position_covariance(&self, noise_sigma: f32) -> Option<PositionCovariance> {
         self.model.map(|m| m.total(noise_sigma))
     }
@@ -210,6 +221,8 @@ impl AxisEstimate {
 /// [`describe_corners`]: crate::describe_corners
 #[derive(Clone, Copy, Debug)]
 #[non_exhaustive]
+// The derives repeat the type of the deprecated field.
+#[allow(deprecated)]
 pub struct CornerDescriptor {
     /// Subpixel position in full-resolution image pixels.
     pub x: f32,
@@ -240,6 +253,10 @@ pub struct CornerDescriptor {
     /// supplied), and when the corner was localized on an upscaled copy of
     /// the input, whose interpolated noise is spatially correlated, and not
     /// refined on the input itself.
+    #[deprecated(
+        since = "2.3.0",
+        note = "it does not tell accurate corners from inaccurate ones; use one constant, about 0.05 px per axis for the saddle-point refiner on real images"
+    )]
     pub position_covariance: Option<PositionCovariance>,
 }
 
@@ -252,6 +269,7 @@ impl CornerDescriptor {
             y,
             response,
             axes: Some(axes),
+            #[allow(deprecated)]
             position_covariance: None,
         }
     }
@@ -265,6 +283,7 @@ impl CornerDescriptor {
             y,
             response,
             axes: None,
+            #[allow(deprecated)]
             position_covariance: None,
         }
     }

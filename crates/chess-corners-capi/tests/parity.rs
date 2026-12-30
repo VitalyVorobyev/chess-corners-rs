@@ -7,6 +7,7 @@
 //! exercised with a non-default value against the equivalent
 //! `DetectorConfig`, so the flat → facade lowering is proven end-to-end.
 
+#[allow(deprecated)]
 use chess_corners::{
     ChessRing, Detector, DetectorConfig, NoiseLevel, PeakFitMode, Uncertainty, UpscaleConfig,
 };
@@ -33,6 +34,7 @@ fn synthetic_checkerboard() -> (Vec<u8>, u32, u32) {
 /// Detect through the Rust facade with `reference`, detect through the C ABI
 /// with `cfg`, and assert the two corner sets agree exactly. Returns the
 /// number of corners so callers can assert the case is non-vacuous.
+#[allow(deprecated)]
 fn assert_ffi_matches_facade(cfg: &cc_config, reference: DetectorConfig) -> usize {
     let (img, w, h) = synthetic_checkerboard();
 
@@ -129,6 +131,7 @@ fn ffi_levels_match_reference() {
 /// The propagated covariance crosses the boundary unchanged. The fixture is
 /// saturated, so its noise level is supplied.
 #[test]
+#[allow(deprecated)]
 fn ffi_propagated_covariance_matches_reference() {
     let mut cfg = cc_config_chess();
     cfg.uncertainty = CC_UNCERTAINTY_PROPAGATED;
