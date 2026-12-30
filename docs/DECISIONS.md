@@ -229,6 +229,12 @@ about 13% faster to several times slower, depending on the machine, so only leve
 pixels use it. The `simd` feature stays as a no-op until 3.0.
 Evidence: [performance](performance.md#findings-that-still-hold).
 
+### The Radon response keeps its summed-area tables
+Summing each ray directly can gain at most the time the tables take: 9–11% of a
+single-threaded `radon()` frame on the test images, below the 15% set in advance
+(11–19% with `rayon`). Reopens where memory is short: the tables are 32 of the 41 bytes
+the Radon buffers hold per working pixel (78%). [RADON-05]
+
 ### Published wheels are built without `rayon`
 The single-threaded kernel became about 10× faster, so the old gain no longer holds.
 Reopens when whole frames are measured with and without `rayon`.

@@ -242,45 +242,37 @@ fn sat_row(img: &[u8], w: usize, h: usize, row_cumsum: &mut [SatElem]) {
     }
 }
 
-#[inline]
-fn sat_col(img: &[u8], w: usize, h: usize, col_cumsum: &mut [SatElem]) {
-    debug_assert_eq!(col_cumsum.len(), w * h);
-    for x in 0..w {
-        let mut acc: SatElem = SatElem::default();
-        for y in 0..h {
-            acc += SatElem::from(img[y * w + x]);
-            col_cumsum[y * w + x] = acc;
-        }
+/// Running sums down the image: each entry is its pixel plus the entry of
+/// the row above, `dx` columns back. `dx = 0` fills the column table, `1`
+/// and `-1` the two diagonal ones.
+///
+/// Filled a row at a time: walking down a column of a large image misses the
+/// cache at every step, and only the row loop vectorizes.
+fn sat_down(img: &[u8], w: usize, dx: isize, table: &mut [SatElem]) {
+    debug_assert_eq!(table.len(), img.len());
+    if w == 0 {
+        return;
     }
-}
-
-#[inline]
-fn sat_diag_pos(img: &[u8], w: usize, h: usize, diag_pos_cumsum: &mut [SatElem]) {
-    debug_assert_eq!(diag_pos_cumsum.len(), w * h);
-    for y in 0..h {
-        for x in 0..w {
-            let prev = if y > 0 && x > 0 {
-                diag_pos_cumsum[(y - 1) * w + (x - 1)]
-            } else {
-                SatElem::default()
-            };
-            diag_pos_cumsum[y * w + x] = prev + SatElem::from(img[y * w + x]);
-        }
+    let mut rows = table.chunks_exact_mut(w).zip(img.chunks_exact(w));
+    let Some((mut above, first)) = rows.next() else {
+        return;
+    };
+    for (t, &p) in above.iter_mut().zip(first) {
+        *t = SatElem::from(p);
     }
-}
-
-#[inline]
-fn sat_diag_neg(img: &[u8], w: usize, h: usize, diag_neg_cumsum: &mut [SatElem]) {
-    debug_assert_eq!(diag_neg_cumsum.len(), w * h);
-    for y in 0..h {
-        for x in 0..w {
-            let prev = if y > 0 && x + 1 < w {
-                diag_neg_cumsum[(y - 1) * w + (x + 1)]
-            } else {
-                SatElem::default()
-            };
-            diag_neg_cumsum[y * w + x] = prev + SatElem::from(img[y * w + x]);
+    // `len` entries from column `to` continue from column `from` above.
+    let (to, from) = (dx.max(0) as usize, (-dx).max(0) as usize);
+    let len = w - dx.unsigned_abs();
+    for (row, px) in rows {
+        // A diagonal starts in an end column; the sums overwrite the end
+        // that continues one instead.
+        row[0] = SatElem::from(px[0]);
+        row[w - 1] = SatElem::from(px[w - 1]);
+        let sources = above[from..][..len].iter().zip(&px[to..][..len]);
+        for (t, (&sum, &p)) in row[to..][..len].iter_mut().zip(sources) {
+            *t = sum + SatElem::from(p);
         }
+        above = row;
     }
 }
 
@@ -301,13 +293,13 @@ fn build_cumsums(
             || {
                 rayon::join(
                     || sat_row(img, w, h, row_cumsum),
-                    || sat_col(img, w, h, col_cumsum),
+                    || sat_down(img, w, 0, col_cumsum),
                 );
             },
             || {
                 rayon::join(
-                    || sat_diag_pos(img, w, h, diag_pos_cumsum),
-                    || sat_diag_neg(img, w, h, diag_neg_cumsum),
+                    || sat_down(img, w, 1, diag_pos_cumsum),
+                    || sat_down(img, w, -1, diag_neg_cumsum),
                 );
             },
         );
@@ -315,9 +307,9 @@ fn build_cumsums(
     #[cfg(not(feature = "rayon"))]
     {
         sat_row(img, w, h, row_cumsum);
-        sat_col(img, w, h, col_cumsum);
-        sat_diag_pos(img, w, h, diag_pos_cumsum);
-        sat_diag_neg(img, w, h, diag_neg_cumsum);
+        sat_down(img, w, 0, col_cumsum);
+        sat_down(img, w, 1, diag_pos_cumsum);
+        sat_down(img, w, -1, diag_neg_cumsum);
     }
 }
 
@@ -661,90 +653,40 @@ mod tests {
         let _ = radon_response_u8(&img, 4, 4, &params, &mut buffers);
     }
 
+    /// Every entry of each table is the sum of the pixels on its line from the
+    /// image edge up to and including its own.
     #[test]
-    fn row_cumsum_matches_naive_sum() {
-        let w = 5usize;
-        let h = 3usize;
-        let img: Vec<u8> = (0..(w * h) as u8).collect();
-        let mut r = vec![SatElem::default(); w * h];
-        let mut c = vec![SatElem::default(); w * h];
-        let mut d1 = vec![SatElem::default(); w * h];
-        let mut d2 = vec![SatElem::default(); w * h];
-        build_cumsums(&img, w, h, &mut r, &mut c, &mut d1, &mut d2);
-        for y in 0..h {
-            let mut expected: SatElem = SatElem::default();
-            for x in 0..w {
-                expected += SatElem::from(img[y * w + x]);
-                assert_eq!(r[y * w + x], expected);
-            }
-        }
-    }
-
-    #[test]
-    fn col_cumsum_matches_naive_sum() {
-        let w = 4usize;
-        let h = 5usize;
-        let img: Vec<u8> = (0..(w * h) as u8).collect();
-        let mut r = vec![SatElem::default(); w * h];
-        let mut c = vec![SatElem::default(); w * h];
-        let mut d1 = vec![SatElem::default(); w * h];
-        let mut d2 = vec![SatElem::default(); w * h];
-        build_cumsums(&img, w, h, &mut r, &mut c, &mut d1, &mut d2);
-        for x in 0..w {
-            let mut expected: SatElem = SatElem::default();
-            for y in 0..h {
-                expected += SatElem::from(img[y * w + x]);
-                assert_eq!(c[y * w + x], expected);
-            }
-        }
-    }
-
-    #[test]
-    fn diag_pos_cumsum_matches_naive_sum() {
-        let w = 4usize;
-        let h = 4usize;
-        let img: Vec<u8> = (0..(w * h) as u8).collect();
-        let mut r = vec![SatElem::default(); w * h];
-        let mut c = vec![SatElem::default(); w * h];
-        let mut d1 = vec![SatElem::default(); w * h];
-        let mut d2 = vec![SatElem::default(); w * h];
-        build_cumsums(&img, w, h, &mut r, &mut c, &mut d1, &mut d2);
-        for y in 0..h {
-            for x in 0..w {
-                let mut expected: SatElem = SatElem::default();
-                let mut xi = x as isize;
-                let mut yi = y as isize;
-                while xi >= 0 && yi >= 0 {
-                    expected += SatElem::from(img[yi as usize * w + xi as usize]);
-                    xi -= 1;
-                    yi -= 1;
+    fn cumsums_match_naive_line_sums() {
+        let sizes = [
+            (0, 0),
+            (0, 3),
+            (3, 0),
+            (1, 1),
+            (1, 7),
+            (7, 1),
+            (2, 2),
+            (3, 8),
+            (8, 3),
+            (16, 16),
+            (17, 9),
+        ];
+        for (w, h) in sizes {
+            let img: Vec<u8> = (0..w * h).map(|i| (i * 97 % 256) as u8).collect();
+            let mut tables: [Vec<SatElem>; 4] = core::array::from_fn(|_| vec![SatElem::MAX; w * h]);
+            let [row, col, pos, neg] = &mut tables;
+            build_cumsums(&img, w, h, row, col, pos, neg);
+            // The step back along the line of each table.
+            let steps: [(isize, isize); 4] = [(1, 0), (0, 1), (1, 1), (-1, 1)];
+            for (table, (dx, dy)) in tables.iter().zip(steps) {
+                for (i, &got) in table.iter().enumerate() {
+                    let (mut x, mut y) = ((i % w) as isize, (i / w) as isize);
+                    let mut expected = SatElem::default();
+                    while x >= 0 && x < w as isize && y >= 0 {
+                        expected += SatElem::from(img[y as usize * w + x as usize]);
+                        (x, y) = (x - dx, y - dy);
+                    }
+                    assert_eq!(got, expected, "{w}x{h}, step ({dx}, {dy}), entry {i}");
                 }
-                assert_eq!(d1[y * w + x], expected, "at ({},{})", x, y);
-            }
-        }
-    }
-
-    #[test]
-    fn diag_neg_cumsum_matches_naive_sum() {
-        let w = 4usize;
-        let h = 4usize;
-        let img: Vec<u8> = (0..(w * h) as u8).collect();
-        let mut r = vec![SatElem::default(); w * h];
-        let mut c = vec![SatElem::default(); w * h];
-        let mut d1 = vec![SatElem::default(); w * h];
-        let mut d2 = vec![SatElem::default(); w * h];
-        build_cumsums(&img, w, h, &mut r, &mut c, &mut d1, &mut d2);
-        for y in 0..h {
-            for x in 0..w {
-                let mut expected: SatElem = SatElem::default();
-                let mut xi = x as isize;
-                let mut yi = y as isize;
-                while xi < w as isize && yi >= 0 {
-                    expected += SatElem::from(img[yi as usize * w + xi as usize]);
-                    xi += 1;
-                    yi -= 1;
-                }
-                assert_eq!(d2[y * w + x], expected, "at ({},{})", x, y);
             }
         }
     }

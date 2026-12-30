@@ -185,19 +185,19 @@ boundaries.
 [Which config do I need?](part-02-using-the-detector.md#21-which-config-do-i-need) compares what the
 levels cost and find. `fast()` takes 10 to 30% less time than `balanced()`: past
 the search, both do the same work on every corner. `thorough()` takes 3 to 7
-times as long as `balanced()`, and `radon()` 3 to 6 times as long as
+times as long as `balanced()`, and `radon()` 3 to 4 times as long as
 `thorough()`.
 
 <!-- level-timings:begin -->
 | Preset | small.png (720×540) | mid.png (1024×576) | large.png (2048×1536) |
 |--------|---:|---:|---:|
-| `fast()` | 0.16 ms, 3 corners | 0.48 ms, 77 corners | 3.85 ms, 548 corners |
-| `balanced()` | 0.97 ms, 163 corners | 0.67 ms, 77 corners | 4.49 ms, 584 corners |
-| `thorough()` | 3.75 ms, 193 corners | 4.85 ms, 85 corners | 27.56 ms, 588 corners |
-| `radon()` | 13.77 ms, 72 corners | 29.92 ms, 77 corners | 156.11 ms, 279 corners |
-| `radon_multiscale()` | 4.92 ms, 61 corners | 10.97 ms, 77 corners | 44.77 ms, 279 corners |
+| `fast()` | 0.16 ms, 3 corners | 0.48 ms, 77 corners | 3.84 ms, 548 corners |
+| `balanced()` | 0.95 ms, 163 corners | 0.67 ms, 77 corners | 4.44 ms, 584 corners |
+| `thorough()` | 3.74 ms, 193 corners | 4.79 ms, 85 corners | 27.40 ms, 588 corners |
+| `radon()` | 10.91 ms, 72 corners | 18.30 ms, 77 corners | 91.10 ms, 279 corners |
+| `radon_multiscale()` | 4.25 ms, 61 corners | 8.59 ms, 77 corners | 28.78 ms, 279 corners |
 
-Time of one `Detector::detect_u8` call, orientation fit included: median of 14 calls in a release build of 2.2.1 on Apple M4 Pro, 1 thread, crate features: `image`. A configuration that finds fewer corners also does less work on them.
+Time of one `Detector::detect_u8` call, orientation fit included: median of 27 calls in a release build of 2.2.1 on Apple M4 Pro, 1 thread, crate features: `image`. A configuration that finds fewer corners also does less work on them.
 <!-- level-timings:end -->
 
 `small.png` is a ChArUco board with squares of about 41 px. That is below the
@@ -245,7 +245,7 @@ has the stage times of each configuration.
 - `rayon` pays off on large images. On small ones the threads can cost more
   than they save.
 - `simd` needs nightly Rust and is not a general speedup: on Apple Silicon a
-  ChESS frame takes about 10% longer with it, a Radon frame about 10% less.
+  ChESS frame takes about 10% longer with it, a Radon frame about a quarter less.
   Measure it on your target first.
 
 ### 9.8.1 How the Radon pipeline uses threads
@@ -253,8 +253,8 @@ has the stage times of each configuration.
 With the `rayon` feature:
 
 1. **The 2× upsampling and the response** run row-parallel.
-2. **The four cumulative sums** are built in parallel with each other. Each is
-   serial inside, because every entry depends on the one before it.
+2. **The four cumulative sums** are built in parallel with each other, each on
+   one thread.
 3. **The box blur, suppression and the peak fit** run row-parallel, with the
    results concatenated in row order, so the output is deterministic.
 

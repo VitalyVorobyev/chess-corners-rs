@@ -70,13 +70,14 @@ cost more than it saved below 512².
 **Suppression.** Scanning the map dominates, not the neighbourhood: radius 1 to 8 costs only
 2×. Improve the scan.
 
-**Radon response.** Building the summed-area tables takes longer than sampling the rays:
-25, 43 and 46% of a `radon()` frame on `small`, `mid` and `large.png` against 24, 16 and 18%
-(default features, shared Apple Silicon machine, medians). With `rayon` the tables take 41, 69
-and 74%, because the four of them are built in parallel but the column table alone is as slow as
-before. It walks the image column by column. Filled row by row, it gives identical corners, and
-the frame takes 88, 67 and 64% of the time, or 73, 40 and 35% with `rayon`. The tables then take
-14–15% (22–25% with `rayon`), which bounds what removing them can still gain (RADON-05).
+**Radon response.** With the default 2× upsampling the summed-area tables take 9–11% of a
+single-threaded `radon()` frame and 11–19% with `rayon`; sampling the rays takes most of the
+rest (`testimages/`, Apple M4 Pro, stable, 1.91 and nightly). Fill the column and diagonal
+tables a row at a time (the row above plus the pixels): that loop vectorizes and stays in
+cache, where a walk down the columns makes the frame of `large.png` 1.8× as long. With `rayon`
+the four tables are four jobs. Filling them in turn takes 2.6–3× as long to build them, and
+splitting each into bands with a carried row 1.3–1.4× as long. `radon-sat-u32` takes 6–12%
+off a single-threaded frame.
 
 At 2× upsampling the buffers hold 164 bytes per input pixel, 128 of them tables;
 `radon-sat-u32` halves the tables.

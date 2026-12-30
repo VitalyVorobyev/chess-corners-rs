@@ -111,7 +111,7 @@ to 20 px, and chessboard squares below 8 px that are also badly blurred. For
 6 px squares at a blur of σ 2.5 px, on the hardest pose, it finds 84% of the
 corners and `thorough()` 10%. It has three costs:
 
-- It takes 3 to 6 times as long as `thorough()`.
+- It takes 3 to 4 times as long as `thorough()`.
 - It reports false corners: 3800 per megapixel of the texture, and along the
   edges of large blurred squares (0.4 per real corner at 48 px and σ 1.5 px).
 - It misses corners that are more blurred or darker than the sharpest ones in the

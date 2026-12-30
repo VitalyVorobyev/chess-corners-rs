@@ -21,7 +21,6 @@ Open tasks. [`ROADMAP.md`](ROADMAP.md) says which of them are next.
 
 | ID | Pri | Problem | Done when |
 |---|---|---|---|
-| RADON-05 | P2 | The four summed-area tables of the Radon response take 25–48% of a single-threaded frame, up to 74% with `rayon`, and 78% of the buffers. Most of the time is the column table, which is filled column by column. Filled row by row it gives the same corners in 62–88% of the frame time, 35–73% with `rayon` ([findings](performance.md#findings-that-still-hold)). | The column table is filled row by row. Then running sums over one row replace the tables if they gain more, or are rejected with numbers. |
 | ALGO-05 | P3 | With a pyramid, corners within about 14 px of the border at ½ and 28 px at ¼ are not seeded. | They are found, at no measurable cost for the frame. |
 | ALGO-06 | P3 | The default `merge_radius` of 3 input px merges neighbours on 3 px squares, which `upscale` resolves (recall .38 against .82 at 1.5). | Decided whether the default follows `upscale`. |
 | RADON-04 | P3 | On 4–6 px ChArUco squares upscaled Radon finds 71–92% within 0.5 px, at 3.7× the cost of default Radon. A smaller `ray_radius` is untested. | Measured; adopted or dropped. |
