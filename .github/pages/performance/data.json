@@ -464,8 +464,8 @@
       "image"
     ],
     "threads": 1,
-    "crate_version": "2.2.1",
-    "repetitions": 27,
+    "crate_version": "2.3.0",
+    "repetitions": 28,
     "generated": "2026-12-30",
     "images": {
       "small.png": {
@@ -484,71 +484,71 @@
     "presets": {
       "fast()": {
         "small.png": {
-          "median_ms": 0.1561,
+          "median_ms": 0.1545,
           "corners": 3
         },
         "mid.png": {
-          "median_ms": 0.4814,
+          "median_ms": 0.4782,
           "corners": 77
         },
         "large.png": {
-          "median_ms": 3.8429,
+          "median_ms": 3.8043,
           "corners": 548
         }
       },
       "balanced()": {
         "small.png": {
-          "median_ms": 0.955,
+          "median_ms": 0.9476,
           "corners": 163
         },
         "mid.png": {
-          "median_ms": 0.6697,
+          "median_ms": 0.663,
           "corners": 77
         },
         "large.png": {
-          "median_ms": 4.4437,
+          "median_ms": 4.3963,
           "corners": 584
         }
       },
       "thorough()": {
         "small.png": {
-          "median_ms": 3.7356,
+          "median_ms": 3.7002,
           "corners": 193
         },
         "mid.png": {
-          "median_ms": 4.7915,
+          "median_ms": 4.742,
           "corners": 85
         },
         "large.png": {
-          "median_ms": 27.4021,
+          "median_ms": 27.1136,
           "corners": 588
         }
       },
       "radon()": {
         "small.png": {
-          "median_ms": 10.9055,
+          "median_ms": 10.8145,
           "corners": 72
         },
         "mid.png": {
-          "median_ms": 18.2953,
+          "median_ms": 17.8579,
           "corners": 77
         },
         "large.png": {
-          "median_ms": 91.0992,
+          "median_ms": 90.9896,
           "corners": 279
         }
       },
       "radon_multiscale()": {
         "small.png": {
-          "median_ms": 4.247,
+          "median_ms": 4.2342,
           "corners": 61
         },
         "mid.png": {
-          "median_ms": 8.589,
+          "median_ms": 8.5619,
           "corners": 77
         },
         "large.png": {
-          "median_ms": 28.7794,
+          "median_ms": 28.5138,
           "corners": 279
         }
       }

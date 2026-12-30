@@ -122,7 +122,7 @@ peak that keeps its peak fit). Frame time on the three test images
 |--------------------|--------------------------|--------------------------|--------------------|
 | ChESS single scale | 3.87 / 4.22 / 23.2 ms    | 4.14 / 4.31 / 23.6 ms    | +6.9 / +2.1 / +1.5% |
 | ChESS multiscale   | 0.80 / 0.82 / 5.77 ms    | 0.90 / 0.91 / 6.04 ms    | +13.5 / +10.7 / +4.5% |
-| Radon single scale | 13.2 / 28.1 / 148 ms     | 13.4 / 28.4 / 149 ms     | +1.7 / +0.9 / +0.7% |
+| Radon single scale | 11.0 / 18.3 / 92 ms      | 11.0 / 18.3 / 92 ms      | under 1.5%          |
 
 With `rayon` the refinement and its covariance run in parallel too, but
 the per-frame noise estimate does not, and the frames are shorter: ChESS

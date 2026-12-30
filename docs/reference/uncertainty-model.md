@@ -594,10 +594,14 @@ Frame time, `testimages/` small / mid / large, median:
 |---|---|---|---|
 | ChESS single scale | 3.87 / 4.22 / 23.2 ms | 4.14 / 4.31 / 23.6 ms | +6.9 / +2.1 / +1.5% |
 | ChESS multiscale | 0.80 / 0.82 / 5.77 ms | 0.90 / 0.91 / 6.04 ms | +13.5 / +10.7 / +4.5% |
-| Radon single scale | 13.2 / 28.1 / 148 ms | 13.4 / 28.4 / 149 ms | +1.7 / +0.9 / +0.7% |
+| Radon single scale | 11.0 / 18.3 / 92 ms | 11.0 / 18.3 / 92 ms | under 1.5% |
 | ChESS single, `rayon` | 0.86 / 0.92 / 4.63 ms | 1.04 / 1.02 / 4.87 ms | +20 / +10 / +5.2% |
 | ChESS multiscale, `rayon` | 0.27 / 0.28 / 1.40 ms | 0.39 / 0.37 / 1.52 ms | +47 / +35 / +8.4% |
-| Radon single, `rayon` | 4.47 / 14.7 / 78.2 ms | 4.70 / 14.9 / 78.5 ms | +5.3 / +1.4 / +0.4% |
+| Radon single, `rayon` | 2.92 / 4.28 / 21.3 ms | 3.15 / 4.46 / 21.1 ms | +7.9 / +4.2 / under 1% |
+
+The two Radon rows are from a separate run: `radon_pipeline_real` on stable
+Rust, 1 s Criterion runs in 5 rounds, the median of the round medians, shared
+machine.
 
 Before `PERF-18` (refinement sequential under `rayon`; same A/B runs):
 ChESS single 0.85 / 0.91 / 4.60 to 1.12 / 1.01 / 5.05 ms (+32 / +11 / +9.7%),

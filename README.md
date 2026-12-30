@@ -121,13 +121,13 @@ as long as `balanced()`, and `radon()` 3 to 4 times as long as `thorough()`.
 <!-- level-timings:begin -->
 | Preset | small.png (720×540) | mid.png (1024×576) | large.png (2048×1536) |
 |--------|---:|---:|---:|
-| `fast()` | 0.16 ms, 3 corners | 0.48 ms, 77 corners | 3.84 ms, 548 corners |
-| `balanced()` | 0.95 ms, 163 corners | 0.67 ms, 77 corners | 4.44 ms, 584 corners |
-| `thorough()` | 3.74 ms, 193 corners | 4.79 ms, 85 corners | 27.40 ms, 588 corners |
-| `radon()` | 10.91 ms, 72 corners | 18.30 ms, 77 corners | 91.10 ms, 279 corners |
-| `radon_multiscale()` | 4.25 ms, 61 corners | 8.59 ms, 77 corners | 28.78 ms, 279 corners |
+| `fast()` | 0.15 ms, 3 corners | 0.48 ms, 77 corners | 3.80 ms, 548 corners |
+| `balanced()` | 0.95 ms, 163 corners | 0.66 ms, 77 corners | 4.40 ms, 584 corners |
+| `thorough()` | 3.70 ms, 193 corners | 4.74 ms, 85 corners | 27.11 ms, 588 corners |
+| `radon()` | 10.81 ms, 72 corners | 17.86 ms, 77 corners | 90.99 ms, 279 corners |
+| `radon_multiscale()` | 4.23 ms, 61 corners | 8.56 ms, 77 corners | 28.51 ms, 279 corners |
 
-Time of one `Detector::detect_u8` call, orientation fit included: median of 27 calls in a release build of 2.2.1 on Apple M4 Pro, 1 thread, crate features: `image`. A configuration that finds fewer corners also does less work on them.
+Time of one `Detector::detect_u8` call, orientation fit included: median of 28 calls in a release build of 2.3.0 on Apple M4 Pro, 1 thread, crate features: `image`. A configuration that finds fewer corners also does less work on them.
 <!-- level-timings:end -->
 
 `small.png` is a ChArUco board with squares of about 41 px. That is below the
