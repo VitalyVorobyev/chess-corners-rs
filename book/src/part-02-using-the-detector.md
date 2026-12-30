@@ -19,7 +19,7 @@ case is in this table. The size of a square, in pixels, decides most cases;
 | Blurred or defocused board | `balanced()` | Do not take a slower level for blur. At a blur of σ 5 px, `balanced()` finds every corner of 32 px squares, `thorough()` 57% and `radon()` 49%. Squares must be 10 px at σ 2.5 px and 20 px at σ 5 px. A blurred board with little contrast loses corners ([§2.1.5](#215-it-found-nothing), step 5). |
 | Chessboard squares of 5 or 6 px | `thorough()` | It searches at double resolution. For 4 px, or for 6 px with strong blur, see [§2.1.3](#213-very-small-squares-and-radon). |
 | ChArUco squares of 20 to 40 px | `thorough()` | The marker is too close to the corner for `balanced()` ([§2.1.2](#212-charuco-boards-need-larger-squares)). |
-| ChArUco squares of 10 to 20 px | `radon()` | It finds the corners of sharp images. The positions are poor for calibration. |
+| ChArUco squares of 10 to 20 px | `radon()` | It finds the corners of sharp images. For calibration, set the refiner's radius to 1 ([§2.1.2](#212-charuco-boards-need-larger-squares)). |
 | Best positions, for calibration | `balanced()` | A slower level is not more accurate ([§2.1.4](#214-accuracy)). |
 | Real-time video | `fast()` `.without_orientation()` | Chessboard squares of 14 px or more, ChArUco 80 px; with smaller ones, `balanced().without_orientation()`. Keep the axes if you use them. Create one `Detector` and use it for every frame, so that its buffers are allocated once. |
 | Cluttered background | `balanced()` `.with_threshold(100.0)` | It costs no corners at normal contrast. If your squares are large enough, `fast()` reports still fewer false corners. |
@@ -71,8 +71,36 @@ Corners found on a real ChArUco board of that shape, by square size:
 | `thorough()` | 96% | 100% | 100% | 80% |
 | `radon()` | 59% | 81% | 98% | 99% |
 
-At 11 px the positions of `thorough()` are off by 0.15 to 0.27 px RMS per axis:
-enough to detect the board, poor for calibration.
+The marker also disturbs the saddle-point refiner, which fits a surface to the
+pixels around the corner: 5×5 in `thorough()` and `radon()`, 7×7 in the other
+two. Where that window reaches the marker, the fitted corner is pulled toward it,
+and nothing in the output shows this. On squares below about 20 px, set the
+radius to 1 (3×3 pixels):
+
+```rust
+use chess_corners::{DetectorConfig, ImageRefiner, SaddlePointConfig};
+
+let mut window = SaddlePointConfig::default();
+window.radius = 1;
+let config = DetectorConfig::thorough().with_refiner(ImageRefiner::SaddlePoint(window));
+```
+
+Position error on the same board, px RMS per axis. The reference is the position
+found in the full-resolution image, of which the smaller ones are reduced copies:
+
+| | 43 px | 22 px | 11 px |
+|--|--:|--:|--:|
+| `thorough()` | 0.021 | 0.040 | 0.22 |
+| `thorough()`, radius 1 | 0.014 | 0.019 | 0.053 |
+| `radon()` | 0.010 | 0.035 | 0.19 |
+| `radon()`, radius 1 | 0.011 | 0.017 | 0.044 |
+
+The recall of these two presets stays the same. Do not use radius 1 with
+`balanced()` or `fast()`, which then lose corners, nor on blurred plain
+chessboards, where it roughly doubles the error. These reduced images are sharp.
+From a blur of σ 1.5 px on, the gap of a 10 to 16 px square is no longer visible:
+on synthetic boards the error is 0.2 px or more at either radius, and only larger
+squares help.
 
 ### 2.1.3 Very small squares, and Radon
 

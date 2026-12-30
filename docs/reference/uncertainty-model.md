@@ -37,7 +37,9 @@ Local outputs: `bench_results/uq24/`, `tools/refiner_robustness/out/`.
   (means within a fifth of the range of the extremes) over √2π × mean of the
   eight largest gradients. Camera-formed boards: 1.12 / 1.15 / 1.31 / 1.40 /
   1.50 px at lens σ 0.3 / 0.5 / 1.1 / 1.5 / 2.5 (std 0.03–0.15 over cells,
-  rotations). At a contrast of 60 and σₙ ≤ 8: within 6% of noise-free
+  rotations). It saturates there: at most 1.8 px up to σ 6, because the disk no
+  longer holds both plateaus. It cannot choose a fit window, and the knot tables
+  are constant beyond their last knot (1.68 px). At a contrast of 60 and σₙ ≤ 8: within 6% of noise-free
   (≤ 15% at σₙ 8, blur 2.5).
 
 ## Monte Carlo noise term (whitened std, 1 = calibrated)

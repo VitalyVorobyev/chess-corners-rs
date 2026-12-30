@@ -21,8 +21,7 @@ In this order:
 3. **Integration.** Detection in a region of interest from Python, WASM and C
    (`API-14`). A C detector that keeps its buffers and accepts a row stride
    (`CPP-08`).
-4. **Accuracy on hard images.** Small ChArUco squares (`ALGO-04`), blurred corners
-   with Radon (`UQ-33`).
+4. **Accuracy on hard images.** Blurred corners with Radon (`UQ-33`).
 
 ## Then: 3.0
 

@@ -306,10 +306,13 @@ impl PixelTile {
     /// across the radius-5 disk (mean of the samples within a fifth of the
     /// range of its maximum, minus the same at its minimum) divided by
     /// `√(2π)` times the mean of the eight largest gradient magnitudes on
-    /// the disk. It grows with the lens blur
-    /// (on camera-formed boards about 1.15 px at σ = 0.5, 1.4 at 1.5, 1.5 at
-    /// 2.5; the smoothing, pixel integration and difference stencil set the
-    /// floor) and does not depend on contrast; at a contrast of 60 gray
+    /// the disk. It grows with the lens blur up to σ ≈ 2.5 px and then
+    /// saturates, because the disk no longer holds both plateaus of the edge:
+    /// about 1.1–1.2 px at σ = 0.5, 1.4–1.5 at 1.5, 1.6–1.7 at 2.5 and at most
+    /// 1.8 up to σ = 6 (squares of 9 and 30 px). It ranks sharp and blurred
+    /// corners but is no measure of a large blur. The smoothing, pixel
+    /// integration and difference stencil set the floor. It does not depend on
+    /// contrast; at a contrast of 60 gray
     /// levels, noise of σ ≤ 8 moves it by at most 6% (up to 15% at σ = 8 with a
     /// lens blur of 2.5). Needs
     /// [`EDGE_REACH`] of tile around `centre`. `None` on a flat patch.
@@ -624,6 +627,9 @@ mod tests {
             board_width(2.5, 40, 200, 0.0, 1),
         );
         assert!(w15 > 1.15 * w05 && w25 > 1.05 * w15, "{w05} {w15} {w25}");
+        // Saturated: the disk is too small for a wider edge.
+        let w50 = board_width(5.0, 40, 200, 0.0, 1);
+        assert!(w50 < 1.1 * w25, "{w25} {w50}");
         let low = board_width(1.5, 100, 160, 0.0, 1);
         assert!((low - w15).abs() < 0.05 * w15, "{low} vs {w15}");
     }
