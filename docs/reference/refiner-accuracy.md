@@ -3,8 +3,8 @@
 Splits each refiner's position error into **bias** (the error of the
 noise-free estimate) and **precision** (the scatter noise adds around it),
 and checks the saddle-point `covariance_per_noise_variance` against both.
-This is the `UQ-01` evidence that sets the 1.5.0 uncertainty API (see
-[`ROADMAP.md`](../ROADMAP.md#post-10-program-accuracy-aware-detection-uq-)).
+This is the evidence behind the saddle-point entry in
+[`DECISIONS.md`](../DECISIONS.md).
 [Results](#results) and [Findings](#findings) measure the single
 integer-grid SaddlePoint fit; [After re-centring](#after-re-centring)
 measures the re-centred refit that replaced it (`UQ-07`).

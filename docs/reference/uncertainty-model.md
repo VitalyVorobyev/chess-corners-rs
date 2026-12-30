@@ -1,7 +1,7 @@
 # Position covariance for every localizer (UQ-24)
 
 Internal evidence for the `Uncertainty::Propagated` tier
-([design](../design/uncertainty-v2.md) §3, §4.1, §6, §7 waivers).
+(the decisions are in [`DECISIONS.md`](../DECISIONS.md)).
 Aggregates only.
 
 Tools: `crates/chess-corners-core/src/uncertainty_eval.rs` (Monte Carlo,
