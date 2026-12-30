@@ -9,7 +9,7 @@
 
 use super::primitives::{fit_peak_curvature_grad, fit_peak_frac, fit_peak_frac_grad};
 use super::response::{RadonDetectorParams, RadonResponseView};
-use crate::detect::{count_positive_neighbors, is_local_max, Corner};
+use crate::detect::{count_positive_neighbors, is_local_max, Corner, RejectSink};
 use crate::imageview::ImageView;
 #[allow(deprecated)]
 use crate::refine::PositionCovariance;
@@ -43,6 +43,16 @@ use rayon::prelude::*;
 pub fn detect_peaks_from_radon(
     resp: &RadonResponseView<'_>,
     params: &RadonDetectorParams,
+) -> Vec<Corner> {
+    search_peaks(resp, params, &mut ())
+}
+
+/// [`detect_peaks_from_radon`], reporting the candidates it drops to
+/// `rejects`.
+pub(crate) fn search_peaks<R: RejectSink>(
+    resp: &RadonResponseView<'_>,
+    params: &RadonDetectorParams,
+    rejects: &mut R,
 ) -> Vec<Corner> {
     let w = resp.width();
     let h = resp.height();
@@ -85,7 +95,7 @@ pub fn detect_peaks_from_radon(
         data[y * w + x]
     }
 
-    let process_row = |y: usize, sink: &mut Vec<Corner>| {
+    let process_row = |y: usize, sink: &mut Vec<Corner>, rejects: &mut R| {
         for x in border..(w - border) {
             let v = at(data, w, x, y);
             if v <= thr {
@@ -95,9 +105,11 @@ pub fn detect_peaks_from_radon(
                 continue;
             }
             if count_positive_neighbors(data, w, h, x, y, nms_r) < min_cluster {
+                rejects.isolated();
                 continue;
             }
             if !saddle.accepts(resp.image, w, x, y) {
+                rejects.not_saddle();
                 continue;
             }
 
@@ -120,18 +132,19 @@ pub fn detect_peaks_from_radon(
 
     #[cfg(feature = "rayon")]
     {
-        let row_results: Vec<Vec<Corner>> = (border..(h - border))
+        let row_results: Vec<(Vec<Corner>, R)> = (border..(h - border))
             .into_par_iter()
             .map(|y| {
-                let mut sink = Vec::new();
-                process_row(y, &mut sink);
-                sink
+                let mut row = (Vec::new(), R::default());
+                process_row(y, &mut row.0, &mut row.1);
+                row
             })
             .collect();
-        let total: usize = row_results.iter().map(|r| r.len()).sum();
+        let total: usize = row_results.iter().map(|(row, _)| row.len()).sum();
         let mut out = Vec::with_capacity(total);
-        for row in row_results {
+        for (row, dropped) in row_results {
             out.extend(row);
+            rejects.absorb(dropped);
         }
         out
     }
@@ -139,7 +152,7 @@ pub fn detect_peaks_from_radon(
     {
         let mut out = Vec::new();
         for y in border..(h - border) {
-            process_row(y, &mut out);
+            process_row(y, &mut out, rejects);
         }
         out
     }
@@ -149,7 +162,7 @@ pub fn detect_peaks_from_radon(
 /// strongest response `max_r`, never negative. A peak is kept when its
 /// response exceeds the floor.
 #[inline]
-fn relative_floor(threshold_rel: f32, max_r: f32) -> f32 {
+pub(crate) fn relative_floor(threshold_rel: f32, max_r: f32) -> f32 {
     (threshold_rel * max_r).max(0.0)
 }
 

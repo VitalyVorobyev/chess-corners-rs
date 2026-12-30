@@ -281,8 +281,53 @@ assert.throws(() => estimateNoiseSigma(board, size + 1, size));
   assert.equal(det.positionCovariance().length, 0, "cleared by a failed detectRgba");
   assert.equal(det.diagnosticsResponse(board, size, size).length, size * size);
   assert.ok(det.diagnosticsResponseRgba(rgba, size, size).some((v) => v > 0));
+  for (const name of ["diagnosticsReport", "diagnosticsResponseMap"]) {
+    assert.throws(() => det[name](board, size + 1, size), (e) => String(e).includes("length mismatch"), name);
+    assert.throws(() => det[`${name}Rgba`](board, size, size), (e) => String(e).includes("RGBA buffer holds"), name);
+  }
   // An image smaller than the detector's ring has no corners.
   assert.equal(det.detect(new Uint8Array(16), 4, 4).length, 0);
+}
+
+// The report counts what `detect` returns; the response map is the searched one.
+{
+  const side = 320;
+  const large = new Uint8Array(side * side).map((_, i) =>
+    (Math.floor((i % side) / 20) + Math.floor(Math.floor(i / side) / 20)) % 2 ? 40 : 200,
+  );
+  for (const [name, scale, origin] of [
+    ["fast", 0.5, 0.5],
+    ["balanced", 1, 0],
+    ["thorough", 2, -0.25],
+    ["radon", 2, 0],
+    ["radonMultiscale", 1, 0.5],
+  ]) {
+    const det = ChessDetector.withConfig(DetectorConfig[name]());
+    const report = det.diagnosticsReport(large, side, side);
+    assert.equal(report.corners, det.detect(large, side, side).length / 7, name);
+    assert.ok(report.corners > 0, name);
+    const { search, windowSearch } = report;
+    const last = windowSearch ?? search;
+    assert.equal(report.corners, last.found - report.mergedDuplicates, name);
+    const removed =
+      search.removedIsolated + search.removedNotSaddle + search.removedByRefiner + search.removedBelowFrameThreshold;
+    assert.equal(search.found, search.candidates - removed, name);
+    assert.ok(last.atFallbackPosition <= last.found && search.strongestResponse > search.threshold, name);
+    assert.ok(report.toString().includes("  candidates "), name);
+
+    const response = det.diagnosticsResponseMap(large, side, side);
+    assert.deepEqual([response.scale, response.origin], [scale, origin], name);
+    assert.deepEqual([response.width, response.height], [side * scale, side * scale], name);
+    assert.deepEqual([search.width, search.height, search.scale], [side * scale, side * scale, scale], name);
+    const map = response.map;
+    assert.equal(map.length, response.width * response.height, name);
+    assert.equal(map.reduce((a, b) => Math.max(a, b)), search.strongestResponse, name);
+  }
+  const det = new ChessDetector();
+  assert.equal(det.diagnosticsReportRgba(rgba, size, size).corners, det.detectRgba(rgba, size, size).length / 7);
+  assert.equal(det.diagnosticsResponseMapRgba(rgba, size, size).width, size);
+  const blank = det.diagnosticsReport(new Uint8Array(size * size).fill(128), size, size);
+  assert.deepEqual([blank.corners, blank.search.candidates, blank.windowSearch], [0, 0, undefined]);
 }
 
 // An invalid config throws at construction and by `applyConfig`, which then

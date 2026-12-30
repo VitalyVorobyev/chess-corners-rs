@@ -28,6 +28,7 @@
 use box_image_pyramid::PyramidBuffers;
 use chess_corners_core::{ChessBuffers, RadonBuffers};
 
+use crate::diagnostics::{DetectionReport, SearchedResponse};
 use crate::error::image_dims;
 use crate::multiscale::{self, Frame, FrameImages};
 use crate::upscale::{self, UpscaledImage};
@@ -107,39 +108,30 @@ impl Detector {
         height: u32,
     ) -> Result<Vec<CornerDescriptor>, ChessError> {
         self.last_noise_sigma = None;
-        let frame = self.detect_frame_u8(img, width, height)?;
+        let frame = self.detect_frame_u8(img, width, height, None)?;
         self.last_noise_sigma = frame.noise_sigma;
         Ok(frame.corners)
     }
 
-    /// [`Detector::detect_u8`] with the frame's noise σ.
+    /// [`Detector::detect_u8`] with the frame's noise σ, counting what each
+    /// stage dropped in `report`.
     fn detect_frame_u8(
         &mut self,
         img: &[u8],
         width: u32,
         height: u32,
+        report: Option<&mut DetectionReport>,
     ) -> Result<Frame, ChessError> {
-        let (src_w, src_h) = image_dims(img, width, height)?;
-
-        let input =
-            ImageView::from_u8_slice(src_w, src_h, img).expect("dimensions were checked above");
-
         // Split-borrow: `images` may borrow `self.upscale` while the
         // detection call borrows the other fields.
-        let factor = self.cfg.upscale.effective_factor();
-        let images = if factor <= 1 {
-            FrameImages::unscaled(input)
-        } else {
-            let detection =
-                upscale::upscale_bilinear(img, src_w, src_h, factor, &mut self.upscale)?;
-            FrameImages::upscaled(input, detection, factor)
-        };
+        let images = frame_images(&self.cfg, &mut self.upscale, img, width, height)?;
         Ok(multiscale::detect_with_buffers(
             images,
             &self.cfg,
             &mut self.pyramid,
             &mut self.chess_buffers,
             &mut self.radon_buffers,
+            report,
         ))
     }
 
@@ -278,24 +270,60 @@ impl Detector {
         self.last_noise_sigma
     }
 
-    /// Borrow a detector-bound diagnostics accessor.
+    /// What the detector does with an image: a count per stage, and the
+    /// response map it searches.
     ///
-    /// The returned [`DetectorDiagnostics`](crate::diagnostics::DetectorDiagnostics)
-    /// exposes intermediate
-    /// detector outputs — the dense ChESS response map and the Radon
-    /// heatmap — sourced from this detector's already-configured
-    /// [`DetectorConfig`], so a caller holding a configured `Detector`
-    /// need not re-supply a config to obtain diagnostic data.
-    ///
-    /// This is the detector-bound half of the diagnostics channel; the
-    /// free functions in [`crate::diagnostics`] serve stateless
-    /// callers. Both share the same **opt-in, looser-stability**
-    /// contract: diagnostic outputs are advisory and may change as the
-    /// detector internals evolve, independently of the
-    /// [`Detector::detect`] result contract.
+    /// This is the opt-in channel for finding out why corners are missing or
+    /// why there are too many. It carries a looser stability promise than
+    /// [`Detector::detect`]; see [`crate::diagnostics`].
     pub fn diagnostics(&self) -> crate::diagnostics::DetectorDiagnostics<'_> {
         crate::diagnostics::DetectorDiagnostics::new(self)
     }
+
+    /// Detect with buffers of its own and report the stages; see
+    /// [`DetectorDiagnostics::report_u8`](crate::diagnostics::DetectorDiagnostics::report_u8).
+    pub(crate) fn report_u8(
+        &self,
+        img: &[u8],
+        width: u32,
+        height: u32,
+    ) -> Result<DetectionReport, ChessError> {
+        let mut report = DetectionReport::default();
+        Self::new(self.cfg)?.detect_frame_u8(img, width, height, Some(&mut report))?;
+        Ok(report)
+    }
+
+    /// See
+    /// [`DetectorDiagnostics::response_map_u8`](crate::diagnostics::DetectorDiagnostics::response_map_u8).
+    pub(crate) fn response_map_u8(
+        &self,
+        img: &[u8],
+        width: u32,
+        height: u32,
+    ) -> Result<SearchedResponse, ChessError> {
+        let mut upscaled = UpscaledImage::default();
+        let images = frame_images(&self.cfg, &mut upscaled, img, width, height)?;
+        Ok(multiscale::searched_response(images, &self.cfg))
+    }
+}
+
+/// The images `cfg` detects on: `img`, and its copy in `upscaled` when `cfg`
+/// upscales.
+fn frame_images<'a>(
+    cfg: &DetectorConfig,
+    upscaled: &'a mut UpscaledImage,
+    img: &'a [u8],
+    width: u32,
+    height: u32,
+) -> Result<FrameImages<'a>, ChessError> {
+    let (w, h) = image_dims(img, width, height)?;
+    let input = ImageView::from_u8_slice(w, h, img).expect("dimensions were checked above");
+    let factor = cfg.upscale.effective_factor();
+    if factor <= 1 {
+        return Ok(FrameImages::unscaled(input));
+    }
+    let detection = upscale::upscale_bilinear(img, w, h, factor, upscaled)?;
+    Ok(FrameImages::upscaled(input, detection, factor))
 }
 
 #[cfg(test)]

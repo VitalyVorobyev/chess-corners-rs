@@ -3,6 +3,7 @@
 
 use std::path::PathBuf;
 
+use chess_corners::diagnostics::chess_response_u8;
 #[allow(deprecated)]
 use chess_corners::{
     CornerDescriptor, Detector, DetectorConfig, ImageRefiner, MultiscaleConfig, Roi, Uncertainty,
@@ -88,9 +89,12 @@ fn tiny_images_have_no_corners() {
                 let roi = Roi::new(0, 0, 8, 8).unwrap();
                 let corners = det.detect_u8_roi(&img, w, h, roi).unwrap();
                 assert!(corners.is_empty(), "{name} ROI {w}x{h}");
-                let map = det.diagnostics().chess_response_u8(&img, w, h).unwrap();
+                let (wide, high) = (w as usize, h as usize);
+                let map = chess_response_u8(&img, wide, high, &cfg.chess_params());
                 assert!(map.data().iter().all(|&v| v == 0.0), "{name} {w}x{h}");
-                det.diagnostics().radon_heatmap_u8(&img, w, h).unwrap();
+                let report = det.diagnostics().report_u8(&img, w, h).unwrap();
+                assert_eq!(report.corners, 0, "{name} {w}x{h}");
+                det.diagnostics().response_map_u8(&img, w, h).unwrap();
             }
             // Narrower than the ring, long enough for whole rayon rows.
             let img: Vec<u8> = (0..800).map(|i| (i * 37 % 251) as u8).collect();

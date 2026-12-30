@@ -32,15 +32,21 @@
 
 use super::{
     chess::{
-        detect::{detect_peaks_from_response_with_refine_radius, refine_corners},
+        detect::{
+            detect_peaks_from_response_with_refine_radius, refine_corners, response_floor,
+            search_peaks as search_chess_peaks,
+        },
         response::{chess_response_u8_into, chess_response_u8_patch_into, Roi},
     },
     radon::{
-        detect::{attach_peak_fit_covariances, retain_above_relative_threshold},
+        detect::{
+            attach_peak_fit_covariances, relative_floor, retain_above_relative_threshold,
+            search_peaks as search_radon_peaks,
+        },
         detect_peaks_from_radon, radon_response_u8, RadonBuffers, RadonDetectorParams,
         RadonResponseView,
     },
-    Corner,
+    Corner, PeakRejects,
 };
 use crate::frame::FrameMap;
 use crate::imageview::ImageView;
@@ -126,6 +132,25 @@ pub trait DenseDetector: private::Sealed {
         params: &Self::Params,
         refine_border: i32,
     ) -> Vec<Corner>;
+
+    /// [`Self::detect_corners`] with the number of candidates it dropped. The
+    /// corners are the same.
+    #[doc(hidden)]
+    fn detect_corners_with_rejects(
+        &self,
+        response: &Self::Response<'_>,
+        params: &Self::Params,
+        refine_border: i32,
+    ) -> (Vec<Corner>, PeakRejects);
+
+    /// The response a peak must exceed in a frame whose strongest response is
+    /// `strongest`: fixed for ChESS, a fraction of `strongest` for Radon.
+    #[doc(hidden)]
+    fn acceptance_threshold(&self, params: &Self::Params, strongest: f32) -> f32;
+
+    /// An owned copy of `response`.
+    #[doc(hidden)]
+    fn response_map(&self, response: &Self::Response<'_>) -> ResponseMap;
 
     /// Compute the dense response over the sub-rectangle
     /// `[x0..x1) × [y0..y1)` of `base`, where the ROI is given as the
@@ -327,6 +352,25 @@ impl DenseDetector for ChessDetector {
         detect_peaks_from_response_with_refine_radius(response, params, refine_border)
     }
 
+    fn detect_corners_with_rejects(
+        &self,
+        response: &Self::Response<'_>,
+        params: &Self::Params,
+        refine_border: i32,
+    ) -> (Vec<Corner>, PeakRejects) {
+        let mut rejects = PeakRejects::of_response(response.data());
+        let corners = search_chess_peaks(response, params, refine_border, &mut rejects);
+        (corners, rejects)
+    }
+
+    fn acceptance_threshold(&self, params: &Self::Params, _strongest: f32) -> f32 {
+        response_floor(params)
+    }
+
+    fn response_map(&self, response: &Self::Response<'_>) -> ResponseMap {
+        (*response).clone()
+    }
+
     fn compute_response_patch<'a>(
         &self,
         base: ImageView<'_>,
@@ -427,6 +471,25 @@ impl DenseDetector for RadonDetector {
         detect_peaks_from_radon(response, params)
     }
 
+    fn detect_corners_with_rejects(
+        &self,
+        response: &Self::Response<'_>,
+        params: &Self::Params,
+        _refine_border: i32,
+    ) -> (Vec<Corner>, PeakRejects) {
+        let mut rejects = PeakRejects::of_response(response.data());
+        let corners = search_radon_peaks(response, params, &mut rejects);
+        (corners, rejects)
+    }
+
+    fn acceptance_threshold(&self, params: &Self::Params, strongest: f32) -> f32 {
+        relative_floor(params.threshold_rel, strongest)
+    }
+
+    fn response_map(&self, response: &Self::Response<'_>) -> ResponseMap {
+        response.to_response_map()
+    }
+
     fn compute_response_patch<'a>(
         &self,
         base: ImageView<'_>,
@@ -509,6 +572,8 @@ impl DenseDetector for RadonDetector {
                 c.y = res.y;
                 c.model = res.model;
                 c.at_peak_fit = false;
+            } else {
+                c.at_fallback = true;
             }
         }
         corners

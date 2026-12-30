@@ -60,6 +60,9 @@ image is too small to halve, detection is single-scale.
 
 What the code does not make obvious:
 
+- `Detector::diagnostics()` runs this same pipeline and counts what each stage drops.
+  A stage that drops corners adds its count to `SearchReport`; `tests/diagnostics.rs`
+  checks that the counts add up to the number of corners.
 - A corner that SaddlePoint rejects is dropped with ChESS, unless `on_reject` keeps the
   center of mass. Radon always keeps its peak fit.
 - The Radon threshold is a fraction of the strongest peak. Windows are searched

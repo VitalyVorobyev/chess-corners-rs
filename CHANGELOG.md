@@ -11,6 +11,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `box-image-pyramid`: `PyramidBuffers`, `Pyramid` and `PyramidLevel` implement
   `Debug`.
+- **A detection report** for "it found nothing" and "it found too many": the size of the
+  searched image, the strongest response and the threshold, and how many corner candidates
+  each stage dropped. `Detector::diagnostics().report_u8(..)` in Rust,
+  `Detector.detection_report(..)` in Python, `diagnosticsReport(..)` in JavaScript,
+  `--report` in the CLI. The book reads two reports line by line (Part II).
+- The response map that the active configuration searches, with its scale:
+  `diagnostics().response_map_u8(..)`, `response_map(..)`, `diagnosticsResponseMap(..)`.
 
 ### Changed
 
@@ -56,6 +63,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Deprecated
 
 - `box-image-pyramid`: the feature `simd` has no effect and will be removed in 3.0.
+- The older response maps, which ignore the pyramid, and for ChESS also the upscaling: use
+  the response map above. In Rust `DetectorDiagnostics::{chess_response_u8,
+  radon_heatmap_u8, radon_heatmap}` and the free `radon_heatmap_u8` and
+  `radon_heatmap_image`; in Python `chess_response` and `radon_heatmap`, which now raise a
+  `DeprecationWarning`; in JavaScript `diagnosticsResponse*` (not `diagnosticsResponseMap*`)
+  and `diagnosticsRadonHeatmap*`. They return the same values as before.
 - **The position covariance and the image-noise estimate behind it.** They keep
   working in 2.x, off by default as before, and will be removed in 3.0. On five
   real calibration sets 97 to 99% of the reported variance is a constant, and σ

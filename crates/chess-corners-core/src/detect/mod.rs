@@ -49,6 +49,8 @@ pub struct Corner {
     /// no image refiner moved), so the peak fit's covariance applies to it
     /// (see [`DenseDetector::attach_peak_covariance`](crate::DenseDetector::attach_peak_covariance)).
     pub(crate) at_peak_fit: bool,
+    /// See [`Corner::at_fallback_position`].
+    pub(crate) at_fallback: bool,
 }
 
 impl Corner {
@@ -61,7 +63,18 @@ impl Corner {
             strength,
             model: None,
             at_peak_fit: false,
+            at_fallback: false,
         }
+    }
+
+    /// Whether a refiner ran on this corner but did not place it: it rejected
+    /// the corner or did not converge. The corner then sits at the position
+    /// of the fallback refiner, at its Radon peak fit, or at the saddle-point
+    /// fit around the detected pixel, which are less accurate.
+    #[doc(hidden)]
+    #[inline]
+    pub fn at_fallback_position(&self) -> bool {
+        self.at_fallback
     }
 
     /// The noise term of the position covariance per unit image-noise
@@ -133,6 +146,56 @@ impl Corner {
     #[allow(deprecated)]
     pub fn position_covariance(&self, noise_sigma: f32) -> Option<PositionCovariance> {
         self.model.map(|m| m.total(noise_sigma))
+    }
+}
+
+/// How many candidates a peak search dropped, by reason. A candidate is a
+/// local maximum of the response above the acceptance threshold.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[non_exhaustive]
+pub struct PeakRejects {
+    /// The strongest value of the searched response, at least 0.
+    pub strongest_response: f32,
+    /// Fewer than `min_cluster_size` neighbours have a positive response.
+    pub isolated: usize,
+    /// The image around a Radon peak is not a saddle. Always 0 for ChESS.
+    pub not_saddle: usize,
+}
+
+impl PeakRejects {
+    /// Nothing dropped yet from the search of `response`.
+    pub(crate) fn of_response(response: &[f32]) -> Self {
+        Self {
+            strongest_response: response.iter().copied().fold(0.0, f32::max),
+            ..Self::default()
+        }
+    }
+}
+
+/// Where a peak search reports the candidates it drops. A search without a
+/// report uses `()`, which compiles to nothing.
+pub(crate) trait RejectSink: Default + Send {
+    fn isolated(&mut self) {}
+    fn not_saddle(&mut self) {}
+    /// Add what another row of the same search dropped.
+    #[cfg(feature = "rayon")]
+    fn absorb(&mut self, _other: Self) {}
+}
+
+impl RejectSink for () {}
+
+impl RejectSink for PeakRejects {
+    fn isolated(&mut self) {
+        self.isolated += 1;
+    }
+    fn not_saddle(&mut self) {
+        self.not_saddle += 1;
+    }
+    #[cfg(feature = "rayon")]
+    fn absorb(&mut self, other: Self) {
+        self.isolated += other.isolated;
+        self.not_saddle += other.not_saddle;
     }
 }
 

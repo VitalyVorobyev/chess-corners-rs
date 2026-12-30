@@ -1,9 +1,11 @@
 //! Corner detection utilities built on top of the dense ChESS response map.
 use super::response::chess_response_u8;
-use crate::detect::{count_positive_neighbors, is_local_max, Corner, CornerDescriptor};
+use crate::detect::{count_positive_neighbors, is_local_max, Corner, CornerDescriptor, RejectSink};
 use crate::imageview::ImageView;
 use crate::orientation::describe_corners;
-use crate::refine::{refine_each, CenterOfMassRefiner, CornerRefiner, RefineContext, RefineStatus};
+use crate::refine::{
+    refine_each, CenterOfMassRefiner, CornerRefiner, RefineContext, RefineResult, RefineStatus,
+};
 use crate::{ChessParams, ResponseMap};
 
 #[cfg(feature = "tracing")]
@@ -120,6 +122,22 @@ pub fn detect_peaks_from_response_with_refine_radius(
     params: &ChessParams,
     refine_radius: i32,
 ) -> Vec<Corner> {
+    search_peaks(resp, params, refine_radius, &mut ())
+}
+
+/// The acceptance threshold on the response: a peak must exceed it.
+pub(crate) fn response_floor(params: &ChessParams) -> f32 {
+    params.threshold.max(0.0)
+}
+
+/// [`detect_peaks_from_response_with_refine_radius`], reporting the
+/// candidates it drops to `rejects`.
+pub(crate) fn search_peaks(
+    resp: &ResponseMap,
+    params: &ChessParams,
+    refine_radius: i32,
+    rejects: &mut impl RejectSink,
+) -> Vec<Corner> {
     let w = resp.w;
     let h = resp.h;
 
@@ -131,7 +149,7 @@ pub fn detect_peaks_from_response_with_refine_radius(
     // "R > 0", so we use a strict comparison below; the default
     // `threshold = 0.0` reduces to "accept any strictly positive
     // response", the paper's contract.
-    let thr = params.threshold.max(0.0);
+    let thr = response_floor(params);
 
     let nms_r = params.nms_radius as i32;
     let ring_r = params.ring_radius() as usize;
@@ -176,6 +194,7 @@ pub fn detect_peaks_from_response_with_refine_radius(
                 let cluster_size =
                     count_positive_neighbors(resp.data(), resp.w, resp.h, x, y, nms_r);
                 if cluster_size < params.min_cluster_size {
+                    rejects.isolated();
                     continue;
                 }
 
@@ -270,7 +289,10 @@ pub(crate) fn refine_corners(
             .zip(refine_each(fallback, ctx, &retry))
         {
             if res.status == RefineStatus::Accepted {
-                results[i] = res;
+                results[i] = RefineResult {
+                    converged: false,
+                    ..res
+                };
             }
         }
     }
@@ -281,6 +303,7 @@ pub(crate) fn refine_corners(
         .map(|(res, c)| {
             let mut refined = Corner::new(res.x, res.y, c.strength);
             refined.model = res.model;
+            refined.at_fallback = !res.converged;
             refined
         })
         .collect()

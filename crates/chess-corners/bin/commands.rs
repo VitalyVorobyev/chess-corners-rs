@@ -181,8 +181,10 @@ fn deprecation_warning(cfg: &DetectorConfig) -> Option<&'static str> {
     )
 }
 
+/// Detect corners and write the results; with `report`, also print what each
+/// stage did.
 #[allow(deprecated)]
-pub fn run_detection(cfg: DetectionConfig) -> Result<()> {
+pub fn run_detection(cfg: DetectionConfig, report: bool) -> Result<()> {
     let mut detector = Detector::new(cfg.detector).context("invalid detector config")?;
     if let Some(warning) = deprecation_warning(&cfg.detector) {
         // Not through the logger: `log_level` could hide it.
@@ -193,6 +195,9 @@ pub fn run_detection(cfg: DetectionConfig) -> Result<()> {
 
     log_active_refiner(&cfg.detector);
     let corners = detector.detect(&img)?;
+    if report {
+        println!("{}", detector.diagnostics().report(&img)?);
+    }
 
     let multiscale_active = matches!(cfg.detector.multiscale, MultiscaleConfig::Pyramid { .. });
     let json_out = cfg.output_json.clone().unwrap_or_else(|| {
@@ -519,13 +524,16 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("chess-corners-cli-{}", std::process::id()));
         std::fs::create_dir_all(&dir)?;
         let output_json = dir.join(format!("{name}.json"));
-        run_detection(DetectionConfig {
-            image: workspace_file("testimages/small.png"),
-            output_json: Some(output_json.clone()),
-            output_png: Some(dir.join(format!("{name}.png"))),
-            log_level: None,
-            detector,
-        })?;
+        run_detection(
+            DetectionConfig {
+                image: workspace_file("testimages/small.png"),
+                output_json: Some(output_json.clone()),
+                output_png: Some(dir.join(format!("{name}.png"))),
+                log_level: None,
+                detector,
+            },
+            true,
+        )?;
         Ok(serde_json::from_reader(File::open(output_json)?)?)
     }
 

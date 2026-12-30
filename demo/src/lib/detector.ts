@@ -114,8 +114,8 @@ export interface DetectResult {
 
 /**
  * Apply `settings` to the persistent detector and detect corners in an RGBA
- * frame. When `computeHeatmap` is true, additionally compute the dense
- * response map (ChESS) or Radon heatmap for overlay rendering.
+ * frame. When `computeHeatmap` is true, additionally compute the response map
+ * the detector searches, for overlay rendering.
  */
 export function detect(
   rgba: Uint8Array,
@@ -134,21 +134,9 @@ export function detect(
 
   let heatmap: HeatmapData | null = null;
   if (computeHeatmap) {
-    if (settings.preset === "radon") {
-      const data = detector.diagnosticsRadonHeatmapRgba(rgba, width, height);
-      heatmap = {
-        data,
-        width: detector.diagnosticsRadonHeatmapWidth(),
-        height: detector.diagnosticsRadonHeatmapHeight(),
-      };
-    } else {
-      const data = detector.diagnosticsResponseRgba(rgba, width, height);
-      heatmap = {
-        data,
-        width: detector.diagnosticsResponseWidth(),
-        height: detector.diagnosticsResponseHeight(),
-      };
-    }
+    const response = detector.diagnosticsResponseMapRgba(rgba, width, height);
+    heatmap = { data: response.map, width: response.width, height: response.height };
+    response.free();
   }
 
   return { corners, heatmap, timeMs };

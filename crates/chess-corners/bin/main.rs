@@ -96,6 +96,10 @@ enum Commands {
         /// the JSON config value unchanged.
         #[arg(long)]
         upscale_factor: Option<u32>,
+        /// Print how many corner candidates there were, and how many each
+        /// stage of the detection dropped.
+        #[arg(long)]
+        report: bool,
         /// Emit tracing in JSON format.
         #[cfg(feature = "tracing")]
         #[arg(long)]
@@ -123,6 +127,7 @@ fn main() -> Result<()> {
             refiner,
             on_refiner_reject,
             upscale_factor,
+            report,
             #[cfg(feature = "tracing")]
             json_trace,
         } => {
@@ -158,7 +163,7 @@ fn main() -> Result<()> {
                     .unwrap_or(LevelFilter::Info);
                 logger::init_with_level(log_level)?;
             }
-            run_detection(cfg)
+            run_detection(cfg, report)
         }
     }
 }
