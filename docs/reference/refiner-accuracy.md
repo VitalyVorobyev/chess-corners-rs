@@ -453,9 +453,22 @@ truth.
    the oblique corner has mixed third derivatives. Keys cubic has the same
    third moment (0.094 at `t = ¼`) and does not help; a 4-point Lagrange
    cubic (reproduces cubics, third moment 0) brings every angle to
-   ≤ 2.5 mpx at lens σ 0.5 and ≤ 1.3 mpx at 0.75–1.5. Prototyped in the
-   refiner: 2.5× the cost, predicted σ +4–6%, worse with sharp optics at
-   30° and on the 60° shear. Deferred to `UQ-16`.
+   ≤ 2.5 mpx at lens σ 0.5 and ≤ 1.3 mpx at 0.75–1.5. It is not used: with
+   noise the gain is mostly gone ([below](#cubic-re-centring-rejected)).
+
+   The table above is for `radius: 2` (`thorough`, `radon`). At `radius: 3`
+   (`balanced`) the shipped refiner keeps about half of the 30–45° error at
+   lens σ 0.5–1 (noise-free RMS, mpx, same grid):
+
+   | formation, radius 3 | 0° | 2° | 5° | 8° | 15° | 30° | 45° | shear 60° |
+   |---|---|---|---|---|---|---|---|---|
+   | sharp | 0.1 | 7.2 | 14.4 | 12.7 | 0.7 | 1.0 | 6.7 | 1.4 |
+   | lens σ 0.25 | 0.1 | 2.2 | 4.1 | 3.4 | 0.3 | 0.8 | 6.1 | 1.0 |
+   | lens σ 0.5 | 0.1 | 0.1 | 0.1 | 0.3 | 0.6 | 1.9 | 5.2 | 1.2 |
+   | lens σ 0.75 | 0.1 | 0.1 | 0.2 | 0.4 | 0.8 | 2.7 | 4.6 | 1.8 |
+   | lens σ 1.0 | 0.1 | 0.2 | 0.4 | 0.6 | 1.3 | 3.3 | 4.3 | 2.3 |
+   | lens σ 1.5 | 0.8 | 0.9 | 1.1 | 1.4 | 2.1 | 3.6 | 4.1 | 3.0 |
+   | lens σ 2.5 | 1.7 | 1.7 | 1.8 | 2.0 | 2.4 | 3.3 | 3.7 | 3.6 |
 
 **Fixture.** `optical_chessboard` / `Lattice` (testutil): Gaussian lens
 PSF, then exact integration over each pixel (closed form across rows,
@@ -516,6 +529,32 @@ work (the refiner is unchanged).
 Reproduce: `cargo test -p chess-corners --release --test position_covariance
 -- --ignored position_covariance_calibration --nocapture` (≈ 2 min on 12
 cores).
+
+### Cubic re-centring, rejected
+
+The Lagrange resampler against the shipped bilinear one, on the same noisy
+8-bit images (cells 8 and 12, 40/200, 25 phases × 200 draws; standard errors
+of the ratios ≤ 0.001 for the pooled rows and ≤ 0.01 for the single ones).
+Total RMS error per axis, bilinear → cubic, in mpx. Adoption needed at least
+−20% in the pooled region and no condition above +5%, at both radii.
+
+| condition | σₙ | radius 2 | radius 3 |
+|---|---|---|---|
+| 30–45°, lens σ 0.5–1.5, pooled | 1 | 9.9 → 7.4 (−26%) | 6.9 → 6.1 (−12%) |
+| 30–45°, lens σ 0.5–1.5, pooled | 2 | 15.0 → 13.9 (−8%) | 11.6 → 11.4 (−2%) |
+| 30°, sharp | 1 | 5.8 → 10.1 (+75%) | 5.3 → 6.0 (+13%) |
+
+- The bias adds to the noise scatter in quadrature. At radius 3 it is already
+  small, and from σₙ 2 the scatter hides it.
+- The cubic smooths the noise less than the bilinear kernel does: at σₙ 4 it is
+  1% (radius 2) and 2% (radius 3) worse in the same region.
+- On sharp boards at 30° the noise-free error itself grows, from 2.6 to 8.5 mpx
+  at radius 2 and from 1.0 to 2.4 mpx at radius 3.
+- A 10/245 board favours the cubic more, and it still fails: −19% and −9% at
+  σₙ 2.
+
+Real images and frame time were not measured, because the synthetic test had
+already failed.
 
 ## Recommendation for 1.5.0
 

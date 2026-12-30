@@ -22,7 +22,7 @@ In this order:
    (`API-14`). A C detector that keeps its buffers and accepts a row stride
    (`CPP-08`).
 4. **Accuracy on hard images.** Small ChArUco squares (`ALGO-04`), blurred corners
-   with Radon (`UQ-33`), cubic re-centring (`UQ-16`).
+   with Radon (`UQ-33`).
 
 ## Then: 3.0
 
