@@ -78,8 +78,11 @@ At 30, `balanced()` returned 80 corners on `mid.png`, which has 77. The three ex
 paper and board-edge texture with a response of at most 56; the true corners start at
 434. At 60 it returns the 77 under four gray conversions, and 45% fewer corners on texture.
 The cost is faint corners. At noise σ 5, recall falls from 99% to 98% at a contrast of 30
-gray levels and from 93% to 73% at 20. On `small.png` it falls from 117 to 110 of 120. On the
-real stereo ChArUco set it does not change.
+gray levels and from 93% to 73% at 20. Blur adds to the loss. At a contrast of 40 recall falls
+from 97.6% to 96.0% at blur σ 1.5 px (94% to 89% on 7 px squares) and from 76% to 54% at
+σ 2.5 px. At full contrast and σ 2.5 px, 8 px squares fall from 88.2% to 86.6%. On `small.png`
+117 of the 120 scored corners become 110, and 12 of the 28 corners too blurred to score become 5.
+On the real stereo ChArUco set recall changes by at most 0.1 points.
 `thorough()` stays at 30 because it exists for small and faint corners: at 60 it loses 4% of
 the corners on that set at 87 px squares, and 27 of 109 on `small.png`. It therefore returns
 85 on `mid.png`; seven extras are caption letters with responses up to 180, which no safe

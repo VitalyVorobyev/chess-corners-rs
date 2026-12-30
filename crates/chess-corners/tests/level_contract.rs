@@ -304,29 +304,33 @@ fn score_photo(photo: &Photo, config: DetectorConfig, gray: &[u8]) -> (usize, Ph
 /// Recall, false corners and median error of every level on the images in
 /// `testimages/`.
 ///
-/// The counts are deterministic on one machine; the margins of two corners
-/// and 25% on the error are for equivalent code on another. `fast` finds
+/// The counts are deterministic on one machine; the small margins on them,
+/// and 25% on the error, are for equivalent code on another. `fast` finds
 /// nothing on `small`, whose squares are half the size it needs on a ChArUco
 /// board. The eight false corners of `thorough` on `mid` are seven letters of
 /// the printed caption and one point on the sheet's edge.
 #[test]
 fn levels_on_the_test_images() {
-    // Per level: corners found at least, false corners at most, median error at
-    // most.
-    let small = [(0, 0, None), (108, 3, Some(0.24)), (107, 8, Some(0.19))];
+    // Per level: corners found at least, false corners at most, detections in
+    // markers at most, median error at most.
+    let small = [
+        (0, 0, 5, None),
+        (108, 3, 52, Some(0.24)),
+        (107, 8, 80, Some(0.19)),
+    ];
     let mid = [
-        (77, 0, Some(0.15)),
-        (77, 0, Some(0.15)),
-        (77, 10, Some(0.12)),
+        (77, 0, 0, Some(0.15)),
+        (77, 0, 0, Some(0.15)),
+        (77, 10, 0, Some(0.12)),
     ];
     let large = [
-        (368, 2, Some(0.072)),
-        (370, 3, Some(0.072)),
-        (369, 5, Some(0.076)),
+        (368, 2, 182, Some(0.072)),
+        (370, 3, 215, Some(0.072)),
+        (369, 5, 215, Some(0.076)),
     ];
     for (photo, bounds) in PHOTOS.map(Photo::load).iter().zip([small, mid, large]) {
         let gray = photo.image.to_luma8();
-        for ((level, config), (min_found, max_false, max_median)) in
+        for ((level, config), (min_found, max_false, max_in_markers, max_median)) in
             levels::levels().into_iter().zip(bounds)
         {
             let (count, PhotoScore { board, in_markers }) = score_photo(photo, config, &gray);
@@ -339,6 +343,7 @@ fn levels_on_the_test_images() {
             eprintln!("{label}");
             assert!(found >= min_found, "{label}");
             assert!(board.false_corners <= max_false, "{label}");
+            assert!(in_markers <= max_in_markers, "{label}");
             assert!(
                 max_median.is_none_or(|max| median.is_some_and(|m| m <= max)),
                 "{label}"

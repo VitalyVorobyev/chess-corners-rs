@@ -229,13 +229,16 @@ under its own name.
 becomes
 
 ```json
-{ "strategy": { "chess": { "center_of_mass": { "radius": 2 } } } }
-{ "strategy": { "chess": {} }, "refiner": { "saddle_point": { "radius": 2 } } }
+{ "strategy": { "chess": { "center_of_mass": { "radius": 2 } } }, "threshold": 30.0, "refiner": null }
+{ "strategy": { "chess": {} }, "threshold": 30.0, "refiner": { "saddle_point": { "radius": 2 } } }
 { "strategy": { "radon": {} }, "threshold": 0.28, "refiner": null }
 ```
 
-An absent `"refiner"` is `null`. An absent `"threshold"` is the ChESS
-floor `30`, so a Radon config sets its own fraction. CLI: `--chess-refiner
+Write both `"threshold"` and `"refiner"`, because their defaults differ
+between versions. An absent `"refiner"` is `null` in 2.0 and 2.1, and the
+saddle-point refiner with radius 3 from 2.2 on. An absent `"threshold"` is
+the ChESS floor: `30` up to 2.2, `60` from 2.3 on. A Radon config always sets
+its own fraction. CLI: `--chess-refiner
 center_of_mass|saddle_point` becomes `--refiner none|saddle_point`,
 for either detector.
 

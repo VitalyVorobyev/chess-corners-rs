@@ -219,8 +219,9 @@ The rest lie inside the ArUco markers of the two ChArUco boards. Another 28
 corners of `small.png` and 4 of `large.png` are too blurred, too faint or too
 close to the border to place by eye and are not scored. Seven of the eight false corners of `thorough()` on
 `mid.png` are letters of the printed caption, the eighth is on the edge of the
-sheet. At a `threshold` of `30`, `balanced()` finds 117 corners on `small.png`
-and returns 3 false ones on `mid.png`.
+sheet. At a `threshold` of `30`, `balanced()` returns 3 false corners on
+`mid.png`. On `small.png` it then finds 117 of the 120 corners instead of 110,
+and 12 of the 28 unscored ones instead of 5.
 
 The presets take turns here. Calling `fast()` or `balanced()` repeatedly on the
 same image takes 20 to 35% less time. The stage times on the performance page

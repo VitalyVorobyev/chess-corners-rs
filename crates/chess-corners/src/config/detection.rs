@@ -274,9 +274,10 @@ impl DetectorConfig {
     /// Corners are found on the image as it is and refined by the saddle-point
     /// refiner (radius 3).
     ///
-    /// The [`threshold`](Self::threshold) of `60` keeps paper texture and the
-    /// edges of a board out of the result. On dim or blurred images it also
-    /// costs the faintest corners; `.with_threshold(30.0)` brings them back.
+    /// The [`threshold`](Self::threshold) of `60` keeps out about half of the
+    /// false corners that `30` gives on texture and on the edges of a board. On
+    /// dim or blurred images it also costs the faintest corners;
+    /// `.with_threshold(30.0)` brings them back.
     ///
     /// [Choosing a level](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-choosing-a-level)
     /// compares it with [`Self::fast`] and [`Self::thorough`].

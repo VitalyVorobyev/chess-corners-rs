@@ -101,9 +101,11 @@ If `thorough()` still misses corners:
   above 2 loses blurred corners.
 - **The squares are large but blurred.** Try `balanced()`: at 87 px in the
   table above it finds more than `thorough()`. Then improve the focus.
-- **The contrast is below about 30 gray levels.** Lower `threshold`. At a
-  contrast of 20 gray levels and noise σ 5, `balanced()` finds 73% of the
-  corners at its default of `60`, and 93% at `30`.
+- **The contrast is below about 40 gray levels.** Lower `threshold`: to `30`
+  for `balanced()` and `fast()`, which start at `60`, and below `30` for
+  `thorough()`, which starts there. At a contrast of 20 gray levels and noise
+  σ 5, `balanced()` finds 73% of the corners at `60` and 93% at `30`. Blur makes
+  it worse: at a contrast of 40 and a blur of σ 2.5 px it finds 54% and 76%.
 
 If false corners matter, use the fastest level your squares allow and raise
 `threshold`. At `100` the counts in the table fall to 16, 320 and 54. On boards
