@@ -21,6 +21,7 @@ Run from the workspace root after building the wheel into a venv::
 """
 from __future__ import annotations
 
+import argparse
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -155,6 +156,7 @@ def render_case(
 
 
 def main() -> None:
+    argparse.ArgumentParser(description=__doc__.splitlines()[0]).parse_args()
     BOOK_IMG.mkdir(parents=True, exist_ok=True)
 
     render_case(

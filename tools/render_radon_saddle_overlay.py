@@ -27,6 +27,7 @@ minute.
 """
 from __future__ import annotations
 
+import argparse
 import sys
 from pathlib import Path
 
@@ -209,6 +210,7 @@ def fig_saddle(out: Path) -> None:
 
 
 def main() -> None:
+    argparse.ArgumentParser(description=__doc__.splitlines()[0]).parse_args()
     BOOK_IMG.mkdir(parents=True, exist_ok=True)
     fig_saddle(BOOK_IMG / "radon_saddle_test.png")
 

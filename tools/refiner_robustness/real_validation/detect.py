@@ -10,8 +10,8 @@ assigned to a reference corner within 2 px.
 """
 from __future__ import annotations
 
+import argparse
 import pickle
-import sys
 from pathlib import Path
 
 import cv2
@@ -23,7 +23,9 @@ import common as C
 def main() -> None:
     import chess_corners as cc
 
-    root = Path(sys.argv[1])
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("root", type=Path, help="data set, layout in common.py")
+    root = ap.parse_args().root
     det = cv2.aruco.CharucoDetector(C.board())
     recs = []
     for cam in C.CAMS:

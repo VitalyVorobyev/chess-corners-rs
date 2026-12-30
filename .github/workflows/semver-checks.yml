@@ -51,5 +51,5 @@ jobs:
           rust-toolchain: manual
           # No `package` filter: cargo-semver-checks skips `publish = false`
           # members (chess-corners-capi, -py, -wasm, chess-corners-testutil)
-          # on its own, so the whole workspace resolves to exactly the four
+          # on its own, so the whole workspace resolves to exactly the three
           # publishable crates.

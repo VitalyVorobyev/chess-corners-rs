@@ -18,6 +18,7 @@ Run from the workspace root, after building the wheel into ``.venv``::
 """
 from __future__ import annotations
 
+import argparse
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -161,7 +162,7 @@ CASES = [
 ]
 
 
-def detect(img: np.ndarray) -> np.ndarray:
+def detect(img: np.ndarray) -> cc.Detections:
     cfg = cc.DetectorConfig.chess().with_multiscale(
         cc.MultiscaleConfig.pyramid_default()
     ).with_refiner(cc.ImageRefiner.saddle_point())
@@ -170,24 +171,14 @@ def detect(img: np.ndarray) -> np.ndarray:
     return detector.detect(np.ascontiguousarray(img))
 
 
-def pick_corner(corners: np.ndarray, img_h: int, img_w: int, margin: int) -> np.ndarray | None:
-    """Pick the corner with the most non-orthogonal axis pair, away from edges."""
-    if corners.shape[0] == 0:
+def pick_corner(found: cc.Detections, img_h: int, img_w: int, margin: int) -> int | None:
+    """Index of the corner with the most non-orthogonal axis pair, away from edges."""
+    x, y = found.xy.T
+    inside = (margin < x) & (x < img_w - margin) & (margin < y) & (y < img_h - margin)
+    if not inside.any():
         return None
-
-    def margin_ok(row: np.ndarray) -> bool:
-        return margin < row[0] < img_w - margin and margin < row[1] < img_h - margin
-
-    def non_ortho(row: np.ndarray) -> float:
-        delta = float(row[7] - row[5]) - np.pi / 2.0
-        wrapped = (delta + np.pi / 2.0) % np.pi - np.pi / 2.0
-        return abs(wrapped)
-
-    candidates = [row for row in corners if margin_ok(row)]
-    if not candidates:
-        return None
-    candidates.sort(key=non_ortho, reverse=True)
-    return candidates[0]
+    skew = np.abs((found.angles[:, 1] - found.angles[:, 0]) % np.pi - np.pi / 2.0)
+    return int(np.argmax(np.where(inside, skew, -1.0)))
 
 
 def draw_axis(ax, cx: float, cy: float, theta: float, length: float, **kwargs) -> None:
@@ -211,8 +202,8 @@ def render_case(case: WarpCase, rng: np.random.Generator, ax) -> float:
     if picked is None:
         raise RuntimeError(f"no corner picked for case {case.name}")
 
-    cx, cy = float(picked[0]), float(picked[1])
-    a0, a1 = float(picked[5]), float(picked[7])
+    cx, cy = (float(v) for v in corners.xy[picked])
+    a0, a1 = (float(v) for v in corners.angles[picked])
 
     x0 = int(round(cx)) - CROP // 2
     y0 = int(round(cy)) - CROP // 2
@@ -238,6 +229,7 @@ def render_case(case: WarpCase, rng: np.random.Generator, ax) -> float:
 
 
 def main() -> None:
+    argparse.ArgumentParser(description=__doc__.splitlines()[0]).parse_args()
     BOOK_IMG.mkdir(parents=True, exist_ok=True)
     rng = np.random.default_rng(seed=20260514)
 

@@ -24,7 +24,7 @@ Usage: python tools/refiner_robustness/fit_systematic.py [CSV]
 """
 from __future__ import annotations
 
-import sys
+import argparse
 from pathlib import Path
 
 import numpy as np
@@ -72,8 +72,9 @@ def fit(d: pd.DataFrame, h: float, fit_gain: bool):
 
 
 def main() -> None:
-    path = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "bench_results" / "uq24" / "systematic.csv"
-    df = pd.read_csv(path).dropna(subset=["width"])
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("csv", nargs="?", type=Path, default=ROOT / "bench_results" / "uq24" / "systematic.csv")
+    df = pd.read_csv(ap.parse_args().csv).dropna(subset=["width"])
     edges = [0.0] + [(a + b) / 2 for a, b in zip(KNOTS[:-1], KNOTS[1:])] + [np.inf]
     for file, (loc, h, fit_gain) in MODELS.items():
         d = df[df.localizer == loc]

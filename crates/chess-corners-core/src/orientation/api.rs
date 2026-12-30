@@ -206,9 +206,8 @@ mod tests {
 
     #[test]
     fn ring_fit_robust_seed_recovers_extreme_skew_trace() {
-        // Deterministic synthetic fixture from orientation_bench:
-        // bench_default axis_skew=30°, seed=1, cell sample 8, sampled at the
-        // detected image-frame center (21.815319, 20.875401). The legacy
+        // Synthetic corner with axes 30° apart, sampled at the detected
+        // image-frame center (21.815319, 20.875401). The legacy
         // 2nd-harmonic-only seed converged to the wrong basin by ~62° on
         // this trace even though the 16 bilinear samples contain the correct
         // two-axis model.
