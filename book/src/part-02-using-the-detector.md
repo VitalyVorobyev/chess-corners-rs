@@ -37,9 +37,9 @@ corners unless it says otherwise.
 
 | Level | Looks for corners at | Smallest chessboard square | Smallest ChArUco square | Run time | False corners |
 |-------|----------------------|---------------------------:|------------------------:|----------|--------------:|
-| `fast()` | half resolution | 14 px | 80 px | 10–30% less than `balanced()` | 90 |
+| `fast()` | half resolution | 14 px | 80 px | 15–35% less than `balanced()` | 90 |
 | `balanced()` (default) | full resolution | 7 px | 40 px | the reference | 1200 |
-| `thorough()` | double resolution | 5 px | 20 px | 3–7 times `balanced()` | 5200 |
+| `thorough()` | double resolution | 5 px | 20 px | 4–8 times `balanced()` | 5200 |
 
 At these chessboard sizes a level finds at least 99% of the corners of every
 board tested (aligned, rotated and sheared), sharp or under a Gaussian blur of

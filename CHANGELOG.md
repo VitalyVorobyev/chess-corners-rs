@@ -41,7 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `"threshold": 30.0` in JSON.
 - The Radon detector is faster, with the same results bit for bit. On an Apple
   M4 Pro, a `radon()` frame of the three test images (720×540, 1024×576,
-  2048×1536) takes 11, 18 and 92 ms on one thread instead of 14, 30 and 164 ms,
+  2048×1536) takes 11, 18 and 91 ms on one thread instead of 14, 30 and 160 ms,
   and 2.9, 4.3 and 21 ms with `rayon` instead of 4.6, 17 and 82 ms.
   `radon_multiscale()` takes 14 to 36% less time on one thread.
 - `box-image-pyramid`: the default build is faster, most of all on x86-64 and on
