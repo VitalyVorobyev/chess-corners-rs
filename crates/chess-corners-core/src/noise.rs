@@ -136,7 +136,7 @@ const OPERATOR_GAIN: f64 = 20.0;
 /// Panics if `img.len() != w * h`.
 #[deprecated(
     since = "2.3.0",
-    note = "it serves only the deprecated position covariance; to weight corners, use one constant, about 0.05 px per axis for the saddle-point refiner on real images"
+    note = "it serves only the deprecated position covariance; to weight corners, use one constant: the localization error of the saddle-point refiner is about 0.05 px per axis on real images"
 )]
 pub fn estimate_noise_sigma_u8(img: &[u8], w: usize, h: usize) -> Option<f32> {
     assert_eq!(

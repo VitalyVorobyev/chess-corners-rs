@@ -344,7 +344,7 @@
     },
     "Uncertainty": {
       "deprecated": true,
-      "description": "Which position uncertainty each corner reports in\n`position_covariance`.\n\nDetector-independent: it applies to every localizer (the ChESS\nrefiners and the Radon peak fit) the same way. Corner positions are the\nsame under every variant.\n\nIn JSON: `\"off\"`, `{\"propagated\": {\"noise\": \"estimate\"}}` or\n`{\"propagated\": {\"noise\": {\"known\": 1.2}}}`.",
+      "description": "Which position uncertainty each corner reports in\n`position_covariance`.\n\nDetector-independent: it applies to every localizer (the ChESS\nrefiners and the Radon peak fit) the same way. Corner positions are the\nsame under every variant.\n\nThe constant that replaces the covariance is the localization error alone.\nReprojection residuals are larger, because they also hold target, lens and\nper-view error; take their scale from the residual RMS of your own fit.\n\nIn JSON: `\"off\"`, `{\"propagated\": {\"noise\": \"estimate\"}}` or\n`{\"propagated\": {\"noise\": {\"known\": 1.2}}}`.",
       "oneOf": [
         {
           "const": "off",

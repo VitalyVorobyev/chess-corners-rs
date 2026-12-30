@@ -176,8 +176,8 @@ pub struct DetectionDump {
 fn deprecation_warning(cfg: &DetectorConfig) -> Option<&'static str> {
     (cfg.uncertainty != chess_corners::Uncertainty::Off).then_some(
         "the \"uncertainty\" setting is deprecated: the position covariance does not tell accurate \
-         corners from inaccurate ones. Use one constant, about 0.05 px per axis for the \
-         saddle-point refiner on real images",
+         corners from inaccurate ones. Use one constant: the localization error of \
+         the saddle-point refiner is about 0.05 px per axis on real images",
     )
 }
 

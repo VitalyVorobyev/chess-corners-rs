@@ -42,16 +42,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Deprecated
 
 - `box-image-pyramid`: the feature `simd` has no effect and will be removed in 3.0.
-
-### Deprecated
-
 - **The position covariance and the image-noise estimate behind it.** They keep
   working in 2.x, off by default as before, and will be removed in 3.0. On five
-  real calibration sets the reported σ does not tell accurate corners from
-  inaccurate ones (rank correlation with the measured error at most 0.04 on four
-  sets, 0.15 on the one it was fitted on) and is 1.8 to 5.4 times too small.
-  - Instead, use one constant for all corners: about 0.05 px per axis for the
-    saddle-point refiner on real images.
+  real calibration sets 97 to 99% of the reported variance is a constant, and σ
+  does not tell accurate corners from inaccurate ones: its rank correlation with
+  held-out reprojection residuals is at most 0.04 on four sets, and 0.15 on the one
+  it was fitted on.
+  - Instead, use one constant for all corners: the localization error of the
+    saddle-point refiner is about 0.05 px per axis on real images. Reprojection
+    residuals are larger, because they also hold target, lens and per-view error;
+    take their scale from the residual RMS of your own fit.
   - Rust: `Uncertainty`, `NoiseLevel`, `PositionCovariance`,
     `DetectorConfig::uncertainty` and `with_uncertainty`,
     `CornerDescriptor::position_covariance`, `Detector::last_noise_sigma`,
@@ -62,9 +62,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Python raises a `DeprecationWarning` when the covariance is switched on, or
     when `DetectorConfig.uncertainty`, `Detections.position_covariance`,
     `Detections.noise_sigma` or `estimate_noise_sigma` is used.
-  - The C++ wrapper marks `Uncertainty::propagated` and `estimate_noise_sigma`;
-    the C header and the TypeScript declarations say so in their comments. The C
-    ABI is unchanged.
+  - C and C++ compilers warn about `cc_estimate_noise_sigma_u8`, and C++ also about
+    `Uncertainty::propagated` and `estimate_noise_sigma`. The rest of the C header
+    and the TypeScript declarations say it in comments. The C ABI is unchanged.
   - The CLI prints a warning when the config switches it on.
 
 ### Documentation

@@ -18,8 +18,8 @@ pub(crate) fn warn_deprecated(py: Python<'_>) -> PyResult<()> {
         py,
         &py.get_type::<PyDeprecationWarning>(),
         c"the position covariance and the noise estimate behind it are deprecated: they do not \
-          tell accurate corners from inaccurate ones; use one constant, about 0.05 px per axis \
-          for the saddle-point refiner on real images",
+          tell accurate corners from inaccurate ones; use one constant: the localization error \
+          of the saddle-point refiner is about 0.05 px per axis on real images",
         1,
     )
 }
@@ -34,8 +34,9 @@ pub(crate) fn warn_deprecated(py: Python<'_>) -> PyResult<()> {
 /// Positions are identical under every variant.
 ///
 /// Deprecated: the position covariance does not tell accurate corners from
-/// inaccurate ones. Use one constant, about 0.05 px per axis for the
-/// saddle-point refiner on real images.
+/// inaccurate ones. Use one constant: the localization error of the
+/// saddle-point refiner is about 0.05 px per axis on real images.
+/// Reprojection residuals are larger; take their scale from your own fit.
 #[pyclass(module = "chess_corners", frozen, eq, from_py_object)]
 #[derive(Clone, Debug, PartialEq)]
 pub struct Uncertainty {

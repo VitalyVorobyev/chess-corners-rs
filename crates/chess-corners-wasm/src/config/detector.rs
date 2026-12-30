@@ -265,8 +265,9 @@ impl DetectorConfig {
     /// `Uncertainty.propagated(1.2)` for a known noise σ.
     ///
     /// @deprecated The position covariance does not tell accurate corners from
-    /// inaccurate ones. Use one constant, about 0.05 px per axis for the
-    /// saddle-point refiner on real images.
+    /// inaccurate ones. Use one constant: the localization error of the
+    /// saddle-point refiner is about 0.05 px per axis on real images.
+    /// Reprojection residuals are larger; take their scale from your own fit.
     #[wasm_bindgen(js_name = withUncertainty)]
     pub fn with_uncertainty(&self, uncertainty: &Uncertainty) -> Self {
         let mut out = self.deep_clone();
@@ -526,8 +527,9 @@ impl DetectorConfig {
     /// `{"propagated": {"noise": {"known": 1.2}}}`.
     ///
     /// @deprecated The position covariance does not tell accurate corners from
-    /// inaccurate ones. Use one constant, about 0.05 px per axis for the
-    /// saddle-point refiner on real images.
+    /// inaccurate ones. Use one constant: the localization error of the
+    /// saddle-point refiner is about 0.05 px per axis on real images.
+    /// Reprojection residuals are larger; take their scale from your own fit.
     #[wasm_bindgen(getter)]
     pub fn uncertainty(&self) -> Result<Uncertainty, JsError> {
         Uncertainty::try_from(*self.uncertainty.borrow())

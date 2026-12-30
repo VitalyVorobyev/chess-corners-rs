@@ -87,8 +87,9 @@ pub const CC_ORIENTATION_NONE: cc_orientation_method_t = 2;
 /// Deprecated, with everything that serves it (`cc_covariance`, the
 /// covariance and noise fields, `cc_estimate_noise_sigma_u8`): the position
 /// covariance does not tell accurate corners from inaccurate ones. Use one
-/// constant, about 0.05 px per axis for the saddle-point refiner on real
-/// images.
+/// constant: the localization error of the saddle-point refiner is about
+/// 0.05 px per axis on real images. Reprojection residuals are larger; take
+/// their scale from your own fit.
 pub type cc_uncertainty_t = u32;
 /// No position covariance and no noise estimate: every corner has
 /// `has_position_covariance == 0`. The default: every preset
@@ -583,6 +584,10 @@ unsafe fn free_impl(r: *mut cc_result) {
 ///
 /// - `pixels` must point to at least `width * height` readable bytes.
 /// - `out_sigma` and `out_has_sigma` must point to writable values.
+#[deprecated(
+    since = "2.3.0",
+    note = "it serves only the deprecated position covariance, see cc_uncertainty_t"
+)]
 #[no_mangle]
 pub unsafe extern "C" fn cc_estimate_noise_sigma_u8(
     pixels: *const u8,
@@ -1006,6 +1011,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(deprecated)]
     fn result_reports_the_noise_sigma() {
         let img = board();
         let (mut estimate, mut has) = (0.0f32, 0u32);

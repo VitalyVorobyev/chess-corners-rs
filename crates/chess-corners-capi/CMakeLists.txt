@@ -244,12 +244,15 @@ if(CHESS_CORNERS_BUILD_TESTS)
 
   add_executable(cc_cpp_covariance "${CMAKE_CURRENT_SOURCE_DIR}/tests/covariance.cpp")
   target_compile_features(cc_cpp_covariance PRIVATE cxx_std_17)
-  # The test uses the deprecated functions on purpose.
-  target_compile_options(cc_cpp_covariance PRIVATE
-    $<IF:$<CXX_COMPILER_ID:MSVC>,/wd4996,-Wno-deprecated-declarations>)
   target_link_libraries(cc_cpp_covariance PRIVATE chess-corners::chess-corners)
   add_dependencies(cc_cpp_covariance chess_corners_cargo)
   add_test(NAME cc_cpp_covariance COMMAND cc_cpp_covariance)
+
+  # These tests call the deprecated functions on purpose.
+  foreach(_cc_test cc_c_smoke cc_cpp_covariance)
+    target_compile_options(${_cc_test} PRIVATE
+      $<IF:$<BOOL:${MSVC}>,/wd4996,-Wno-deprecated-declarations>)
+  endforeach()
 
   # A shared build-tree library may not sit on the default loader path.
   if(_cc_shared)

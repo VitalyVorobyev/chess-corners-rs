@@ -104,8 +104,9 @@ private:
 /// `estimate_noise_sigma`). Positions are identical under both.
 ///
 /// Deprecated: the position covariance does not tell accurate corners from
-/// inaccurate ones. Use one constant, about 0.05 px per axis for the
-/// saddle-point refiner on real images. The compiler warns where the
+/// inaccurate ones. Use one constant: the localization error of the
+/// saddle-point refiner is about 0.05 px per axis on real images.
+/// Reprojection residuals are larger; take their scale from your own fit. The compiler warns where the
 /// covariance is switched on.
 class Uncertainty {
 public:
@@ -121,7 +122,8 @@ public:
     /// `CC_ERR_INVALID_CONFIG`.
     [[deprecated(
         "the position covariance does not tell accurate corners from inaccurate ones; use one "
-        "constant, about 0.05 px per axis for the saddle-point refiner on real images")]]
+        "constant: the localization error of the saddle-point refiner is about 0.05 px per axis "
+        "on real images")]]
     static Uncertainty propagated(std::optional<float> noise_sigma = std::nullopt) noexcept {
         return Uncertainty(CC_UNCERTAINTY_PROPAGATED, noise_sigma);
     }
@@ -392,16 +394,30 @@ inline std::vector<Corner> detect(const std::uint8_t* pixels,
 /// `width * height` readable bytes. Throws `chess_corners::Error` on a
 /// non-`CC_OK` status, or `std::runtime_error` on an ABI-version mismatch.
 [[deprecated(
-    "it serves only the deprecated position covariance; to weight corners, use one constant, about "
-    "0.05 px per axis for the saddle-point refiner on real images")]]
+    "it serves only the deprecated position covariance; to weight corners, use one constant: the "
+    "localization error of the saddle-point refiner is about 0.05 px per axis on real images")]]
 inline std::optional<float> estimate_noise_sigma(const std::uint8_t* pixels,
                                                  std::uint32_t width,
                                                  std::uint32_t height) {
     check_abi();
     float sigma = 0.0f;
     std::uint32_t has_sigma = 0;
+    // The C function is deprecated too: warn the caller, not every file that
+    // includes this header.
+#if defined(_MSC_VER)
+#pragma warning(push)
+#pragma warning(disable : 4996)
+#elif defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#endif
     const cc_status status =
         cc_estimate_noise_sigma_u8(pixels, width, height, &sigma, &has_sigma);
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#elif defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
     if (status != CC_OK) {
         throw Error(status);
     }

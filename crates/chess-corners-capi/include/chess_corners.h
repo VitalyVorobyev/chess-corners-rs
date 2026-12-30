@@ -13,6 +13,15 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/* Marks a deprecated function; the compiler warns where it is called. */
+#if defined(_MSC_VER)
+#define CC_DEPRECATED(note) __declspec(deprecated(note))
+#elif defined(__GNUC__)
+#define CC_DEPRECATED(note) __attribute__((deprecated(note)))
+#else
+#define CC_DEPRECATED(note)
+#endif
+
 /**
  * Status returned by fallible entry points.
  *
@@ -92,8 +101,9 @@ typedef uint32_t cc_peak_fit_t;
  * Deprecated, with everything that serves it (`cc_covariance`, the
  * covariance and noise fields, `cc_estimate_noise_sigma_u8`): the position
  * covariance does not tell accurate corners from inaccurate ones. Use one
- * constant, about 0.05 px per axis for the saddle-point refiner on real
- * images.
+ * constant: the localization error of the saddle-point refiner is about
+ * 0.05 px per axis on real images. Reprojection residuals are larger; take
+ * their scale from your own fit.
  */
 typedef uint32_t cc_uncertainty_t;
 
@@ -567,6 +577,7 @@ void cc_result_free(struct cc_result *r);
  * - `pixels` must point to at least `width * height` readable bytes.
  * - `out_sigma` and `out_has_sigma` must point to writable values.
  */
+CC_DEPRECATED("it serves only the deprecated position covariance, see cc_uncertainty_t")
 enum cc_status cc_estimate_noise_sigma_u8(const uint8_t *pixels,
                                           uint32_t width,
                                           uint32_t height,

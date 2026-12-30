@@ -11,11 +11,15 @@ use crate::ChessError;
 /// refiners and the Radon peak fit) the same way. Corner positions are the
 /// same under every variant.
 ///
+/// The constant that replaces the covariance is the localization error alone.
+/// Reprojection residuals are larger, because they also hold target, lens and
+/// per-view error; take their scale from the residual RMS of your own fit.
+///
 /// In JSON: `"off"`, `{"propagated": {"noise": "estimate"}}` or
 /// `{"propagated": {"noise": {"known": 1.2}}}`.
 #[deprecated(
     since = "2.3.0",
-    note = "the position covariance does not tell accurate corners from inaccurate ones; use one constant, about 0.05 px per axis for the saddle-point refiner on real images"
+    note = "the position covariance does not tell accurate corners from inaccurate ones; use one constant: the localization error of the saddle-point refiner is about 0.05 px per axis on real images"
 )]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
@@ -60,7 +64,7 @@ pub enum Uncertainty {
 /// In JSON: `"estimate"` or `{"known": 1.2}`.
 #[deprecated(
     since = "2.3.0",
-    note = "it serves only the deprecated position covariance; to weight corners, use one constant, about 0.05 px per axis for the saddle-point refiner on real images"
+    note = "it serves only the deprecated position covariance; to weight corners, use one constant: the localization error of the saddle-point refiner is about 0.05 px per axis on real images"
 )]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]

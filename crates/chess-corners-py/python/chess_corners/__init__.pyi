@@ -52,8 +52,10 @@ class Uncertainty:
 
     .. deprecated:: 2.3.0
         The position covariance does not tell accurate corners from
-        inaccurate ones. Use one constant, about 0.05 px per axis for the
-        saddle-point refiner on real images. :meth:`propagated`, a config
+        inaccurate ones. Use one constant: the localization error of the
+        saddle-point refiner is about 0.05 px per axis on real images.
+        Reprojection residuals are larger; take their scale from your own
+        fit. :meth:`propagated`, a config
         that contains it, and reading an ``uncertainty``,
         ``position_covariance`` or ``noise_sigma`` attribute raise a
         ``DeprecationWarning``."""
@@ -63,7 +65,7 @@ class Uncertainty:
     @classmethod
     @deprecated(
         "the position covariance does not tell accurate corners from inaccurate ones; "
-        "use one constant, about 0.05 px per axis for the saddle-point refiner on real images"
+        "use one constant: the localization error of the saddle-point refiner is about 0.05 px per axis on real images"
     )
     def propagated(cls, noise_sigma: float | None = None) -> "Uncertainty": ...
     @property
@@ -290,7 +292,7 @@ class DetectorConfig:
     @property
     @deprecated(
         "the position covariance does not tell accurate corners from inaccurate ones; "
-        "use one constant, about 0.05 px per axis for the saddle-point refiner on real images"
+        "use one constant: the localization error of the saddle-point refiner is about 0.05 px per axis on real images"
     )
     def uncertainty(self) -> Uncertainty: ...
     @uncertainty.setter
@@ -348,7 +350,7 @@ class DetectorConfig:
     def with_merge_radius(self, radius: float) -> "DetectorConfig": ...
     @deprecated(
         "the position covariance does not tell accurate corners from inaccurate ones; "
-        "use one constant, about 0.05 px per axis for the saddle-point refiner on real images"
+        "use one constant: the localization error of the saddle-point refiner is about 0.05 px per axis on real images"
     )
     def with_uncertainty(self, uncertainty: Uncertainty) -> "DetectorConfig": ...
     def with_refiner(self, refiner: ImageRefiner) -> "DetectorConfig": ...
@@ -404,7 +406,7 @@ class Detections:
     @property
     @deprecated(
         "the position covariance does not tell accurate corners from inaccurate ones; "
-        "use one constant, about 0.05 px per axis for the saddle-point refiner on real images"
+        "use one constant: the localization error of the saddle-point refiner is about 0.05 px per axis on real images"
     )
     def position_covariance(self) -> np.ndarray:
         """``(N, 2, 2)`` float32 array of per-corner position covariance in px²

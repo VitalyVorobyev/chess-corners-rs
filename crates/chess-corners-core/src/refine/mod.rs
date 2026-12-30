@@ -29,7 +29,7 @@ pub use saddle_point::{SaddlePointConfig, SaddlePointRefiner};
 /// gray-level² in [`RefineResult::noise_covariance_per_unit_variance`]).
 #[deprecated(
     since = "2.3.0",
-    note = "it does not tell accurate corners from inaccurate ones; use one constant, about 0.05 px per axis for the saddle-point refiner on real images"
+    note = "it does not tell accurate corners from inaccurate ones; use one constant: the localization error of the saddle-point refiner is about 0.05 px per axis on real images"
 )]
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
@@ -238,7 +238,7 @@ impl RefineResult {
     /// `None` when the result carries no covariance.
     #[deprecated(
         since = "2.3.0",
-        note = "it does not tell accurate corners from inaccurate ones; use one constant, about 0.05 px per axis for the saddle-point refiner on real images"
+        note = "it does not tell accurate corners from inaccurate ones; use one constant: the localization error of the saddle-point refiner is about 0.05 px per axis on real images"
     )]
     #[inline]
     pub fn position_covariance(&self, noise_sigma: f32) -> Option<PositionCovariance> {
@@ -260,7 +260,7 @@ impl RefineResult {
     /// the refiner reports none (the default).
     #[deprecated(
         since = "2.3.0",
-        note = "it does not tell accurate corners from inaccurate ones; use one constant, about 0.05 px per axis for the saddle-point refiner on real images"
+        note = "it does not tell accurate corners from inaccurate ones; use one constant: the localization error of the saddle-point refiner is about 0.05 px per axis on real images"
     )]
     #[inline]
     pub fn noise_covariance_per_unit_variance(&self) -> Option<PositionCovariance> {
@@ -377,7 +377,7 @@ impl Refiner {
     /// refiner reports none. Refined positions are the same either way.
     #[deprecated(
         since = "2.3.0",
-        note = "the position covariance does not tell accurate corners from inaccurate ones; use one constant, about 0.05 px per axis for the saddle-point refiner on real images"
+        note = "the position covariance does not tell accurate corners from inaccurate ones; use one constant: the localization error of the saddle-point refiner is about 0.05 px per axis on real images"
     )]
     pub fn with_covariance(mut self, report: bool) -> Self {
         match &mut self {

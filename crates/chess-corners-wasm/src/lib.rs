@@ -301,8 +301,9 @@ impl ChessDetector {
     /// `applyConfig`.
     ///
     /// @deprecated The position covariance does not tell accurate corners from
-    /// inaccurate ones. Use one constant, about 0.05 px per axis for the
-    /// saddle-point refiner on real images.
+    /// inaccurate ones. Use one constant: the localization error of the
+    /// saddle-point refiner is about 0.05 px per axis on real images.
+    /// Reprojection residuals are larger; take their scale from your own fit.
     #[wasm_bindgen(js_name = positionCovariance)]
     pub fn position_covariance(&self) -> js_sys::Float32Array {
         let arr = js_sys::Float32Array::new_with_length(self.last_position_covariance.len() as u32);

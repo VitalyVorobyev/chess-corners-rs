@@ -259,7 +259,7 @@ pub trait DenseDetector: private::Sealed {
     /// ChESS.
     #[deprecated(
         since = "2.3.0",
-        note = "the position covariance does not tell accurate corners from inaccurate ones; use one constant, about 0.05 px per axis for the saddle-point refiner on real images"
+        note = "the position covariance does not tell accurate corners from inaccurate ones; use one constant: the localization error of the saddle-point refiner is about 0.05 px per axis on real images"
     )]
     fn attach_peak_covariance(
         &self,

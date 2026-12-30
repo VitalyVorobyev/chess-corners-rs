@@ -272,7 +272,7 @@ impl Detector {
     /// detection that returned an error.
     #[deprecated(
         since = "2.3.0",
-        note = "it serves only the deprecated position covariance; to weight corners, use one constant, about 0.05 px per axis for the saddle-point refiner on real images"
+        note = "it serves only the deprecated position covariance; to weight corners, use one constant: the localization error of the saddle-point refiner is about 0.05 px per axis on real images"
     )]
     pub fn last_noise_sigma(&self) -> Option<f32> {
         self.last_noise_sigma

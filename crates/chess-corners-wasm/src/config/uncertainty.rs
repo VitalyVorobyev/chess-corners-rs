@@ -25,8 +25,9 @@ use wasm_bindgen::prelude::*;
 /// `{"propagated": {"noise": {"known": 1.2}}}`.
 ///
 /// @deprecated The position covariance does not tell accurate corners from
-/// inaccurate ones. Use one constant, about 0.05 px per axis for the
-/// saddle-point refiner on real images.
+/// inaccurate ones. Use one constant: the localization error of the
+/// saddle-point refiner is about 0.05 px per axis on real images.
+/// Reprojection residuals are larger; take their scale from your own fit.
 #[wasm_bindgen]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Uncertainty {
@@ -47,8 +48,9 @@ impl Uncertainty {
     /// estimate when `sigma` is omitted.
     ///
     /// @deprecated The position covariance does not tell accurate corners from
-    /// inaccurate ones. Use one constant, about 0.05 px per axis for the
-    /// saddle-point refiner on real images.
+    /// inaccurate ones. Use one constant: the localization error of the
+    /// saddle-point refiner is about 0.05 px per axis on real images.
+    /// Reprojection residuals are larger; take their scale from your own fit.
     pub fn propagated(sigma: Option<f32>) -> Self {
         let noise = match sigma {
             Some(sigma) => RsNoiseLevel::Known(sigma),

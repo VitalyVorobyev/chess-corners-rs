@@ -142,7 +142,10 @@ sets, with the default saddle point:
 
 - It does not rank corners: Spearman −.005, .043, .024 and .036 on four public sets, .154 on the
   private ChArUco set that its floors were fitted on. Edge blur over contrast does better on average.
-- Its σ is 1.8–5.4 times too small, and 97–99% of the variance is the constant floor of 0.053 px.
+- σ has almost no spread: 97–99% of the variance is the constant floor of 0.053 px. That constant
+  alone does as well: against full held-out reprojection residuals, σ̂₀ is 1.81–5.36 for the
+  reported σ and 1.82–5.49 for the constant. Both are above 1 because those residuals also hold
+  target, lens and per-view error.
 - Center of mass ranks the wrong way on four of the five sets [#136]. Its model assumes that the
   centroid follows the corner with gain 1; real gains are .72–.91.
 - Weighting a calibration by it brought no gain, here [UQ-38] or in calibration-rs. In
@@ -150,10 +153,13 @@ sets, with the default saddle point:
 
 Rejected repairs: a floor proportional to the edge width, which did not transfer to other
 cameras; noise plus a constant floor [UQ-36]; floors refitted across cameras [UQ-37, UQ-44].
-What a user needs is one constant: image noise alone moves a saddle-point corner by .001–.01 px,
-and its own error is about 0.05 px per axis on real images.
+What a user needs is one constant: the localization error of the saddle point, about 0.05 px per
+axis. With per-view and target error removed as well (exploratory, not the rule fixed beforehand),
+σ̂₀ on all five sets is .69–1.40 for the constant and .68–1.35 for the reported σ. Image noise
+moves a corner by .001–.01 px at the noise of these sets (0.14–1.9 gray levels, high contrast).
+The scale of reprojection residuals comes from the user's own fit, not from this constant.
 Reopens only for a real rig with a noise σ above about 7 gray levels.
-Evidence for the model: [uncertainty-model](reference/uncertainty-model.md).
+Evidence: [held-out test on five sets](reference/uncertainty-model.md#held-out-test-on-five-real-sets).
 
 ### Accuracy tests need boards blurred before pixel sampling
 Blurring a finished rendering keeps the aliasing of its sharp edges. That aliasing is a
