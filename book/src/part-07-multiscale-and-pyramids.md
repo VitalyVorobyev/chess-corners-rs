@@ -84,13 +84,11 @@ branch on the strategy explicitly.
 
 The pyramid builder itself lives in the standalone
 `crates/box-image-pyramid` crate. The `chess-corners` facade depends on
-it for multiscale detection and re-exports the main configuration and
-buffer types (`PyramidParams`, `PyramidBuffers`, `ImageBuffer`) for
-convenience.
+it for multiscale detection and does not re-export its types: to build a
+pyramid of your own, add `box-image-pyramid` as a dependency.
 
 The builder is intentionally narrow: no color, no arbitrary scaling;
-just fixed 2x downsampling on `u8` grayscale images, with optional
-SIMD/`rayon` acceleration when `par_pyramid` is enabled.
+just fixed 2x downsampling on `u8` grayscale images.
 
 ### 7.1.1 Image views and buffers
 
@@ -140,6 +138,10 @@ An image pyramid is represented as:
   }
   ```
 
+  With pixel centres at whole coordinates, position \\(x\\) in a level is
+  \\((x + 0.5)/\mathrm{scale} - 0.5\\) in the base image: a pixel lies at
+  the centre of the block it averages. The same holds for \\(y\\).
+
 - `Pyramid<'a>` – a top‑down collection where `levels[0]` is
   the base image (scale 1.0), and subsequent levels are downsampled
   copies:
@@ -184,8 +186,8 @@ Typical usage:
 1. Construct a `PyramidBuffers` once, often using
    `PyramidBuffers::with_capacity(num_levels)` to pre‑reserve space.
 2. For each frame, call the pyramid builder with a base `ImageView`
-   and the same buffers. The code automatically resizes or reuses
-   internal buffers as needed.
+   and the same buffers. They are resized as needed and keep their
+   memory, so frames of alternating sizes do not allocate again.
 
 The [`Detector`](https://docs.rs/chess-corners) struct in the
 `chess-corners` facade owns a `PyramidBuffers` internally; building it
@@ -206,7 +208,8 @@ pub fn build_pyramid<'a>(
 
 It takes the base image as level 0, then repeatedly:
 
-1. halves the width and height (integer division by 2),
+1. halves the width and height (integer division by 2, so an odd last
+   row or column is dropped),
 2. checks against `min_size` and `num_levels`,
 3. ensures the appropriate buffer exists in `PyramidBuffers`,
 4. calls `downsample_2x_box` to fill the next level.
@@ -216,7 +219,7 @@ than `min_size`, the function returns a pyramid with no levels. The
 detector treats that like a pyramid with only the base level and runs
 single-scale ([§7.2.2](#722-multiscale-workflow-under-detectordetect)).
 
-### 7.1.5 Downsampling and feature combinations
+### 7.1.5 The downsampling kernel
 
 The downsampling kernel is a simple 2×2 **box filter**:
 
@@ -224,22 +227,19 @@ The downsampling kernel is a simple 2×2 **box filter**:
   source image (with a small rounding tweak to keep values in 0–255),
 - write the result into the next level’s `ImageBuffer`.
 
-Depending on features:
+The kernel is one plain loop that the compiler vectorizes, on stable Rust
+too. With the features `par_pyramid` and `rayon` together, a level of a
+million pixels or more is split over threads. Below that, threads range from
+about 13% faster to several times slower, depending on the machine. The
+result is the same bit for bit.
 
-- without `par_pyramid`, downsampling always uses the scalar
-  single-thread path even if `rayon` / `simd` are enabled elsewhere.
-- with `par_pyramid` but no `rayon`/`simd`, `downsample_2x_box_scalar`
-  runs in a single thread.
-- with `par_pyramid` + `simd`, `downsample_2x_box_simd` uses portable
-  SIMD to process multiple pixels at once.
-- with `par_pyramid` + `rayon`, `downsample_2x_box_parallel_scalar`
-  splits work over rows; with both `rayon` and `simd`,
-  `downsample_2x_box_parallel_simd` combines row-level parallelism with
-  SIMD inner loops.
-
-As with the core ChESS response, all paths are designed to produce
-identical results except for small rounding differences; they only
-differ in performance.
+Level \\(L\\) is therefore the average over blocks of
+\\(2^L \times 2^L\\) base pixels, apart from rounding to whole gray levels
+at each step. Such an average weakens fine periodic texture but does not
+remove it: stripes at 3/8 cycle per pixel appear in level 1 as stripes at
+1/8 cycle per input pixel, with 0.38 of their amplitude. If you use the
+pyramid on its own and need such texture suppressed, use a resampling crate
+with a wider kernel.
 
 ---
 

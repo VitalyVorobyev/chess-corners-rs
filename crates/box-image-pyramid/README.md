@@ -29,6 +29,29 @@ each 2x2 block with integer rounding:
 dst[x, y] = (p00 + p01 + p10 + p11 + 2) >> 2
 ```
 
+An odd last row or column is dropped.
+
+## Coordinates
+
+With pixel centres at whole coordinates, position `x` in a level corresponds to
+this position in the base image, and the same for `y`:
+
+```text
+x_base = (x + 0.5) / scale - 0.5
+```
+
+It is not `x / scale`: a pixel lies at the centre of the block it averages. The
+mapping also holds for odd sizes.
+
+## Aliasing
+
+Level `L` is the average over blocks of 2^L x 2^L base pixels, apart from rounding
+to whole gray levels at each step. Such an average weakens fine detail but does
+not remove it, and what is left shows up as a coarser pattern. For example,
+stripes at 3/8 cycle per pixel appear in level 1 as stripes at 1/8 cycle per
+input pixel, with 0.38 of their amplitude (-8 dB). If fine periodic texture must
+be suppressed, use a resampling crate with a wider kernel.
+
 ## Example
 
 ```rust
@@ -52,16 +75,18 @@ assert_eq!(pyramid.levels[3].img.width, 80);
 ```
 
 When processing a stream of frames, keep one `PyramidBuffers` around and reuse it.
-That avoids reallocating intermediate levels on every call.
+The buffers keep their memory when a frame gets smaller, so frames of alternating
+sizes do not allocate either.
 
 ## Feature Flags
 
-- `rayon`: enables rayon support
-- `simd`: enables portable-SIMD support
-- `par_pyramid`: turns on the accelerated pyramid downsampling paths
+- `rayon` and `par_pyramid` together: compute levels of a million pixels or more in
+  parallel. Only images above about 4 megapixels have such a level
 - `tracing`: emits tracing spans around pyramid construction
+- `simd`: no effect; will be removed in 3.0
 
-Without `par_pyramid`, the crate uses the scalar implementation.
+The default build is one plain loop that the compiler vectorizes, on stable Rust.
+All features give the same result.
 
 ## Performance
 
@@ -86,75 +111,28 @@ Notes:
 - The benchmark measures repeated pyramid construction on deterministic grayscale
   images. It is not a general image-resizing shootout.
 
-Example measurements from this repository's benchmark on `aarch64-apple-darwin`
-with this hardware/software setup:
-
-- Machine: MacBook Pro (`Mac16,8`)
-- SoC: Apple M4 Pro
-- CPU: 12 cores (8 performance + 4 efficiency)
-- Memory: 24 GB
-- Toolchain: `rustc 1.93.0-nightly (1be6b13be 2025-11-26)`
-- Target: `aarch64-apple-darwin`
-
-Measured timings:
+Medians of five benchmark runs with default features on an Apple M4 Pro
+(`aarch64-apple-darwin`, `rustc 1.103.0-nightly (6f5af70d5 2026-12-25)`), with
+other programs running:
 
 | Input | `box-image-pyramid` reused buffers | `box-image-pyramid` fresh buffers | `fast_image_resize` box | `resize` box | `image` triangle |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| 640x480 | 8.53 us | 10.72 us | 105.29 us | 320.59 us | 0.99 ms |
-| 1920x1080 | 41.71 us | 46.46 us | 621.47 us | 732.46 us | 6.77 ms |
-| 4032x3024 | 223.50 us | 248.51 us | 3.43 ms | 2.28 ms | 44.86 ms |
+| 640x480 | 5.04 us | 6.89 us | 95.2 us | 296 us | 0.874 ms |
+| 1920x1080 | 33.2 us | 37.4 us | 577 us | 880 us | 6.45 ms |
+| 4032x3024 | 210 us | 226 us | 3.29 ms | 2.53 ms | 43.2 ms |
 
-For this specific workload, `box-image-pyramid` is roughly:
+With reused buffers, `box-image-pyramid` is here:
 
-- 12x to 15x faster than `fast_image_resize`
-- 10x to 38x faster than `resize`
-- 45x to 100x faster than the allocating `image` baseline
+- 16x to 19x faster than `fast_image_resize`
+- 12x to 59x faster than `resize`
+- 173x to 206x faster than the allocating `image` baseline
 
-Reusing `PyramidBuffers` also saves about 11% to 26% versus constructing fresh
-buffers on every iteration.
+Reusing `PyramidBuffers` saves 7% to 27% of the time with fresh buffers.
 
-## Why The Gap Is So Large
-
-The short version: this crate does much less work per output pixel than a
-general-purpose resizer.
-
-`box-image-pyramid` is specialized for one hot path only:
-
-- one pixel type: `u8`
-- one channel: grayscale
-- one scale factor: exactly 1/2 in each dimension
-- one filter: exact 2x2 box average
-- one memory layout: dense row-major slices
-
-That lets the inner loop collapse to:
-
-- 4 byte loads
-- 4 `u8 -> u16` promotions
-- 3 additions
-- 1 rounding shift
-- 1 byte store
-
-There is no coefficient table lookup, no floating-point accumulation, no
-arbitrary support window, and no generic dispatch in the hot loop.
-
-By contrast, generic resize crates usually need to support:
-
-- arbitrary scale factors
-- many filter kernels
-- many pixel formats
-- arbitrary strides/layouts
-- consistent edge handling for the general case
-
-Even when configured with a box filter, those crates typically still run a
-generic separable resampling pipeline with coefficient application and wider
-accumulators. That is a more general algorithm, but it is also more arithmetic
-and more memory traffic than a fixed 2x pyramid kernel.
-
-So the large gap is not evidence that the other crates are poor implementations.
-It mainly reflects specialization:
-
-- this crate is optimized for exactly one pyramid operation
-- the others are optimized for general resizing problems
+The gap comes from specialization. This crate has one pixel type, one scale factor
+and one filter, so its loop is a few integer operations per pixel. The other crates
+support arbitrary scales, kernels and pixel formats, and run a general resampling
+pipeline even for a box filter.
 
 If your workload is "build a grayscale 2x pyramid every frame", this crate is a
 good fit. If you need arbitrary scaling, color formats, or higher-quality

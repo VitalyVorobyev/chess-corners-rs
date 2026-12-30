@@ -163,14 +163,12 @@
 //!   `image::GrayImage` integration.
 //! - `rayon` – parallelizes response computation over image rows, the
 //!   refinement of large corner sets, and the multiscale per-seed
-//!   refinement. Combine with `par_pyramid` to parallelize pyramid
-//!   downsampling as well.
+//!   refinement.
 //! - `simd` – explicit portable-SIMD response kernels (requires a nightly
 //!   compiler). Without it the compiler already vectorizes the ChESS
-//!   response, so measure before switching toolchains for it. Combine with
-//!   `par_pyramid` to SIMD-accelerate pyramid downsampling.
-//! - `par_pyramid` – opt-in gate for SIMD/`rayon` acceleration inside
-//!   the pyramid builder.
+//!   response, so measure before switching toolchains for it.
+//! - `par_pyramid` – together with `rayon`, builds the pyramid of images
+//!   above about 4 megapixels in parallel.
 //! - `tracing` – emits structured spans for multiscale detection,
 //!   suitable for use with `tracing-subscriber` or JSON tracing from
 //!   the CLI.

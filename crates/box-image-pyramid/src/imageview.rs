@@ -5,7 +5,9 @@
 /// `build_pyramid` without transferring ownership.
 ///
 /// Invariant: `data.len() == width * height`. The constructor
-/// [`ImageView::new`] enforces this and returns `None` on mismatch.
+/// [`ImageView::new`] enforces this and returns `None` on mismatch. The fields
+/// are public, so a struct literal or an assignment can break the invariant;
+/// `build_pyramid` can then panic.
 #[derive(Copy, Clone, Debug)]
 pub struct ImageView<'a> {
     /// Pixel data in row-major order. Row `y` starts at byte
@@ -66,8 +68,10 @@ impl ImageBuffer {
 
     /// Borrow this buffer as a non-owning [`ImageView`].
     ///
-    /// Panics if the internal invariant `data.len() == width * height`
-    /// is violated, which cannot happen through the public API.
+    /// # Panics
+    ///
+    /// Panics if `data.len() != width * height`. [`ImageBuffer::new`] sets
+    /// matching values; the fields are public, so a caller can change them.
     pub fn as_view(&self) -> ImageView<'_> {
         ImageView::new(self.width, self.height, &self.data).unwrap()
     }

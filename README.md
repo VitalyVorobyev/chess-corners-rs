@@ -217,7 +217,7 @@ names it.
 | `image` | `image::GrayImage` entry points, no image-format codecs |
 | `rayon` | Parallel response/refinement work |
 | `simd` | Explicit `std::simd` response kernels; nightly only. The ChESS response is vectorized without it |
-| `par_pyramid` | SIMD/Rayon paths inside `box-image-pyramid` |
+| `par_pyramid` | With `rayon`: parallel pyramid construction for images above about 4 megapixels |
 | `tracing` | Structured diagnostic spans |
 | `cli` | Builds the `chess-corners` binary |
 | `radon-sat-u32` | Uses `u32` Radon SATs, half the memory of the default `i64` |
