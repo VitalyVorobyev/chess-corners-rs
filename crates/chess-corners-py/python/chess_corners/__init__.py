@@ -26,6 +26,7 @@ from ._native import (
     ChessRing,
     ConfigError,
     DetectionParams,
+    DetectionReport,
     DetectionStrategy,
     Detector,
     DetectorConfig,
@@ -38,6 +39,8 @@ from ._native import (
     PeakFitMode,
     RadonConfig,
     SaddlePointConfig,
+    SearchReport,
+    SearchedResponse,
     UpscaleConfig,
     estimate_noise_sigma,
 )
@@ -88,6 +91,7 @@ __all__ = [
     "ChessRing",
     "ConfigError",
     "DetectionParams",
+    "DetectionReport",
     "DetectionStrategy",
     "Detector",
     "DetectorConfig",
@@ -100,6 +104,8 @@ __all__ = [
     "PeakFitMode",
     "RadonConfig",
     "SaddlePointConfig",
+    "SearchReport",
+    "SearchedResponse",
     "UpscaleConfig",
     "estimate_noise_sigma",
 ]

@@ -124,56 +124,62 @@ def test_detector_constructor_signature():
     )
 
 
-def test_radon_heatmap_shape_and_dtype():
+def test_detection_report_matches_detect():
+    img = _checkerboard(square_size=16, squares=20)
+    for preset in ("fast", "balanced", "thorough", "chess", "radon", "radon_multiscale"):
+        detector = chess_corners.Detector(getattr(chess_corners.DetectorConfig, preset)())
+        report = detector.detection_report(img)
+        assert report.corners == len(detector.detect(img)) > 0, preset
+        last = report.window_search or report.search
+        assert report.corners == last.found - report.merged_duplicates, preset
+        for search in filter(None, (report.search, report.window_search)):
+            removed = (
+                search.removed_isolated
+                + search.removed_not_saddle
+                + search.removed_by_refiner
+                + search.removed_below_frame_threshold
+            )
+            assert search.found == search.candidates - removed, preset
+        assert (report.window_search is not None) == (report.search.scale < 1 or preset == "radon_multiscale")
+        assert str(report).splitlines()[-1].split() == ["corners", str(report.corners)]
+
+
+def test_detection_report_on_a_blank_image():
+    report = chess_corners.Detector().detection_report(np.full((64, 80), 128, np.uint8))
+    assert (report.corners, report.search.candidates) == (0, 0)
+    assert (report.search.width, report.search.height) == (80, 64)
+    assert report.search.strongest_response < report.search.threshold
+
+
+def test_response_map_is_the_searched_one():
+    img = _checkerboard(square_size=16, squares=20)
+    for preset, scale, origin in (
+        ("fast", 0.5, 0.5),
+        ("balanced", 1.0, 0.0),
+        ("thorough", 2.0, -0.25),
+        ("radon", 2.0, 0.0),
+        ("radon_multiscale", 1.0, 0.5),
+    ):
+        detector = chess_corners.Detector(getattr(chess_corners.DetectorConfig, preset)())
+        response = detector.response_map(img)
+        assert (response.scale, response.origin) == (scale, origin), preset
+        assert response.map.dtype == np.float32
+        assert response.map.shape == tuple(int(n * scale) for n in img.shape), preset
+        search = detector.detection_report(img).search
+        assert search.strongest_response == response.map.max(), preset
+
+
+def test_deprecated_response_maps():
     img = _checkerboard(square_size=16, squares=8)
-    cfg = chess_corners.DetectorConfig.radon()
-
-    detector = chess_corners.Detector(cfg)
-    heatmap = detector.radon_heatmap(img)
-
-    upsample = max(1, min(2, cfg.strategy.radon.image_upsample))
-    assert heatmap.dtype == np.float32
-    assert heatmap.shape == (img.shape[0] * upsample, img.shape[1] * upsample)
-    assert float(heatmap.max()) > 0.0
-    assert float(heatmap.min()) >= 0.0
-
-
-def test_radon_heatmap_default_config():
-    img = _checkerboard(square_size=16, squares=8)
-
     detector = chess_corners.Detector()
-    heatmap = detector.radon_heatmap(img)
-
-    assert heatmap.dtype == np.float32
-    assert heatmap.ndim == 2
-    assert heatmap.shape[0] >= img.shape[0]
-    assert heatmap.shape[1] >= img.shape[1]
-
-
-def test_chess_response_shape_and_dtype():
-    img = _checkerboard(square_size=16, squares=8)
-    cfg = chess_corners.DetectorConfig.chess()
-
-    detector = chess_corners.Detector(cfg)
-    response = detector.chess_response(img)
-
-    # Unlike `radon_heatmap`, the ChESS response is computed at input
-    # resolution (no upscale stage applied), so the map matches the
-    # input shape exactly.
-    assert response.dtype == np.float32
-    assert response.shape == img.shape
-    assert float(response.max()) > 0.0
-
-
-def test_chess_response_default_config():
-    img = _checkerboard(square_size=16, squares=8)
-
-    detector = chess_corners.Detector()
-    response = detector.chess_response(img)
-
-    assert response.dtype == np.float32
-    assert response.ndim == 2
-    assert response.shape == img.shape
+    with pytest.warns(DeprecationWarning, match="response_map"):
+        response = detector.chess_response(img)
+    assert (response.dtype, response.shape) == (np.float32, img.shape)
+    assert response.max() > 0.0
+    with pytest.warns(DeprecationWarning, match="response_map"):
+        heatmap = detector.radon_heatmap(img)
+    assert (heatmap.dtype, heatmap.shape) == (np.float32, (2 * img.shape[0], 2 * img.shape[1]))
+    assert heatmap.max() > 0.0
 
 
 def test_typed_config_passes_through_ffi_directly():

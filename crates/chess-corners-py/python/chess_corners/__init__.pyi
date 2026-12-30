@@ -439,22 +439,146 @@ class Detector:
     def detect(self, image: np.ndarray) -> Detections: ...
     def config(self) -> DetectorConfig: ...
     def apply_config(self, cfg: DetectorConfig | None) -> None: ...
+    def detection_report(self, image: np.ndarray) -> DetectionReport:
+        """Detect corners in ``image`` and report how many candidates there
+        were, and how many each stage dropped. ``print()`` the result."""
+        ...
+    def response_map(self, image: np.ndarray) -> SearchedResponse:
+        """The response map the detector searches in ``image``: ChESS or Radon,
+        at the resolution the config searches."""
+        ...
+    @deprecated("use Detector.response_map(), the map the detector searches")
     def chess_response(self, image: np.ndarray) -> np.ndarray:
-        """Return the intermediate dense ChESS response map.
+        """The ChESS response at input resolution, whatever the config searches.
 
-        Opt-in diagnostic evidence for debugging and visualization —
-        the per-pixel ChESS response computed internally — not part of
-        the normal detection result returned by :meth:`detect`.
-        """
+        .. deprecated:: 2.3.0
+            Use :meth:`response_map`. Raises a ``DeprecationWarning``."""
         ...
+    @deprecated("use Detector.response_map(), the map the detector searches")
     def radon_heatmap(self, image: np.ndarray) -> np.ndarray:
-        """Return the intermediate dense Radon-response heatmap.
+        """The Radon response, whatever the strategy and pyramid of the config.
 
-        Opt-in diagnostic evidence for debugging and visualization —
-        the per-pixel Radon response computed internally — not part of
-        the normal detection result returned by :meth:`detect`.
-        """
+        .. deprecated:: 2.3.0
+            Use :meth:`response_map`. Raises a ``DeprecationWarning``."""
         ...
+
+# ---------------------------------------------------------------------------
+# Diagnostics
+# ---------------------------------------------------------------------------
+
+class DetectionReport:
+    """What one detection did, stage by stage. ``str()`` gives a table.
+
+    ``corners`` is the ``found`` of the last search less
+    ``merged_duplicates``."""
+
+    @property
+    def search(self) -> SearchReport:
+        """The search of the whole image. With a pyramid it runs on the
+        smallest level, and what it finds only says where ``window_search``
+        looks."""
+        ...
+    @property
+    def window_search(self) -> SearchReport | None:
+        """The search at full resolution, in a window around each corner that
+        ``search`` found. ``None`` without a pyramid, when the image is too
+        small for one, and when ``search`` found nothing. Neighbouring windows
+        overlap, so it may count a corner more than once."""
+        ...
+    @property
+    def merged_duplicates(self) -> int:
+        """Corners dropped because a stronger one lies within ``merge_radius``."""
+        ...
+    @property
+    def corners(self) -> int:
+        """Corners the detector returns."""
+        ...
+    def __str__(self) -> str: ...
+    def __repr__(self) -> str: ...
+
+class SearchReport:
+    """One search for corners in a response map. ``found`` is ``candidates``
+    less the four ``removed_*`` counts."""
+
+    @property
+    def width(self) -> int:
+        """Width of the searched response map, in pixels."""
+        ...
+    @property
+    def height(self) -> int:
+        """Height of the searched response map, in pixels."""
+        ...
+    @property
+    def scale(self) -> float:
+        """Pixels of the searched map per input pixel: below 1 with a pyramid,
+        above 1 with ``upscale`` and with Radon's ``image_upsample``."""
+        ...
+    @property
+    def strongest_response(self) -> float:
+        """The strongest response anywhere in the map. When it is above the
+        threshold without any candidate, it lies too close to the image
+        border."""
+        ...
+    @property
+    def threshold(self) -> float:
+        """The response a candidate must exceed: the config's ``threshold``
+        with ChESS, that fraction of the strongest response with Radon."""
+        ...
+    @property
+    def candidates(self) -> int:
+        """Local maxima of the response above the threshold."""
+        ...
+    @property
+    def removed_isolated(self) -> int:
+        """Candidates dropped because fewer than ``detection.min_cluster_size``
+        neighbours have a positive response."""
+        ...
+    @property
+    def removed_not_saddle(self) -> int:
+        """Radon candidates dropped because the image around them is an edge
+        and not a corner. Always 0 for ChESS."""
+        ...
+    @property
+    def removed_by_refiner(self) -> int:
+        """ChESS candidates dropped because the refiner found no corner there.
+        Always 0 for Radon."""
+        ...
+    @property
+    def removed_below_frame_threshold(self) -> int:
+        """Radon corners dropped because they passed the threshold of their
+        window but not that of the whole image. Always 0 for ChESS and without
+        a pyramid."""
+        ...
+    @property
+    def found(self) -> int:
+        """Candidates that are left."""
+        ...
+    @property
+    def at_fallback_position(self) -> int:
+        """How many of ``found`` the image refiner did not place, because it
+        rejected them or did not converge. Their position is less accurate."""
+        ...
+    def __str__(self) -> str: ...
+    def __repr__(self) -> str: ...
+
+class SearchedResponse:
+    """The response map a detector searches, and where its pixels lie on the
+    input image: map position ``p`` is input position ``origin + p / scale``,
+    in x and in y."""
+
+    @property
+    def map(self) -> np.ndarray:
+        """``(H, W)`` float32 array of the response."""
+        ...
+    @property
+    def scale(self) -> float:
+        """Pixels of the map per input pixel."""
+        ...
+    @property
+    def origin(self) -> float:
+        """Input coordinate, in x and in y, of the map's pixel 0."""
+        ...
+    def __repr__(self) -> str: ...
 
 @deprecated("it serves only the deprecated position covariance")
 def estimate_noise_sigma(image: np.ndarray) -> Optional[float]:

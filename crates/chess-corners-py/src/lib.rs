@@ -7,13 +7,14 @@
 //! reusable buffers.
 
 mod config;
+mod diagnostics;
 
 use ::chess_corners as chess_corners_rs;
 use numpy::{
     ndarray::{Array1, Array2, Array3},
     IntoPyArray, PyReadonlyArray2,
 };
-use pyo3::exceptions::{PyTypeError, PyValueError};
+use pyo3::exceptions::{PyDeprecationWarning, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyModule};
 
@@ -22,21 +23,30 @@ use crate::config::{
     DetectionStrategy, DetectorConfig, ImageRefiner, MultiscaleConfig, OnRefinerReject,
     OrientationMethod, PeakFitMode, RadonConfig, SaddlePointConfig, Uncertainty, UpscaleConfig,
 };
+use crate::diagnostics::{to_array, DetectionReport, SearchReport, SearchedResponse};
 
-fn extract_image<'py>(
-    image: &Bound<'py, PyAny>,
-) -> PyResult<(PyReadonlyArray2<'py, u8>, usize, usize)> {
+/// Run `f` on the pixels, width and height of `image`, a C-contiguous `uint8`
+/// array of shape `(H, W)`, without the GIL.
+fn with_image<T: Send>(
+    image: &Bound<'_, PyAny>,
+    f: impl FnOnce(&[u8], u32, u32) -> Result<T, chess_corners_rs::ChessError> + Send,
+) -> PyResult<T> {
     let array = image
         .extract::<PyReadonlyArray2<u8>>()
         .map_err(|_| PyTypeError::new_err("image must be a uint8 numpy array of shape (H, W)"))?;
     let view = array.as_array();
-    if !view.is_standard_layout() {
-        return Err(PyValueError::new_err(
-            "image must be a C-contiguous uint8 array of shape (H, W)",
-        ));
-    }
+    let pixels = view.as_slice().ok_or_else(|| {
+        PyValueError::new_err("image must be a C-contiguous uint8 array of shape (H, W)")
+    })?;
     let (height, width) = view.dim();
-    Ok((array, height, width))
+    let width =
+        u32::try_from(width).map_err(|_| PyValueError::new_err("image width exceeds u32::MAX"))?;
+    let height = u32::try_from(height)
+        .map_err(|_| PyValueError::new_err("image height exceeds u32::MAX"))?;
+    image
+        .py()
+        .detach(|| f(pixels, width, height))
+        .map_err(|e| PyValueError::new_err(e.to_string()))
 }
 
 /// Detected chessboard corners with per-corner response and optional axis orientation.
@@ -279,21 +289,8 @@ impl Detector {
     /// with named array fields. `image` must be a C-contiguous `uint8` array
     /// of shape `(H, W)`.
     #[allow(deprecated)]
-    fn detect<'py>(&mut self, py: Python<'py>, image: &Bound<'py, PyAny>) -> PyResult<Detections> {
-        let (array, height, width) = extract_image(image)?;
-        let view = array.as_array();
-        let slice = view.as_slice().ok_or_else(|| {
-            PyValueError::new_err("image must be a C-contiguous uint8 array of shape (H, W)")
-        })?;
-
-        let width_u32 = u32::try_from(width)
-            .map_err(|_| PyValueError::new_err("image width exceeds u32::MAX"))?;
-        let height_u32 = u32::try_from(height)
-            .map_err(|_| PyValueError::new_err("image height exceeds u32::MAX"))?;
-
-        let corners = py
-            .detach(|| self.inner.detect_u8(slice, width_u32, height_u32))
-            .map_err(|e| PyValueError::new_err(e.to_string()))?;
+    fn detect(&mut self, py: Python<'_>, image: &Bound<'_, PyAny>) -> PyResult<Detections> {
+        let corners = with_image(image, |img, w, h| self.inner.detect_u8(img, w, h))?;
         build_detections(py, corners, self.inner.last_noise_sigma())
     }
 
@@ -319,74 +316,52 @@ impl Detector {
             .map_err(|e| ConfigError::new_err(e.to_string()))
     }
 
-    /// Return the intermediate dense ChESS response map for an image.
-    ///
-    /// This exposes the per-pixel ChESS response that the detector
-    /// computes internally as opt-in diagnostic evidence for debugging
-    /// and visualization. It is not part of the normal detection result
-    /// returned by `detect`.
-    fn chess_response<'py>(
-        &mut self,
-        py: Python<'py>,
-        image: &Bound<'py, PyAny>,
-    ) -> PyResult<Py<PyAny>> {
-        let (array, height, width) = extract_image(image)?;
-        let view = array.as_array();
-        let slice = view.as_slice().ok_or_else(|| {
-            PyValueError::new_err("image must be a C-contiguous uint8 array of shape (H, W)")
-        })?;
-
-        let width_u32 = u32::try_from(width)
-            .map_err(|_| PyValueError::new_err("image width exceeds u32::MAX"))?;
-        let height_u32 = u32::try_from(height)
-            .map_err(|_| PyValueError::new_err("image height exceeds u32::MAX"))?;
-
-        let map = py
-            .detach(|| {
-                self.inner
-                    .diagnostics()
-                    .chess_response_u8(slice, width_u32, height_u32)
-            })
-            .map_err(|e: chess_corners_rs::ChessError| PyValueError::new_err(e.to_string()))?;
-
-        let arr = Array2::from_shape_vec((map.height(), map.width()), map.data().to_vec())
-            .map_err(|_| PyValueError::new_err("failed to build response array"))?;
-        Ok(arr.into_pyarray(py).into_any().unbind())
+    /// Detect corners in `image` and return a [`DetectionReport`]: how many
+    /// candidates there were, and how many each stage dropped.
+    fn detection_report(&self, image: &Bound<'_, PyAny>) -> PyResult<DetectionReport> {
+        with_image(image, |img, w, h| {
+            self.inner.diagnostics().report_u8(img, w, h)
+        })
+        .map(DetectionReport)
     }
 
-    /// Return the intermediate dense Radon-response heatmap for an image.
-    ///
-    /// This exposes the per-pixel Radon response that the detector
-    /// computes internally as opt-in diagnostic evidence for debugging
-    /// and visualization. It is not part of the normal detection result
-    /// returned by `detect`.
-    fn radon_heatmap<'py>(
-        &mut self,
-        py: Python<'py>,
-        image: &Bound<'py, PyAny>,
-    ) -> PyResult<Py<PyAny>> {
-        let (array, height, width) = extract_image(image)?;
-        let view = array.as_array();
-        let slice = view.as_slice().ok_or_else(|| {
-            PyValueError::new_err("image must be a C-contiguous uint8 array of shape (H, W)")
+    /// The response map the detector searches in `image`, as a
+    /// [`SearchedResponse`].
+    fn response_map(&self, py: Python<'_>, image: &Bound<'_, PyAny>) -> PyResult<SearchedResponse> {
+        let response = with_image(image, |img, w, h| {
+            self.inner.diagnostics().response_map_u8(img, w, h)
         })?;
+        Ok(SearchedResponse::new(py, response))
+    }
 
-        let width_u32 = u32::try_from(width)
-            .map_err(|_| PyValueError::new_err("image width exceeds u32::MAX"))?;
-        let height_u32 = u32::try_from(height)
-            .map_err(|_| PyValueError::new_err("image height exceeds u32::MAX"))?;
+    /// Deprecated: use `response_map()`. The ChESS response at input
+    /// resolution, whatever the config searches.
+    #[pyo3(warn(
+        message = "Detector.chess_response() is deprecated: use Detector.response_map(), the map \
+                   the detector searches",
+        category = PyDeprecationWarning
+    ))]
+    #[allow(deprecated)]
+    fn chess_response(&self, py: Python<'_>, image: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+        let map = with_image(image, |img, w, h| {
+            self.inner.diagnostics().chess_response_u8(img, w, h)
+        })?;
+        Ok(to_array(&map).into_pyarray(py).into_any().unbind())
+    }
 
-        let map = py
-            .detach(|| {
-                self.inner
-                    .diagnostics()
-                    .radon_heatmap_u8(slice, width_u32, height_u32)
-            })
-            .map_err(|e: chess_corners_rs::ChessError| PyValueError::new_err(e.to_string()))?;
-
-        let arr = Array2::from_shape_vec((map.height(), map.width()), map.data().to_vec())
-            .map_err(|_| PyValueError::new_err("failed to build heatmap array"))?;
-        Ok(arr.into_pyarray(py).into_any().unbind())
+    /// Deprecated: use `response_map()`. The Radon response, whatever the
+    /// strategy and pyramid of the config.
+    #[pyo3(warn(
+        message = "Detector.radon_heatmap() is deprecated: use Detector.response_map(), the map \
+                   the detector searches",
+        category = PyDeprecationWarning
+    ))]
+    #[allow(deprecated)]
+    fn radon_heatmap(&self, py: Python<'_>, image: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+        let map = with_image(image, |img, w, h| {
+            self.inner.diagnostics().radon_heatmap_u8(img, w, h)
+        })?;
+        Ok(to_array(&map).into_pyarray(py).into_any().unbind())
     }
 }
 
@@ -403,17 +378,7 @@ impl Detector {
 #[allow(deprecated)]
 fn estimate_noise_sigma(py: Python<'_>, image: &Bound<'_, PyAny>) -> PyResult<Option<f32>> {
     warn_deprecated(py)?;
-    let (array, height, width) = extract_image(image)?;
-    let view = array.as_array();
-    let slice = view.as_slice().ok_or_else(|| {
-        PyValueError::new_err("image must be a C-contiguous uint8 array of shape (H, W)")
-    })?;
-    let width_u32 =
-        u32::try_from(width).map_err(|_| PyValueError::new_err("image width exceeds u32::MAX"))?;
-    let height_u32 = u32::try_from(height)
-        .map_err(|_| PyValueError::new_err("image height exceeds u32::MAX"))?;
-    py.detach(|| chess_corners_rs::estimate_noise_sigma_u8(slice, width_u32, height_u32))
-        .map_err(|e| PyValueError::new_err(e.to_string()))
+    with_image(image, chess_corners_rs::estimate_noise_sigma_u8)
 }
 
 #[pymodule(name = "_native")]
@@ -421,6 +386,9 @@ fn native_module(py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("ConfigError", py.get_type::<ConfigError>())?;
 
     m.add_class::<Detections>()?;
+    m.add_class::<DetectionReport>()?;
+    m.add_class::<SearchReport>()?;
+    m.add_class::<SearchedResponse>()?;
     m.add_class::<ChessRing>()?;
     m.add_class::<OnRefinerReject>()?;
     m.add_class::<PeakFitMode>()?;

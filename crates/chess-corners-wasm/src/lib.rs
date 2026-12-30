@@ -42,10 +42,10 @@
 //! properties affect the configuration.
 
 pub mod config;
+mod diagnostics;
 
 use chess_corners::{
-    diagnostics::{radon_heatmap_u8, ResponseMap},
-    Detector as RsDetector, DetectorConfig as RsDetectorConfig,
+    diagnostics::ResponseMap, Detector as RsDetector, DetectorConfig as RsDetectorConfig,
 };
 use wasm_bindgen::prelude::*;
 
@@ -54,6 +54,7 @@ pub use crate::config::{
     ImageRefiner, MultiscaleConfig, OnRefinerReject, OrientationMethod, PeakFitMode, RadonConfig,
     SaddlePointConfig, Uncertainty, UpscaleConfig,
 };
+pub use crate::diagnostics::{DetectionReport, SearchReport, SearchedResponse};
 
 /// Default detector configuration as a JSON string, in the same shape as
 /// `schemas/detector_config.json` (the serde shape of
@@ -352,23 +353,75 @@ impl ChessDetector {
         self.detect_rgba(pixels, width, height)
     }
 
-    // ---- Diagnostics: response map ----
-    //
-    // The `diagnostics_*` methods below are opt-in diagnostics. They
-    // expose intermediate detector data — raw response maps and Radon
-    // heatmaps — for debugging and visualization (e.g. rendering a
-    // heatmap onto a canvas). They are *not* part of the normal
-    // detection result; the primary output is the `Float32Array`
-    // returned by `detect` / `detect_rgba`.
+    // ---- Diagnostics ----
 
-    /// Compute the raw ChESS response map from grayscale pixels.
+    /// Detect corners in grayscale pixels and report how many candidates there
+    /// were, and how many each stage dropped. Throws if the buffer length does
+    /// not match `width * height`.
+    #[wasm_bindgen(js_name = diagnosticsReport)]
+    pub fn diagnostics_report(
+        &self,
+        pixels: &[u8],
+        width: u32,
+        height: u32,
+    ) -> Result<DetectionReport, JsValue> {
+        self.inner
+            .diagnostics()
+            .report_u8(pixels, width, height)
+            .map(DetectionReport)
+            .map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    /// `diagnosticsReport` for RGBA pixels (e.g. from canvas `getImageData`).
+    /// Throws if the buffer length does not match `4 * width * height`.
+    #[wasm_bindgen(js_name = diagnosticsReportRgba)]
+    pub fn diagnostics_report_rgba(
+        &self,
+        pixels: &[u8],
+        width: u32,
+        height: u32,
+    ) -> Result<DetectionReport, JsValue> {
+        let gray = rgba_to_gray(pixels, width, height).map_err(JsValue::from)?;
+        self.diagnostics_report(&gray, width, height)
+    }
+
+    /// The response map the detector searches in grayscale pixels: ChESS or
+    /// Radon, at the resolution the config searches. Throws if the buffer
+    /// length does not match `width * height`.
+    #[wasm_bindgen(js_name = diagnosticsResponseMap)]
+    pub fn diagnostics_response_map(
+        &self,
+        pixels: &[u8],
+        width: u32,
+        height: u32,
+    ) -> Result<SearchedResponse, JsValue> {
+        self.inner
+            .diagnostics()
+            .response_map_u8(pixels, width, height)
+            .map(SearchedResponse)
+            .map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    /// `diagnosticsResponseMap` for RGBA pixels (e.g. from canvas
+    /// `getImageData`). Throws if the buffer length does not match
+    /// `4 * width * height`.
+    #[wasm_bindgen(js_name = diagnosticsResponseMapRgba)]
+    pub fn diagnostics_response_map_rgba(
+        &self,
+        pixels: &[u8],
+        width: u32,
+        height: u32,
+    ) -> Result<SearchedResponse, JsValue> {
+        let gray = rgba_to_gray(pixels, width, height).map_err(JsValue::from)?;
+        self.diagnostics_response_map(&gray, width, height)
+    }
+
+    // ---- Deprecated: maps the detector does not always search ----
+
+    /// The ChESS response at input resolution, whatever the config searches.
     ///
-    /// Opt-in diagnostic: this is intermediate detector data for
-    /// debugging and visualization, not part of the normal detection
-    /// result (use `detect` / `detect_rgba` for that).
-    ///
-    /// Returns a `Float32Array` in row-major order (width x height). Throws
-    /// if the buffer length does not match `width * height`.
+    /// @deprecated Use `diagnosticsResponseMap`.
+    #[allow(deprecated)]
     pub fn diagnostics_response(
         &mut self,
         pixels: &[u8],
@@ -386,7 +439,9 @@ impl ChessDetector {
         Ok(arr)
     }
 
-    /// Camel-case alias for JavaScript callers.
+    /// The ChESS response at input resolution, whatever the config searches.
+    ///
+    /// @deprecated Use `diagnosticsResponseMap`.
     #[wasm_bindgen(js_name = diagnosticsResponse)]
     pub fn diagnostics_response_alias(
         &mut self,
@@ -397,11 +452,9 @@ impl ChessDetector {
         self.diagnostics_response(pixels, width, height)
     }
 
-    /// Compute the response map from RGBA pixels.
+    /// `diagnosticsResponse` for RGBA pixels.
     ///
-    /// Opt-in diagnostic: intermediate detector data for debugging and
-    /// visualization, not part of the normal detection result. Throws if the
-    /// buffer length does not match `4 * width * height`.
+    /// @deprecated Use `diagnosticsResponseMapRgba`.
     pub fn diagnostics_response_rgba(
         &mut self,
         pixels: &[u8],
@@ -412,7 +465,9 @@ impl ChessDetector {
         self.diagnostics_response(&gray, width, height)
     }
 
-    /// Camel-case alias for JavaScript callers.
+    /// `diagnosticsResponse` for RGBA pixels.
+    ///
+    /// @deprecated Use `diagnosticsResponseMapRgba`.
     #[wasm_bindgen(js_name = diagnosticsResponseRgba)]
     pub fn diagnostics_response_rgba_alias(
         &mut self,
@@ -423,58 +478,51 @@ impl ChessDetector {
         self.diagnostics_response_rgba(pixels, width, height)
     }
 
-    /// Width of the last computed response map.
+    /// Width of the last `diagnosticsResponse` map.
     ///
-    /// Opt-in diagnostic: companion accessor for `diagnostics_response`.
+    /// @deprecated Use `width` of the `diagnosticsResponseMap` result.
     pub fn diagnostics_response_width(&self) -> u32 {
         self.last_response.as_ref().map_or(0, |r| r.width() as u32)
     }
 
-    /// Camel-case alias for JavaScript callers.
+    /// Width of the last `diagnosticsResponse` map.
+    ///
+    /// @deprecated Use `width` of the `diagnosticsResponseMap` result.
     #[wasm_bindgen(js_name = diagnosticsResponseWidth)]
     pub fn diagnostics_response_width_alias(&self) -> u32 {
         self.diagnostics_response_width()
     }
 
-    /// Height of the last computed response map.
+    /// Height of the last `diagnosticsResponse` map.
     ///
-    /// Opt-in diagnostic: companion accessor for `diagnostics_response`.
+    /// @deprecated Use `height` of the `diagnosticsResponseMap` result.
     pub fn diagnostics_response_height(&self) -> u32 {
         self.last_response.as_ref().map_or(0, |r| r.height() as u32)
     }
 
-    /// Camel-case alias for JavaScript callers.
+    /// Height of the last `diagnosticsResponse` map.
+    ///
+    /// @deprecated Use `height` of the `diagnosticsResponseMap` result.
     #[wasm_bindgen(js_name = diagnosticsResponseHeight)]
     pub fn diagnostics_response_height_alias(&self) -> u32 {
         self.diagnostics_response_height()
     }
 
-    // ---- Diagnostics: Radon heatmap ----
-
-    /// Compute the whole-image Radon detector heatmap from grayscale
-    /// pixels.
+    /// The Radon response at `upscale * imageUpsample` pixels per input pixel,
+    /// whatever the strategy and pyramid of the config.
     ///
-    /// Opt-in diagnostic: intermediate detector data for debugging and
-    /// visualization, not part of the normal detection result.
-    ///
-    /// Returns the dense `(max_α S_α − min_α S_α)²` Radon response as a
-    /// row-major `Float32Array` at *working resolution* — that is,
-    /// `width * upscale * radon_image_upsample` by the same in `y`.
-    /// Use [`Self::diagnostics_radon_heatmap_width`] /
-    /// [`Self::diagnostics_radon_heatmap_height`] to get the actual
-    /// dimensions, and [`Self::diagnostics_radon_heatmap_scale`] for the
-    /// working-to-input scale factor.
-    ///
-    /// Honours the current detector configuration. The active strategy
-    /// does not need to be Radon to call this — the heatmap is always
-    /// computable from the current effective Radon params.
+    /// @deprecated Use `diagnosticsResponseMap`.
+    #[allow(deprecated)]
     pub fn diagnostics_radon_heatmap(
         &mut self,
         pixels: &[u8],
         width: u32,
         height: u32,
     ) -> Result<js_sys::Float32Array, JsValue> {
-        let resp = radon_heatmap_u8(pixels, width, height, self.inner.config())
+        let resp = self
+            .inner
+            .diagnostics()
+            .radon_heatmap_u8(pixels, width, height)
             .map_err(|e| JsValue::from_str(&e.to_string()))?;
         let arr = js_sys::Float32Array::new_with_length(resp.data().len() as u32);
         arr.copy_from(resp.data());
@@ -494,7 +542,10 @@ impl ChessDetector {
         Ok(arr)
     }
 
-    /// Camel-case alias for JavaScript callers.
+    /// The Radon response at `upscale * imageUpsample` pixels per input pixel,
+    /// whatever the strategy and pyramid of the config.
+    ///
+    /// @deprecated Use `diagnosticsResponseMap`.
     #[wasm_bindgen(js_name = diagnosticsRadonHeatmap)]
     pub fn diagnostics_radon_heatmap_alias(
         &mut self,
@@ -505,11 +556,9 @@ impl ChessDetector {
         self.diagnostics_radon_heatmap(pixels, width, height)
     }
 
-    /// Compute the Radon heatmap from RGBA pixels (e.g. from canvas
-    /// `getImageData`). Converts to grayscale internally.
+    /// `diagnosticsRadonHeatmap` for RGBA pixels.
     ///
-    /// Opt-in diagnostic: intermediate detector data for debugging and
-    /// visualization, not part of the normal detection result.
+    /// @deprecated Use `diagnosticsResponseMapRgba`.
     pub fn diagnostics_radon_heatmap_rgba(
         &mut self,
         pixels: &[u8],
@@ -520,7 +569,9 @@ impl ChessDetector {
         self.diagnostics_radon_heatmap(&gray, width, height)
     }
 
-    /// Camel-case alias for JavaScript callers.
+    /// `diagnosticsRadonHeatmap` for RGBA pixels.
+    ///
+    /// @deprecated Use `diagnosticsResponseMapRgba`.
     #[wasm_bindgen(js_name = diagnosticsRadonHeatmapRgba)]
     pub fn diagnostics_radon_heatmap_rgba_alias(
         &mut self,
@@ -531,58 +582,52 @@ impl ChessDetector {
         self.diagnostics_radon_heatmap_rgba(pixels, width, height)
     }
 
-    /// Width of the last computed Radon heatmap (working resolution).
+    /// Width of the last `diagnosticsRadonHeatmap` map.
     ///
-    /// Opt-in diagnostic: companion accessor for
-    /// `diagnostics_radon_heatmap`.
+    /// @deprecated Use `width` of the `diagnosticsResponseMap` result.
     pub fn diagnostics_radon_heatmap_width(&self) -> u32 {
         self.last_radon_response
             .as_ref()
             .map_or(0, |r| r.width() as u32)
     }
 
-    /// Camel-case alias for JavaScript callers.
+    /// Width of the last `diagnosticsRadonHeatmap` map.
+    ///
+    /// @deprecated Use `width` of the `diagnosticsResponseMap` result.
     #[wasm_bindgen(js_name = diagnosticsRadonHeatmapWidth)]
     pub fn diagnostics_radon_heatmap_width_alias(&self) -> u32 {
         self.diagnostics_radon_heatmap_width()
     }
 
-    /// Height of the last computed Radon heatmap (working resolution).
+    /// Height of the last `diagnosticsRadonHeatmap` map.
     ///
-    /// Opt-in diagnostic: companion accessor for
-    /// `diagnostics_radon_heatmap`.
+    /// @deprecated Use `height` of the `diagnosticsResponseMap` result.
     pub fn diagnostics_radon_heatmap_height(&self) -> u32 {
         self.last_radon_response
             .as_ref()
             .map_or(0, |r| r.height() as u32)
     }
 
-    /// Camel-case alias for JavaScript callers.
+    /// Height of the last `diagnosticsRadonHeatmap` map.
+    ///
+    /// @deprecated Use `height` of the `diagnosticsResponseMap` result.
     #[wasm_bindgen(js_name = diagnosticsRadonHeatmapHeight)]
     pub fn diagnostics_radon_heatmap_height_alias(&self) -> u32 {
         self.diagnostics_radon_heatmap_height()
     }
 
-    /// Working-to-input scale factor for the last computed Radon heatmap.
+    /// Map pixels per input pixel of the last `diagnosticsRadonHeatmap` map,
+    /// `0` before the first.
     ///
-    /// Opt-in diagnostic: companion accessor for
-    /// `diagnostics_radon_heatmap`.
-    ///
-    /// Multiply input-pixel coordinates by this factor to land on the
-    /// corresponding heatmap pixel; divide heatmap-pixel coordinates by
-    /// it to recover input pixels. Equals
-    /// `upscale_factor * radon_image_upsample` (clamped to the
-    /// supported range) **as it was at the time of the last
-    /// `diagnostics_radon_heatmap` call** — mutating the detector's
-    /// upscale or the Radon image_upsample afterwards does not change
-    /// this value, so the trio of width / height / scale stays
-    /// consistent for overlay alignment. Returns `0` if no heatmap has
-    /// been computed yet.
+    /// @deprecated Use `scale` of the `diagnosticsResponseMap` result.
     pub fn diagnostics_radon_heatmap_scale(&self) -> u32 {
         self.last_radon_scale
     }
 
-    /// Camel-case alias for JavaScript callers.
+    /// Map pixels per input pixel of the last `diagnosticsRadonHeatmap` map,
+    /// `0` before the first.
+    ///
+    /// @deprecated Use `scale` of the `diagnosticsResponseMap` result.
     #[wasm_bindgen(js_name = diagnosticsRadonHeatmapScale)]
     pub fn diagnostics_radon_heatmap_scale_alias(&self) -> u32 {
         self.diagnostics_radon_heatmap_scale()
