@@ -73,6 +73,21 @@ of 19 synthetic conditions and on all four real sets. The exception is strong sh
 Evidence: [refiner-robustness](reference/refiner-robustness.md),
 [refiner-accuracy](reference/refiner-accuracy.md). [UQ-07, UQ-22, UQ-23]
 
+### The default ChESS threshold is 60; `thorough()` and `chess()` keep 30
+At 30, `balanced()` returned 80 corners on `mid.png`, which has 77. The three extras are
+paper and board-edge texture with a response of at most 56; the true corners start at
+434. At 60 it returns the 77 under four gray conversions, and 45% fewer corners on texture.
+The cost is faint corners. At noise σ 5, recall falls from 99% to 98% at a contrast of 30
+gray levels and from 93% to 73% at 20. On `small.png` it falls from 117 to 110 of 120. On the
+real stereo ChArUco set it does not change.
+`thorough()` stays at 30 because it exists for small and faint corners: at 60 it loses 4% of
+the corners on that set at 87 px squares, and 27 of 109 on `small.png`. It therefore returns
+85 on `mid.png`; seven extras are caption letters with responses up to 180, which no safe
+threshold removes. `chess()` stays at 30 as the 2.1 default.
+Reopens if users lose corners on dim images, or with a threshold that follows the image's
+noise or contrast.
+Evidence: `levels_on_the_test_images` in `tests/level_contract.rs`, and `levels_report`.
+
 ### The detector may run on an upscaled copy; the refiner never does
 Fitting the input's own pixels lowered the error at 2× and blur σ 1.5 from 0.060 to
 0.035 px, and raised recall on low contrast from .943 to .999. Interpolated pixels have
