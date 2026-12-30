@@ -261,6 +261,25 @@ fn resolve_config(
     Err(PyTypeError::new_err("cfg must be a DetectorConfig"))
 }
 
+/// Parse the `roi` argument, `(x0, y0, x1, y1)`.
+fn extract_roi(roi: &Bound<'_, PyAny>) -> PyResult<chess_corners_rs::Roi> {
+    let bounds: [i64; 4] = roi
+        .extract()
+        .map_err(|_| PyTypeError::new_err("roi must be four integers (x0, y0, x1, y1)"))?;
+    bounds
+        .map(usize::try_from)
+        .into_iter()
+        .collect::<Result<Vec<_>, _>>()
+        .ok()
+        .and_then(|b| chess_corners_rs::Roi::new(b[0], b[1], b[2], b[3]))
+        .ok_or_else(|| {
+            let [x0, y0, x1, y1] = bounds;
+            PyValueError::new_err(format!(
+                "roi must satisfy 0 <= x0 < x1 and 0 <= y0 < y1, got ({x0}, {y0}, {x1}, {y1})"
+            ))
+        })
+}
+
 /// Stateful chessboard-corner detector with reusable scratch buffers.
 ///
 /// Mirrors the Rust [`chess_corners::Detector`]. Build once, then call
@@ -288,9 +307,27 @@ impl Detector {
     /// Detect chessboard corners in `image`. Returns a [`Detections`] object
     /// with named array fields. `image` must be a C-contiguous `uint8` array
     /// of shape `(H, W)`.
+    ///
+    /// `roi=(x0, y0, x1, y1)`, four integers, searches only that part of the
+    /// image: the result has the corners with `x0 <= x < x1` and
+    /// `y0 <= y < y1` that the whole image gives, in full-image coordinates.
+    /// Radon's threshold is a fraction of the strongest response, so without
+    /// the strongest corner an ROI can add weaker ones. The part of the ROI
+    /// outside the image is ignored. Raises `ValueError` unless
+    /// `0 <= x0 < x1` and `0 <= y0 < y1`.
+    #[pyo3(signature = (image, roi=None))]
     #[allow(deprecated)]
-    fn detect(&mut self, py: Python<'_>, image: &Bound<'_, PyAny>) -> PyResult<Detections> {
-        let corners = with_image(image, |img, w, h| self.inner.detect_u8(img, w, h))?;
+    fn detect(
+        &mut self,
+        py: Python<'_>,
+        image: &Bound<'_, PyAny>,
+        roi: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<Detections> {
+        let roi = roi.map(extract_roi).transpose()?;
+        let corners = with_image(image, |img, w, h| match roi {
+            Some(roi) => self.inner.detect_u8_roi(img, w, h, roi),
+            None => self.inner.detect_u8(img, w, h),
+        })?;
         build_detections(py, corners, self.inner.last_noise_sigma())
     }
 

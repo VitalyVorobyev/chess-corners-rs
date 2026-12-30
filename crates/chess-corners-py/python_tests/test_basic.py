@@ -313,3 +313,43 @@ def test_radon_multiscale_classmethod():
     assert isinstance(result, chess_corners.Detections)
     assert result.xy.dtype == np.float32
     assert len(result) > 0, "radon_multiscale detector returned no corners"
+
+
+@pytest.mark.parametrize("preset", ["fast", "balanced", "thorough"])
+def test_roi_returns_the_whole_image_corners_inside_it(preset):
+    img = np.pad(_checkerboard(square_size=20, squares=14), 30)
+    detector = chess_corners.Detector(getattr(chess_corners.DetectorConfig, preset)())
+    x0, y0, x1, y1 = roi = (95, 60, 215, 190)
+
+    whole = detector.detect(img, roi=None)
+    x, y = whole.xy.T
+    inside = (x >= x0) & (x < x1) & (y >= y0) & (y < y1)
+    found = detector.detect(img, roi=roi)
+
+    assert 20 < len(found) == inside.sum() < len(whole)
+
+    def rows(xy):
+        return xy[np.lexsort(xy.round(1).T)]
+
+    np.testing.assert_allclose(rows(found.xy), rows(whole.xy[inside]), atol=1e-3)
+    # Bounds beyond the image, and any sequence of integers.
+    everything = detector.detect(img, np.array([0, 0, 10_000, 10_000]))
+    np.testing.assert_allclose(rows(everything.xy), rows(whole.xy), atol=1e-3)
+    assert len(detector.detect(img, [5000, 0, 6000, 50])) == 0
+
+
+@pytest.mark.parametrize(
+    ("roi", "error"),
+    [
+        ((10, 10, 10, 50), ValueError),
+        ((10, 50, 40, 20), ValueError),
+        ((-1, 0, 40, 40), ValueError),
+        ((0, 0, 40), TypeError),
+        ((0.0, 0.0, 40.0, 40.0), TypeError),
+        ("0040", TypeError),
+        (7, TypeError),
+    ],
+)
+def test_invalid_roi_is_rejected(roi, error):
+    with pytest.raises(error, match="roi must"):
+        chess_corners.Detector().detect(_checkerboard(), roi=roi)

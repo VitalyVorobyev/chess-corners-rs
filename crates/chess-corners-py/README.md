@@ -58,6 +58,10 @@ Input requirements:
 - `image` must be a 2D `uint8` NumPy array with shape `(H, W)`
 - it must be C-contiguous
 
+`detector.detect(image, roi=(x0, y0, x1, y1))` searches only that part of the
+image. It returns the corners with `x0 <= x < x1` and `y0 <= y < y1`, in
+full-image coordinates.
+
 The rows are sorted deterministically by `response` descending, then `x`, then `y`.
 
 ## Public config API

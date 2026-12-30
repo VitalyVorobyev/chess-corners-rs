@@ -18,6 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `--report` in the CLI. The book reads two reports line by line (Part II).
 - The response map that the active configuration searches, with its scale:
   `diagnostics().response_map_u8(..)`, `response_map(..)`, `diagnosticsResponseMap(..)`.
+- **Detection in a region of interest from Python and JavaScript.** It returns
+  the corners the whole image gives there, in full-image coordinates.
+  - Python: `Detector.detect(image, roi=(x0, y0, x1, y1))`.
+  - JavaScript: `detectRoi(pixels, width, height, x0, y0, x1, y1)`, and
+    `detectRgbaRoi` for RGBA pixels.
 
 ### Changed
 
