@@ -248,6 +248,12 @@ if(CHESS_CORNERS_BUILD_TESTS)
   add_dependencies(cc_cpp_covariance chess_corners_cargo)
   add_test(NAME cc_cpp_covariance COMMAND cc_cpp_covariance)
 
+  add_executable(cc_cpp_detector "${CMAKE_CURRENT_SOURCE_DIR}/tests/detector.cpp")
+  target_compile_features(cc_cpp_detector PRIVATE cxx_std_17)
+  target_link_libraries(cc_cpp_detector PRIVATE chess-corners::chess-corners)
+  add_dependencies(cc_cpp_detector chess_corners_cargo)
+  add_test(NAME cc_cpp_detector COMMAND cc_cpp_detector)
+
   # These tests call the deprecated functions on purpose.
   foreach(_cc_test cc_c_smoke cc_cpp_covariance)
     target_compile_options(${_cc_test} PRIVATE
@@ -261,7 +267,7 @@ if(CHESS_CORNERS_BUILD_TESTS)
     else()
       set(_cc_loader_var "LD_LIBRARY_PATH")
     endif()
-    set_tests_properties(cc_c_smoke cc_cpp_smoke cc_cpp_covariance PROPERTIES
+    set_tests_properties(cc_c_smoke cc_cpp_smoke cc_cpp_covariance cc_cpp_detector PROPERTIES
       ENVIRONMENT "${_cc_loader_var}=${_cc_artifact_dir}")
   endif()
 endif()

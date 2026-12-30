@@ -55,7 +55,7 @@ which is the last 1.x release.
 
 A change to the layout or meaning of a C struct bumps the number returned by `cc_abi_version`
 (`crates/chess-corners-capi/src/lib.rs`), `CHESS_CORNERS_ABI_VERSION` in `chess_corners.hpp` and
-the test `abi_version_is_stable`. `cargo-semver-checks` does not see this. The generated header is
+the test `abi_version_is_stable`. `cargo-semver-checks` does not see this. A new function or status code leaves the number as it is. The generated header is
 checked with:
 
 ```sh

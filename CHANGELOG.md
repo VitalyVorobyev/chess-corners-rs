@@ -20,9 +20,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `diagnostics().response_map_u8(..)`, `response_map(..)`, `diagnosticsResponseMap(..)`.
 - **Detection in a region of interest from Python and JavaScript.** It returns
   the corners the whole image gives there, in full-image coordinates.
+- **Detection in a region of interest from Python, JavaScript, C and C++.** It
+  returns the corners the whole image gives there, in full-image coordinates.
   - Python: `Detector.detect(image, roi=(x0, y0, x1, y1))`.
   - JavaScript: `detectRoi(pixels, width, height, x0, y0, x1, y1)`, and
     `detectRgbaRoi` for RGBA pixels.
+  - C: `cc_detector_detect_u8_roi`. C++: `Detector::detect` with a `Roi`. An empty
+    ROI is the new status `CC_ERR_INVALID_ROI`.
+- **A detector for C and C++ that keeps its buffers between images** and accepts
+  padded rows (a row stride in bytes): `cc_detector_create`,
+  `cc_detector_detect_u8` and `cc_detector_destroy` in C, the move-only
+  `chess_corners::Detector` in C++. `cc_abi_version` stays `10`.
 
 ### Changed
 

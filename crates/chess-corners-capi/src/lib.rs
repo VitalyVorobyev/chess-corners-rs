@@ -1,21 +1,22 @@
 //! Stable C ABI for the `chess_corners` detector facade.
 //!
 //! This crate is a thin marshalling layer; it owns no detection logic. It
-//! exposes a flat, C-fillable configuration struct, a single self-contained
-//! detect entry point, and an explicit allocate/free pair for the returned
-//! corner array.
+//! exposes a flat, C-fillable configuration struct, a self-contained detect
+//! entry point, a detector handle that keeps its buffers between images, and
+//! an explicit allocate/free pair for the returned corner array.
 //!
 //! # Ownership
 //!
-//! `cc_detect_u8` allocates the corner array; the caller must release it
-//! with `cc_result_free`. The library frees exactly what it allocated, so
+//! Every detect function allocates the corner array; the caller must release it
+//! with `cc_result_free`. A `cc_detector` belongs to the caller until
+//! `cc_detector_destroy`. The library frees exactly what it allocated, so
 //! the corner array never crosses an allocator boundary. Pointers returned
 //! by `cc_status_str` are static and must not be freed.
 //!
 //! # Reentrancy and panic-safety
 //!
-//! There is no global mutable state, so every call is self-contained and
-//! reentrant. Every entry point that runs detection traps panics at the
+//! There is no global mutable state, so calls are reentrant. A `cc_detector`
+//! serves one thread at a time; different handles are independent. Every entry point that runs detection traps panics at the
 //! boundary and reports `cc_status::CC_ERR_PANIC` rather than unwinding
 //! across FFI (which would be undefined behaviour).
 //!
@@ -38,7 +39,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::ptr;
 use std::slice;
 
-use chess_corners::{Detector, DetectorConfig, MultiscaleConfig};
+use chess_corners::{Detector, DetectorConfig, MultiscaleConfig, Roi};
 
 // ─── Enum-tag typedefs ──────────────────────────────────────────────────
 //
@@ -203,7 +204,7 @@ pub struct cc_corner {
     pub has_position_covariance: u8,
 }
 
-/// Owned array of detected corners returned by `cc_detect_u8`, with the
+/// Owned array of detected corners returned by a detect function, with the
 /// image noise level behind their position covariances.
 ///
 /// The library allocates `corners`; release it with `cc_result_free`.
@@ -344,8 +345,8 @@ pub enum cc_status {
     CC_OK = 0,
     /// A required pointer argument was null.
     CC_ERR_NULL_POINTER,
-    /// The image dimensions were invalid (zero, or `width * height`
-    /// overflows `size_t`).
+    /// The image dimensions were invalid (zero, a size in bytes that
+    /// overflows `size_t`, or a row stride smaller than the width).
     CC_ERR_DIMENSION_MISMATCH,
     /// The upscale configuration was invalid.
     CC_ERR_UPSCALE,
@@ -355,6 +356,8 @@ pub enum cc_status {
     CC_ERR_INVALID_CONFIG,
     /// A panic was trapped at the FFI boundary.
     CC_ERR_PANIC,
+    /// The region of interest was empty (`x0 >= x1` or `y0 >= y1`).
+    CC_ERR_INVALID_ROI,
 }
 
 // ─── Configuration presets ──────────────────────────────────────────────
@@ -430,7 +433,9 @@ fn config_preset(make: fn() -> DetectorConfig) -> cc_config {
 
 // ─── Detection ──────────────────────────────────────────────────────────
 
-/// Detect corners in an 8-bit, row-major grayscale image.
+/// Detect corners in an 8-bit, row-major grayscale image without padding
+/// between the rows. For a sequence of images, or padded rows, use a
+/// `cc_detector`.
 ///
 /// On `CC_OK`, `*out` owns a heap-allocated corner array that the caller
 /// must release with `cc_result_free`. On any error status `*out` is left
@@ -498,7 +503,28 @@ unsafe fn detect_impl(
         Ok(d) => d,
         Err(e) => return convert::map_error(&e),
     };
-    let corners = match detector.detect_u8(pixels, width, height) {
+    // SAFETY: `out` is non-null (checked above) and writable per the contract.
+    unsafe { write_corners(&mut detector, pixels, width, height, None, out) }
+}
+
+/// Detect in `roi`, or in the whole image, and write the result to `out`.
+///
+/// # Safety
+///
+/// `out` must be writable.
+unsafe fn write_corners(
+    detector: &mut Detector,
+    pixels: &[u8],
+    width: u32,
+    height: u32,
+    roi: Option<Roi>,
+    out: *mut cc_result,
+) -> cc_status {
+    let detected = match roi {
+        Some(roi) => detector.detect_u8_roi(pixels, width, height, roi),
+        None => detector.detect_u8(pixels, width, height),
+    };
+    let corners = match detected {
         Ok(c) => c,
         Err(e) => return convert::map_error(&e),
     };
@@ -511,7 +537,7 @@ unsafe fn detect_impl(
     let out_len = boxed.len();
     let corners_ptr = Box::into_raw(boxed) as *mut cc_corner;
 
-    // SAFETY: `out` is non-null (checked above) and writable per the contract.
+    // SAFETY: writable per this function's contract.
     unsafe {
         *out = cc_result {
             corners: corners_ptr,
@@ -523,15 +549,197 @@ unsafe fn detect_impl(
     cc_status::CC_OK
 }
 
-/// Release a `cc_result` previously written by `cc_detect_u8`.
+// ─── Detector handle ────────────────────────────────────────────────────
+
+/// A detector that keeps its buffers between images.
+///
+/// Create it with `cc_detector_create` and release it with
+/// `cc_detector_destroy`. Images may differ in size from call to call. Use a
+/// handle in one thread at a time; different handles may run in parallel.
+pub struct cc_detector {
+    detector: Detector,
+    /// The rows of an image with padding, without it.
+    packed: Vec<u8>,
+}
+
+/// Create a detector from `cfg`, which is copied.
+///
+/// On `CC_OK`, `*out` is a handle that the caller must release with
+/// `cc_detector_destroy`. On any error status `*out` is left untouched.
+///
+/// # Safety
+///
+/// - `cfg` must point to a readable `cc_config`.
+/// - `out` must point to a writable pointer.
+#[no_mangle]
+pub unsafe extern "C" fn cc_detector_create(
+    cfg: *const cc_config,
+    out: *mut *mut cc_detector,
+) -> cc_status {
+    // SAFETY: as in `cc_detect_u8`: the closure captures only `Copy`
+    // pointers, re-checked for null before any dereference.
+    catch_unwind(AssertUnwindSafe(|| unsafe { create_impl(cfg, out) }))
+        .unwrap_or(cc_status::CC_ERR_PANIC)
+}
+
+unsafe fn create_impl(cfg: *const cc_config, out: *mut *mut cc_detector) -> cc_status {
+    if cfg.is_null() || out.is_null() {
+        return cc_status::CC_ERR_NULL_POINTER;
+    }
+    // SAFETY: `cfg` is non-null (checked above) and valid per the contract.
+    let detector = convert::to_detector_config(unsafe { &*cfg })
+        .and_then(|cfg| Detector::new(cfg).map_err(|e| convert::map_error(&e)));
+    let handle = match detector {
+        Ok(detector) => cc_detector {
+            detector,
+            packed: Vec::new(),
+        },
+        Err(status) => return status,
+    };
+    // SAFETY: `out` is non-null (checked above) and writable per the contract.
+    unsafe { *out = Box::into_raw(Box::new(handle)) };
+    cc_status::CC_OK
+}
+
+/// Detect corners in an 8-bit, row-major grayscale image.
+///
+/// `stride` is the distance in bytes between the starts of two rows. `0`
+/// stands for `width`: no padding. With padding, the rows are first copied
+/// into a buffer of the handle.
+///
+/// On `CC_OK`, `*out` owns a heap-allocated corner array that the caller
+/// must release with `cc_result_free`; it stays valid after the next call and
+/// after `cc_detector_destroy`. On any error status `*out` is left untouched.
+/// After `CC_ERR_PANIC`, destroy the handle.
+///
+/// # Safety
+///
+/// - `detector` must be a live handle that no other thread uses during the call.
+/// - `pixels` must point to `height` rows of `width` readable bytes, `stride`
+///   bytes apart.
+/// - `out` must point to a writable `cc_result`.
+#[no_mangle]
+pub unsafe extern "C" fn cc_detector_detect_u8(
+    detector: *mut cc_detector,
+    pixels: *const u8,
+    width: u32,
+    height: u32,
+    stride: usize,
+    out: *mut cc_result,
+) -> cc_status {
+    // SAFETY: a caught panic can leave the handle's buffers with stale values
+    // but not in an invalid state. The pointers are re-checked for null
+    // before any dereference.
+    catch_unwind(AssertUnwindSafe(|| unsafe {
+        handle_detect_impl(detector, pixels, width, height, stride, None, out)
+    }))
+    .unwrap_or(cc_status::CC_ERR_PANIC)
+}
+
+/// `cc_detector_detect_u8` inside a rectangle of the image only.
+///
+/// Returns the corners with `x0 <= x < x1` and `y0 <= y < y1` that the whole
+/// image gives, in full-image coordinates. Radon's threshold is a fraction of
+/// the strongest response, so without the strongest corner the rectangle can
+/// add weaker ones. The part of it outside the image is ignored. An empty one
+/// (`x0 >= x1` or `y0 >= y1`) is `CC_ERR_INVALID_ROI`.
+///
+/// # Safety
+///
+/// Same as `cc_detector_detect_u8`: the whole image must be readable.
+#[no_mangle]
+pub unsafe extern "C" fn cc_detector_detect_u8_roi(
+    detector: *mut cc_detector,
+    pixels: *const u8,
+    width: u32,
+    height: u32,
+    stride: usize,
+    x0: u32,
+    y0: u32,
+    x1: u32,
+    y1: u32,
+    out: *mut cc_result,
+) -> cc_status {
+    // SAFETY: as in `cc_detector_detect_u8`.
+    catch_unwind(AssertUnwindSafe(|| {
+        let [x0, y0, x1, y1] = [x0, y0, x1, y1].map(|v| v as usize);
+        let Some(roi) = Roi::new(x0, y0, x1, y1) else {
+            return cc_status::CC_ERR_INVALID_ROI;
+        };
+        unsafe { handle_detect_impl(detector, pixels, width, height, stride, Some(roi), out) }
+    }))
+    .unwrap_or(cc_status::CC_ERR_PANIC)
+}
+
+unsafe fn handle_detect_impl(
+    detector: *mut cc_detector,
+    pixels: *const u8,
+    width: u32,
+    height: u32,
+    stride: usize,
+    roi: Option<Roi>,
+    out: *mut cc_result,
+) -> cc_status {
+    if detector.is_null() || pixels.is_null() || out.is_null() {
+        return cc_status::CC_ERR_NULL_POINTER;
+    }
+    let (w, h) = (width as usize, height as usize);
+    let stride = if stride == 0 { w } else { stride };
+    // The bytes from the first pixel to the last.
+    let len = h
+        .checked_sub(1)
+        .and_then(|rows| rows.checked_mul(stride)?.checked_add(w))
+        .filter(|&len| len <= isize::MAX as usize);
+    let Some(len) = len.filter(|_| w > 0 && stride >= w) else {
+        return cc_status::CC_ERR_DIMENSION_MISMATCH;
+    };
+
+    // SAFETY: non-null (checked above), live and unshared per the contract.
+    let cc_detector { detector, packed } = unsafe { &mut *detector };
+    let image = if stride == w {
+        // SAFETY: the rows are contiguous, `len` readable bytes in all.
+        unsafe { slice::from_raw_parts(pixels, len) }
+    } else {
+        packed.clear();
+        for y in 0..h {
+            // SAFETY: row `y` has `w` readable bytes, and its offset is below
+            // `len`, which fits `isize`.
+            packed.extend_from_slice(unsafe { slice::from_raw_parts(pixels.add(y * stride), w) });
+        }
+        packed
+    };
+    // SAFETY: `out` is non-null (checked above) and writable per the contract.
+    unsafe { write_corners(detector, image, width, height, roi, out) }
+}
+
+/// Release a detector. Null-safe. Results it returned stay valid.
+///
+/// # Safety
+///
+/// `detector` must be null, or a handle from `cc_detector_create` that is not
+/// yet destroyed and that no thread uses.
+#[no_mangle]
+pub unsafe extern "C" fn cc_detector_destroy(detector: *mut cc_detector) {
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        if !detector.is_null() {
+            // SAFETY: the handle came from `Box::into_raw` in
+            // `cc_detector_create` and is released once per the contract.
+            drop(unsafe { Box::from_raw(detector) });
+        }
+    }));
+}
+
+// ─── Results ────────────────────────────────────────────────────────────
+
+/// Release a `cc_result` previously written by a detect function.
 ///
 /// Null-safe and idempotent: after the call `r->corners` is null and
 /// `r->len`, `r->has_noise_sigma` and `r->noise_sigma` are zero.
 ///
 /// # Safety
 ///
-/// `r` must be null, or point to a `cc_result` previously written by
-/// `cc_detect_u8` and not yet freed.
+/// `r` must be null, or point to a `cc_result` previously written by a
+/// detect function and not yet freed.
 #[no_mangle]
 pub unsafe extern "C" fn cc_result_free(r: *mut cc_result) {
     // Dropping a `Box<[cc_corner]>` of plain data cannot panic, but trap
@@ -557,7 +765,7 @@ unsafe fn free_impl(r: *mut cc_result) {
     if !result.corners.is_null() && result.len != 0 {
         let fat = ptr::slice_from_raw_parts_mut(result.corners, result.len);
         // SAFETY: `corners`/`len` describe a `Box<[cc_corner]>` produced by
-        // `cc_detect_u8`; reconstruct that exact box and drop it.
+        // `write_corners`; reconstruct that exact box and drop it.
         drop(unsafe { Box::from_raw(fat) });
     }
     result.corners = ptr::null_mut();
@@ -655,6 +863,7 @@ pub extern "C" fn cc_status_str(status: cc_status) -> *const c_char {
         cc_status::CC_ERR_UPSCALE => b"invalid upscale configuration\0",
         cc_status::CC_ERR_INVALID_CONFIG => b"invalid configuration\0",
         cc_status::CC_ERR_PANIC => b"internal panic trapped at the FFI boundary\0",
+        cc_status::CC_ERR_INVALID_ROI => b"empty region of interest\0",
     };
     bytes.as_ptr().cast()
 }
@@ -1217,5 +1426,138 @@ mod tests {
         let mut cfg = cc_config_chess();
         cfg.upscale_factor = 0;
         assert!(convert::to_detector_config(&cfg).is_ok());
+    }
+
+    fn empty_result() -> cc_result {
+        cc_result {
+            corners: ptr::null_mut(),
+            len: 0,
+            has_noise_sigma: 0,
+            noise_sigma: 0.0,
+        }
+    }
+
+    /// The corners of `out`, which is freed.
+    fn take(out: &mut cc_result) -> Vec<[u32; 3]> {
+        // SAFETY: `out` describes `len` initialised corners.
+        let corners = unsafe { slice::from_raw_parts(out.corners, out.len) };
+        let bits = corners
+            .iter()
+            .map(|c| [c.x, c.y, c.response].map(f32::to_bits))
+            .collect();
+        // SAFETY: freed once.
+        unsafe { cc_result_free(out) };
+        bits
+    }
+
+    /// A handle returns what the one-shot call returns, for images that grow
+    /// and shrink, with or without padding, and in an ROI of the whole image.
+    #[test]
+    fn handle_matches_the_one_shot_call() {
+        let board = board();
+        for cfg in [
+            cc_config_fast(),
+            cc_config_thorough(),
+            cc_config_radon_multiscale(),
+        ] {
+            let mut handle = ptr::null_mut();
+            // SAFETY: both pointers are valid.
+            assert_eq!(
+                unsafe { cc_detector_create(&cfg, &mut handle) },
+                cc_status::CC_OK
+            );
+            for (w, h) in [(96u32, 96u32), (40, 90), (96, 50), (4, 4), (96, 96)] {
+                let stride = BOARD as usize;
+                let tight: Vec<u8> = board
+                    .chunks(stride)
+                    .take(h as usize)
+                    .flat_map(|row| &row[..w as usize])
+                    .copied()
+                    .collect();
+                // The last row ends at its last pixel, without padding.
+                let padded = &board[..stride * (h as usize - 1) + w as usize];
+                let mut out = empty_result();
+                // SAFETY: `tight` holds `w * h` bytes, `padded` `h` rows of
+                // `w` bytes that are `stride` apart; the rest is live.
+                let expected = unsafe {
+                    let st = cc_detect_u8(tight.as_ptr(), w, h, &cfg, &mut out);
+                    assert_eq!(st, cc_status::CC_OK);
+                    take(&mut out)
+                };
+                let big = u32::MAX;
+                for (pixels, stride) in [(&tight[..], 0), (&tight, w as usize), (padded, stride)] {
+                    // SAFETY: as above.
+                    unsafe {
+                        let p = pixels.as_ptr();
+                        let st = cc_detector_detect_u8(handle, p, w, h, stride, &mut out);
+                        assert_eq!(st, cc_status::CC_OK);
+                        assert_eq!(take(&mut out), expected, "{w}x{h}, stride {stride}");
+                        let st = cc_detector_detect_u8_roi(
+                            handle, p, w, h, stride, 0, 0, big, big, &mut out,
+                        );
+                        assert_eq!(st, cc_status::CC_OK);
+                        assert_eq!(take(&mut out), expected, "{w}x{h}, stride {stride}, ROI");
+                    }
+                }
+            }
+            // SAFETY: destroyed once.
+            unsafe { cc_detector_destroy(handle) };
+        }
+    }
+
+    #[test]
+    fn handle_rejects_invalid_arguments() {
+        let mut cfg = cc_config_default();
+        let mut handle = ptr::null_mut();
+        let mut out = empty_result();
+        let image = board();
+        let pixels = image.as_ptr();
+        // SAFETY: null pointers are what the checks guard against; the others
+        // are valid, and an invalid size is rejected before any read.
+        unsafe {
+            let null = cc_status::CC_ERR_NULL_POINTER;
+            assert_eq!(cc_detector_create(ptr::null(), &mut handle), null);
+            assert_eq!(cc_detector_create(&cfg, ptr::null_mut()), null);
+            cfg.upscale_factor = 9;
+            let st = cc_detector_create(&cfg, &mut handle);
+            assert_eq!(st, cc_status::CC_ERR_UPSCALE);
+            assert!(handle.is_null(), "untouched on error");
+
+            let cfg = cc_config_default();
+            assert_eq!(cc_detector_create(&cfg, &mut handle), cc_status::CC_OK);
+            let mut detect =
+                |d, p, w, h, stride| cc_detector_detect_u8(d, p, w, h, stride, &mut out);
+            assert_eq!(detect(ptr::null_mut(), pixels, 8, 8, 0), null);
+            assert_eq!(detect(handle, ptr::null(), 8, 8, 0), null);
+            for (w, h, stride) in [
+                (0, 8, 0),
+                (8, 0, 0),
+                (0, 8, 8),
+                (8, 8, 7),
+                (8, 8, usize::MAX),
+                (8, 3, usize::MAX / 4),
+            ] {
+                let st = detect(handle, pixels, w, h, stride);
+                assert_eq!(
+                    st,
+                    cc_status::CC_ERR_DIMENSION_MISMATCH,
+                    "{w}x{h}, {stride}"
+                );
+            }
+            let st = cc_detector_detect_u8(handle, pixels, 8, 8, 0, ptr::null_mut());
+            assert_eq!(st, null);
+            for [x0, y0, x1, y1] in [[5, 0, 5, 8], [0, 8, 8, 2]] {
+                let st =
+                    cc_detector_detect_u8_roi(handle, pixels, 8, 8, 0, x0, y0, x1, y1, &mut out);
+                assert_eq!(st, cc_status::CC_ERR_INVALID_ROI);
+            }
+            assert!(out.corners.is_null(), "untouched on error");
+            // The handle still works.
+            let st = cc_detector_detect_u8(handle, pixels, BOARD, BOARD, 0, &mut out);
+            assert_eq!(st, cc_status::CC_OK);
+            assert!(!take(&mut out).is_empty());
+            cc_detector_destroy(handle);
+            cc_detector_destroy(ptr::null_mut());
+        }
     }
 }
