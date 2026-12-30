@@ -7,30 +7,24 @@
 //!   default RingFit method, lifting N raw corners to descriptors in one
 //!   call (hard board).
 //! - `orientation_fit` — single-corner [`fit_axes_at_point`] cost for
-//!   both [`OrientationMethod`] variants (PERF-03 RingFit, PERF-04
-//!   DiskFit) across three fixtures that exercise each method's fast and
-//!   slow paths.
+//!   both [`OrientationMethod`] variants across three fixtures.
 //!
 //!   The hard 40/215 board (`synth_chessboard`) is the worst
 //!   case: the two-axis `tanh` model cannot represent an instantaneous
 //!   step, so even a perfect corner fits with a large relative residual
 //!   (`rel_rms ≈ 0.47`, scale-invariant in cell size). That residual
-//!   sits above RingFit's robust-fallback trigger (0.12) and DiskFit's
-//!   lazy-gate threshold (0.04), so RingFit always takes its
-//!   deterministic grid-search path and DiskFit always pays the full
-//!   disk cost — the `ringfit_corner`/`diskfit_corner` (90° crossing)
-//!   and `*_edge` (single straight edge) cases.
+//!   sits above RingFit's robust-fallback trigger (0.12), so RingFit
+//!   always takes its deterministic grid-search path — the
+//!   `ringfit_corner` (90° crossing) and `ringfit_edge` (single straight
+//!   edge) cases.
 //!
 //!   The anti-aliased board (`synth_chessboard_soft`) matches
 //!   the model: a clean corner settles at `rel_rms ≈ 0.01`, so
-//!   `ringfit_soft_corner` reaches RingFit's fast 2nd-harmonic seed path
-//!   and `diskfit_soft_corner` short-circuits through the lazy gate to
-//!   that same ring fit.
+//!   `ringfit_soft_corner` reaches RingFit's fast 2nd-harmonic seed path.
 //!
-//!   The warped board (`synth_chessboard_warped`) skews the
-//!   corner to ~61° axis separation — outside the lazy-gate band — so
-//!   `diskfit_warped` runs the full disk estimator on its intended
-//!   projective-skew input.
+//!   The warped board (`synth_chessboard_warped`) skews the corner to
+//!   ~61° axis separation. DiskFit has one path; its cost varies with the
+//!   number of Gauss-Newton steps only.
 //!
 //! ```text
 //! cargo bench -p chess-corners-core --bench descriptor_fit
@@ -94,7 +88,7 @@ fn bench_descriptor_fit(c: &mut Criterion) {
     group.finish();
 }
 
-/// PERF-03 (RingFit) + PERF-04 (DiskFit): single-corner two-axis fit.
+/// Single-corner two-axis fit.
 fn bench_orientation_fit(c: &mut Criterion) {
     const RADIUS: u32 = 5;
     let dim = ORIENT_DIM;
@@ -112,9 +106,8 @@ fn bench_orientation_fit(c: &mut Criterion) {
     let warped = synth_chessboard_warped(dim, dim);
 
     // (label, image, point, method). Hard cases force the slow paths
-    // (rel_rms ≈ 0.47); the soft corner reaches RingFit's fast seed path
-    // and DiskFit's lazy-gate short-circuit (rel_rms ≈ 0.01); the warped
-    // corner drives DiskFit's full disk estimator (sep ≈ 61°). `as_slice`
+    // of RingFit (rel_rms ≈ 0.47); the soft corner reaches its fast seed
+    // path (rel_rms ≈ 0.01). `as_slice`
     // keeps the element type `&[u8]` without an annotation clippy flags
     // as over-complex.
     use OrientationMethod::{DiskFit, RingFit};

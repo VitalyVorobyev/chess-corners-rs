@@ -75,8 +75,8 @@ pub const CC_IMAGE_REFINER_SADDLE_POINT: cc_image_refiner_t = 1;
 pub type cc_orientation_method_t = u32;
 /// 16-sample ring Gauss-Newton fit (the default).
 pub const CC_ORIENTATION_RING_FIT: cc_orientation_method_t = 0;
-/// Full-disk crossing-line estimator with a ring-fit fallback. It covers the
-/// 80 corners of an image with the highest response; the others get the ring fit.
+/// Fit to every pixel within 5.5 or 8 px of the corner: more accurate than the
+/// ring fit on overexposed or skewed corners, at several times the cost.
 pub const CC_ORIENTATION_DISK_FIT: cc_orientation_method_t = 1;
 /// Skip the per-corner orientation fit. Detected corners then have
 /// `cc_corner::has_orientation == 0` and a zeroed `axes` array.

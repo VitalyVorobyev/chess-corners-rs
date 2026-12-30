@@ -310,11 +310,10 @@ py_enum!(
     /// intensity model to the 16-sample ring via Gauss-Newton. Suitable for
     /// the full range of standard chessboard images.
     ///
-    /// `DISK_FIT` — full-disk crossing-line estimator. Samples all image
-    /// pixels in a disk around the corner center and fits two possibly
-    /// non-orthogonal axes. Falls back to `RING_FIT` on clean orthogonal
-    /// corners (lazy gate) and near image borders. Use when corners are
-    /// imaged under strong projective warp.
+    /// `DISK_FIT` — fits every pixel within 5.5 or 8 px of the corner. Handles
+    /// overexposed squares, print gain, unknown blur and strong perspective,
+    /// where `RING_FIT` is off by a few degrees. Several times the cost of
+    /// `RING_FIT` per corner.
     OrientationMethod,
     RsOrientationMethod,
     [

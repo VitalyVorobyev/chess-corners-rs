@@ -10,11 +10,9 @@
 //!   case for the orientation fits.
 //! - [`synth_chessboard_soft`] — anti-aliased (8× supersampled + mild box
 //!   blur). The graded edge matches the tanh model, so a clean corner has a
-//!   *low* `rel_rms`, exercising RingFit's fast 2nd-harmonic seed path and
-//!   DiskFit's lazy-gate short-circuit.
+//!   *low* `rel_rms`, exercising RingFit's fast 2nd-harmonic seed path.
 //! - [`synth_chessboard_warped`] — the soft board under a fixed affine skew
-//!   so the corner's axis separation is far from 90°. This is the regime
-//!   DiskFit's full disk estimator targets.
+//!   so the corner's axis separation is far from 90°.
 //!
 //! [`aa_chessboard`] is a separate anti-aliased generator that exposes the
 //! cell size, a subpixel `offset`, and the `dark`/`bright` levels — used by
@@ -34,18 +32,14 @@ const SUPER: usize = 8;
 /// Supersampling alone leaves a ~1 px edge, which is *sharper* than the ring
 /// model's effective edge width (`r/β = 1.25 px` at radius 5, i.e. a 10–90%
 /// rise of ~2.7 px). Two 3×3 box passes widen the data edge into that sweet
-/// spot, dropping the clean-corner `rel_rms` to ~0.01 — well below DiskFit's
-/// 0.04 lazy gate and RingFit's 0.12 robust trigger — so the soft fixture
-/// reliably reaches the fast/lazy paths. Empirically chosen (PERF-12 probe).
+/// spot, dropping the clean-corner `rel_rms` to ~0.01, well below RingFit's
+/// 0.12 robust trigger, so the soft fixture reliably reaches the fast path.
 const SOFT_BLUR_PASSES: u32 = 2;
 
 /// Affine shear applied by [`synth_chessboard_warped`]. The vertical edge
 /// family is mapped to direction `(SHEAR, 1)`; at `SHEAR = 0.6` the corner's
 /// two axes sit at 0° and `atan2(1, 0.6) ≈ 59°`, an axis separation ~59°
-/// (measured ~61° after the soft blur) — well outside DiskFit's [70°, 90°]
-/// lazy-gate band, so the full disk estimator runs. The margin is kept
-/// generous so the full-disk path stays reachable independent of the exact
-/// [`SOFT_BLUR_PASSES`] setting.
+/// (measured ~61° after the soft blur).
 const WARP_SHEAR: f32 = 0.6;
 
 /// Image side and corner used by the single-corner orientation fixtures.
@@ -107,8 +101,7 @@ pub fn synth_chessboard_soft(w: usize, h: usize) -> Vec<u8> {
 /// Built like [`synth_chessboard_soft`] but each sub-sample's lookup
 /// coordinate is run through the inverse of a horizontal shear pinned to the
 /// row `ORIENT_CORNER.1`. The corner at [`ORIENT_CORNER`] stays put while its
-/// axes skew to a ~63° separation, the projective-skew regime the full-disk
-/// estimator targets. Calibrated for the [`ORIENT_DIM`] orientation fixtures.
+/// axes skew to a ~63° separation. Calibrated for the [`ORIENT_DIM`] orientation fixtures.
 pub fn synth_chessboard_warped(w: usize, h: usize) -> Vec<u8> {
     let cell = cell_size(w, h);
     let py = ORIENT_CORNER.1;

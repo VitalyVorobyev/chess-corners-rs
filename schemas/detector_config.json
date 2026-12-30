@@ -229,7 +229,7 @@
       "type": "string"
     },
     "OrientationMethod": {
-      "description": "Method used to fit the two grid axes at a detected corner.\n\n`Self::RingFit` is the default. `Self::DiskFit` samples a larger\nlocal support region and is intended for corners with strong\nprojective skew (axis separation far from 90°).\n\nAll variants emit `axes[0]` and `axes[1]` under the same canonical\nconvention documented on `crate::CornerDescriptor`:\n`axes[0].angle ∈ [0, π)`, `axes[1].angle ∈ (axes[0].angle,\naxes[0].angle + π)`, and the CCW arc `(axes[0], axes[1])` is a *dark*\nsector of the corner. Downstream consumers can therefore compare\n`axes[0]` slot parity between corners regardless of which method\nproduced them.",
+      "description": "Method used to fit the two grid axes at a detected corner.\n\n`Self::RingFit` is the default. `Self::DiskFit` reads every pixel\naround the corner instead of 16 samples; it is more accurate and costs\nmore time.\n\nAll variants emit `axes[0]` and `axes[1]` under the same canonical\nconvention documented on `crate::CornerDescriptor`:\n`axes[0].angle ∈ [0, π)`, `axes[1].angle ∈ (axes[0].angle,\naxes[0].angle + π)`, and the CCW arc `(axes[0], axes[1])` is a *dark*\nsector of the corner. Downstream consumers can therefore compare\n`axes[0]` slot parity between corners regardless of which method\nproduced them.",
       "enum": [
         "ring_fit",
         "disk_fit"
@@ -242,7 +242,7 @@
         },
         {
           "const": "disk_fit",
-          "description": "Full-disk crossing-line estimator. Samples all image pixels in a\ndisk around the corner center and fits two possibly non-orthogonal\naxes from the resulting gradient field. When local evidence is\nweak or the ring fit already indicates a clean orthogonal corner,\nfalls back to `Self::RingFit` output transparently.\n\nUse this when standard chessboards are imaged under strong\nprojective warp (axis separation far from 90°). It has higher\nper-corner cost than `RingFit`; the lazy gate keeps the full disk\nfit off clean orthogonal corners.\n\n`describe_corners`, and so the detector, runs it on at most 80\ncorners per image. When there are more, the 80 with the highest\nresponse get it and the others get `Self::RingFit`.\n\nOutput axes use the same canonical convention as `Self::RingFit`\n— see the type-level doc comment above and\n`crate::CornerDescriptor`. When the disk fit is used, each axis\nreports its residual-scaled least-squares standard error over the\ndisk pixels; a ring-fit fallback reports the ring fit's, at least\n10° when the two fits disagree.",
+          "description": "Fit a model of the blurred corner to every pixel within 5.5 px, and\nwithin 8 px where the disk stays clear of the neighbouring corners.\n\nThe model covers what moves the edges of a real corner: clipped\n(overexposed) pixels, squares that print or expose larger or smaller\nthan drawn, unknown blur, and axes far from 90° apart. On such images\n`Self::RingFit` is off by a few degrees. Use this method when the\naxis angles matter; it costs several times more per corner.\n`Self::RingFit` can be the better choice on squares below 10 px\nwith strong blur, where the disk reaches the neighbouring corners.\n\nOutput axes use the same canonical convention as `Self::RingFit`\n— see the type-level doc comment above and\n`crate::CornerDescriptor`. Each axis reports the residual-scaled\nleast-squares standard error over the disk pixels.",
           "type": "string"
         }
       ],

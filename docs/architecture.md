@@ -64,8 +64,8 @@ What the code does not make obvious:
   center of mass. Radon always keeps its peak fit.
 - The Radon threshold is a fraction of the strongest peak. Windows are searched
   separately, so `retain_frame_peaks` applies it again over all of them.
-- DiskFit runs on at most the 80 strongest corners of an image; the rest get RingFit. A
-  clean corner gets the RingFit result as well.
+- DiskFit solves twice, on a disk of 5.5 px and on one of 8 px. It keeps the second result
+  unless the residual shows that the larger disk reaches other corners.
 - `detect_u8_roi` ignores `multiscale` and `upscale`.
 
 ## Coordinate frames

@@ -174,11 +174,10 @@ impl From<RsPeakFitMode> for PeakFitMode {
 /// intensity model to the 16-sample ring via Gauss-Newton. Suitable for the full range of standard
 /// chessboard images.
 ///
-/// `DiskFit` *(= 1)* — full-disk crossing-line estimator. Samples all image
-/// pixels in a disk around the corner center and fits two possibly
-/// non-orthogonal axes. Use when corners are imaged under strong projective
-/// warp. Falls back to `RingFit` on clean orthogonal corners, and for all but
-/// the 80 corners of an image with the highest response.
+/// `DiskFit` *(= 1)* — fits every pixel within 5.5 or 8 px of the corner.
+/// Handles overexposed squares, print gain, unknown blur and strong
+/// perspective, where `RingFit` is off by a few degrees. Several times the
+/// cost of `RingFit` per corner.
 #[wasm_bindgen]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OrientationMethod {

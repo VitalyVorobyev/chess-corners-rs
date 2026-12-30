@@ -1,4 +1,4 @@
-//! Gauss-Newton solver body and 4×4 linear algebra for the ring fit.
+//! Gauss-Newton solver body and small linear algebra for the ring fit.
 
 use super::TwoAxisFit;
 use super::TANH_BETA;
@@ -97,7 +97,7 @@ pub(super) fn fit_with_seed(
             break;
         }
 
-        let delta = match solve_4x4(&jtj, &jtr) {
+        let delta = match solve_linear(&jtj, &jtr) {
             Some(d) => d,
             None => break,
         };
@@ -121,10 +121,10 @@ pub(super) fn fit_with_seed(
         iter += 1;
     }
 
-    let [se1, se2] = axis_std_errors(&jtj, ssr, 16);
+    let [se1, se2] = std_errors(&jtj, ssr / 12.0);
     let rms = (ssr / 16.0).sqrt();
 
-    let (theta1_c, theta2_c, amp_c, swapped) = canonicalize_tracking_swap(theta1, theta2, amp);
+    let (theta1_c, theta2_c, amp_c, swapped) = canonicalize(theta1, theta2, amp);
     let _ = mu;
     // Canonicalisation may exchange the two axes; the standard errors
     // follow their axis.
@@ -141,34 +141,29 @@ pub(super) fn fit_with_seed(
 }
 
 /// Residual-scaled least-squares standard errors of the two axis angles,
-/// `sqrt([(JᵀJ)⁻¹]θθ · SSR / (N − 4))`, from the normal matrix `jtj` of a
-/// fit with parameters `(μ, A, θ₁, θ₂)` (in that order), its residual sum
-/// of squares `ssr`, and its `n` observations. Shared by the ring and the
-/// disk fit so both report the same quantity.
+/// `sqrt([(JᵀJ)⁻¹]θθ · residual_var)`, from the normal matrix `jtj` of a fit
+/// whose parameters 2 and 3 are `θ₁` and `θ₂`. `residual_var` is the
+/// residual sum of squares over the degrees of freedom. Shared by the ring
+/// and the disk fit so both report the same quantity.
 ///
-/// Returns `π` for both axes when `JᵀJ` is singular or `n ≤ 4`, and caps
-/// each value at `π`.
-pub(crate) fn axis_std_errors(jtj: &[[f32; 4]; 4], ssr: f32, n: usize) -> [f32; 2] {
-    if n <= 4 {
-        return [PI, PI];
-    }
-    let residual_var = ssr / (n - 4) as f32;
+/// Returns `π` for both axes when `JᵀJ` is singular, and caps each value
+/// at `π`.
+pub(crate) fn std_errors<const N: usize>(jtj: &[[f32; N]; N], residual_var: f32) -> [f32; 2] {
     // Only the θθ diagonal of the inverse is needed: solve for its two
     // columns instead of inverting the whole matrix.
-    let (Some(c2), Some(c3)) = (
-        solve_4x4(jtj, &[0.0, 0.0, 1.0, 0.0]),
-        solve_4x4(jtj, &[0.0, 0.0, 0.0, 1.0]),
-    ) else {
-        return [PI, PI];
+    let column = |k: usize| {
+        let mut unit = [0.0; N];
+        unit[k] = 1.0;
+        solve_linear(jtj, &unit).map(|c| (residual_var * c[k].max(0.0)).sqrt().min(PI))
     };
-    [
-        (residual_var * c2[2].max(0.0)).sqrt().min(PI),
-        (residual_var * c3[3].max(0.0)).sqrt().min(PI),
-    ]
+    match (column(2), column(3)) {
+        (Some(se1), Some(se2)) => [se1, se2],
+        _ => [PI, PI],
+    }
 }
 
 /// Fallback result for flat / no-contrast inputs.
-pub(super) fn degenerate_fit(centered_var: f32) -> TwoAxisFit {
+pub(crate) fn degenerate_fit(centered_var: f32) -> TwoAxisFit {
     TwoAxisFit {
         amp: 0.0,
         theta1: 0.0,
@@ -180,13 +175,14 @@ pub(super) fn degenerate_fit(centered_var: f32) -> TwoAxisFit {
 }
 
 /// Canonicalize `(θ₁, θ₂, A)` into the convention documented on
-/// [`crate::CornerDescriptor`]. Returns `(θ₁, θ₂, |A|)` with:
+/// [`crate::CornerDescriptor`]. Returns `(θ₁, θ₂, |A|, swapped)`, where
+/// `swapped` says that the returned `θ₁` is the line of the input `θ₂`:
 /// * `θ₁ ∈ [0, π)`
 /// * `θ₂ ∈ (θ₁, θ₁ + π) ⊂ [0, 2π)`
 /// * the sector `(θ₁, θ₂)` (CCW) is a dark sector of the corner.
 ///
 /// Both [`super::fit_ring`] and the full-disk estimator
-/// (`crate::orientation::disk_sector::fit`) route their raw `(θ₁, θ₂, A)`
+/// (`crate::orientation::disk_fit::fit`) route their raw `(θ₁, θ₂, A)`
 /// through this function, so the public [`crate::AxisFitResult`]
 /// observes the same convention regardless of which
 /// [`crate::OrientationMethod`] produced it.
@@ -210,14 +206,7 @@ pub(super) fn degenerate_fit(centered_var: f32) -> TwoAxisFit {
 /// also flipping `A` *does* change the model and would mislabel the dark
 /// sector for the antipodal branch. Finally `θ₁` is folded into `[0, π)`
 /// via the symmetric-shift symmetry.
-pub(crate) fn canonicalize(theta1: f32, theta2: f32, amp: f32) -> (f32, f32, f32) {
-    let (t1, t2, a, _) = canonicalize_tracking_swap(theta1, theta2, amp);
-    (t1, t2, a)
-}
-
-/// [`canonicalize`] that also reports whether the two axes were exchanged,
-/// i.e. whether the returned `θ₁` is the line of the input `θ₂`.
-fn canonicalize_tracking_swap(theta1: f32, theta2: f32, amp: f32) -> (f32, f32, f32, bool) {
+pub(crate) fn canonicalize(theta1: f32, theta2: f32, amp: f32) -> (f32, f32, f32, bool) {
     let mut t1 = wrap_to_tau(theta1);
     let mut t2 = wrap_to_tau(theta2);
     let mut a = amp;
@@ -258,21 +247,19 @@ fn wrap_to_tau(mut x: f32) -> f32 {
     x
 }
 
-/// Solve a 4x4 linear system `A x = b` with partial pivoting.
-fn solve_4x4(a: &[[f32; 4]; 4], b: &[f32; 4]) -> Option<[f32; 4]> {
-    let mut m = [[0f32; 5]; 4];
-    for (i, row) in m.iter_mut().enumerate() {
-        row[..4].copy_from_slice(&a[i]);
-        row[4] = b[i];
-    }
-    for i in 0..4 {
+/// Solve the linear system `a x = b` with partial pivoting.
+pub(crate) fn solve_linear<const N: usize>(a: &[[f32; N]; N], b: &[f32; N]) -> Option<[f32; N]> {
+    let mut m = *a;
+    let mut x = *b;
+    for i in 0..N {
         let mut max_row = i;
-        for k in (i + 1)..4 {
+        for k in (i + 1)..N {
             if m[k][i].abs() > m[max_row][i].abs() {
                 max_row = k;
             }
         }
         m.swap(i, max_row);
+        x.swap(i, max_row);
         let pivot = m[i][i];
         if !pivot.is_finite() || pivot.abs() < 1e-20 {
             return None;
@@ -281,21 +268,20 @@ fn solve_4x4(a: &[[f32; 4]; 4], b: &[f32; 4]) -> Option<[f32; 4]> {
         for v in &mut m[i] {
             *v *= inv_pivot;
         }
-        let pivot_row = m[i];
+        x[i] *= inv_pivot;
+        let (pivot_row, pivot_x) = (m[i], x[i]);
         for (k, row) in m.iter_mut().enumerate() {
-            if k == i {
-                continue;
-            }
             let f = row[i];
-            if f == 0.0 {
+            if k == i || f == 0.0 {
                 continue;
             }
             for (rv, &pv) in row.iter_mut().zip(pivot_row.iter()) {
                 *rv -= f * pv;
             }
+            x[k] -= f * pivot_x;
         }
     }
-    Some([m[0][4], m[1][4], m[2][4], m[3][4]])
+    Some(x)
 }
 
 #[cfg(test)]

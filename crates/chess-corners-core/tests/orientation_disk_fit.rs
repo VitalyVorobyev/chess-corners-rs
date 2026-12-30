@@ -1,16 +1,12 @@
-//! Integration tests for [`OrientationMethod::DiskFit`] exercising the
-//! public dispatch entry point [`fit_axes_at_point`].
-//!
-//! These tests mirror the in-module unit tests in `disk_sector.rs` (which drive
-//! `disk_sector::fit` directly) but go through the public API to confirm the
-//! dispatch wiring and fallback paths are correct end-to-end.
+//! Accuracy of [`OrientationMethod::DiskFit`] on rendered boards with known
+//! axes, through the public API.
 
-use chess_corners_core::{fit_axes_at_point, ImageView, OrientationMethod};
-use chess_corners_testutil::line_delta;
+use chess_corners_core::{
+    describe_corners, fit_axes_at_point, Corner, ImageView, OrientationMethod,
+};
+use chess_corners_testutil::{add_gaussian_noise, line_delta, optical_chessboard, Lattice};
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
+const SIZE: usize = 121;
 
 /// Generate a synthetic chessboard corner image of `size × size` pixels.
 /// The intensity model is `128 + 80·tanh(d0/width)·tanh(d1/width)` where
@@ -42,122 +38,167 @@ fn pair_err(a0: f32, a1: f32, b0: f32, b1: f32) -> f32 {
     direct.min(swapped)
 }
 
-// ---------------------------------------------------------------------------
-// F8-1: Extreme-skew via public dispatch
-// ---------------------------------------------------------------------------
-
-/// Drive `fit_axes_at_point` with `DiskFit` on a 30°/150° projective
-/// corner. The ring fit has higher error here; `DiskFit` must recover
-/// both axes within 5°.
-#[test]
-fn disk_fit_recovers_extreme_skew_30_150() {
-    let size = 41usize;
-    let cx = 20.0f32;
-    let cy = 20.0f32;
-    let target0 = 30.0_f32.to_radians();
-    let target1 = 150.0_f32.to_radians();
-    let img = synthetic_corner(size, target0, target1, 0.7);
-    let view = ImageView::from_u8_slice(size, size, &img).expect("view dims match buffer");
-
-    let fit = fit_axes_at_point(view, cx, cy, 5, OrientationMethod::DiskFit);
-    let err = pair_err(fit.theta1, fit.theta2, target0, target1);
-    assert!(
-        err < 5.0_f32.to_radians(),
-        "extreme-skew err {}° (fit theta1={:.2}°, theta2={:.2}°)",
-        err.to_degrees(),
-        fit.theta1.to_degrees(),
-        fit.theta2.to_degrees(),
-    );
-    assert!(fit.fit_std_error_theta1.is_finite());
-    assert!(fit.fit_std_error_theta2.is_finite());
+/// Worst axis error, in degrees, of `method` over the corners of a board
+/// that lie at least `margin` px inside the image.
+fn worst_error(img: &[u8], lattice: &Lattice, margin: f32, method: OrientationMethod) -> f32 {
+    let view = ImageView::from_u8_slice(SIZE, SIZE, img).expect("view dims match buffer");
+    let (t1, t2) = (lattice.rotation, lattice.rotation + lattice.axis_angle);
+    let corners = lattice.corners_within(SIZE, margin);
+    assert!(corners.len() >= 4, "too few corners: {}", corners.len());
+    corners
+        .iter()
+        .map(|&(x, y)| {
+            let fit = fit_axes_at_point(view, x, y, 5, method);
+            pair_err(fit.theta1, fit.theta2, t1, t2).to_degrees()
+        })
+        .fold(0.0, f32::max)
 }
 
-// ---------------------------------------------------------------------------
-// F8-2: Lazy-gate short-circuit on clean orthogonal corner
-// ---------------------------------------------------------------------------
-
-/// A clean orthogonal corner (0°/90°, width 1.0) should trip the lazy-disk
-/// gate and return bit-identical output to [`OrientationMethod::RingFit`].
-///
-/// Both calls use `fit_axes_at_point` on the same image at the same point,
-/// so they sample the ring identically. The lazy gate fires because the
-/// clean orthogonal corner produces RMS well below `LAZY_DISK_REL_RMS_MAX`.
-#[test]
-fn disk_fit_lazy_gate_matches_ring_fit_on_clean_orthogonal() {
-    let size = 41usize;
-    let cx = 20.0f32;
-    let cy = 20.0f32;
-    // 0°/90° is the canonical clean orthogonal case used by the inline gate test.
-    let theta0 = 0.0_f32.to_radians();
-    let theta1 = 90.0_f32.to_radians();
-    let img = synthetic_corner(size, theta0, theta1, 1.0);
-    let view = ImageView::from_u8_slice(size, size, &img).expect("view dims match buffer");
-
-    let lut = fit_axes_at_point(view, cx, cy, 5, OrientationMethod::RingFit);
-    let disk = fit_axes_at_point(view, cx, cy, 5, OrientationMethod::DiskFit);
-
-    // The lazy gate fires and returns the ring-fit fallback bit-identically.
-    assert_eq!(
-        disk.theta1.to_bits(),
-        lut.theta1.to_bits(),
-        "lazy gate: theta1 mismatch (disk={}, ring={})",
-        disk.theta1,
-        lut.theta1
-    );
-    assert_eq!(
-        disk.theta2.to_bits(),
-        lut.theta2.to_bits(),
-        "lazy gate: theta2 mismatch"
-    );
-    assert_eq!(
-        disk.amp.to_bits(),
-        lut.amp.to_bits(),
-        "lazy gate: amp mismatch"
-    );
-    assert_eq!(
-        disk.fit_std_error_theta1.to_bits(),
-        lut.fit_std_error_theta1.to_bits(),
-        "lazy gate: fit_std_error_theta1 mismatch"
-    );
-    assert_eq!(
-        disk.fit_std_error_theta2.to_bits(),
-        lut.fit_std_error_theta2.to_bits(),
-        "lazy gate: fit_std_error_theta2 mismatch"
-    );
+fn board(cell: f32, rotation_deg: f32, axis_angle_deg: f32) -> Lattice {
+    Lattice::new(cell, (60.3, 60.7))
+        .rotated(rotation_deg.to_radians())
+        .with_axis_angle(axis_angle_deg.to_radians())
 }
 
-// ---------------------------------------------------------------------------
-// F8-3: Border fallback
-// ---------------------------------------------------------------------------
+#[test]
+fn disk_fit_is_accurate_across_rotation_skew_and_blur() {
+    for rotation in [0.0, 17.0, 33.0] {
+        for (axis_angle, blur, limit) in [
+            (90.0, 0.6, 0.3),
+            (90.0, 1.5, 0.3),
+            (55.0, 0.6, 0.5),
+            (55.0, 1.5, 0.6),
+            (35.0, 0.8, 0.8),
+        ] {
+            let lattice = board(24.0, rotation, axis_angle);
+            let img = optical_chessboard(SIZE, &lattice, blur, 40, 215);
+            let err = worst_error(&img, &lattice, 10.0, OrientationMethod::DiskFit);
+            assert!(
+                err < limit,
+                "rotation {rotation}°, axes {axis_angle}° apart, blur {blur}: {err:.2}° ≥ {limit}°"
+            );
+        }
+    }
+}
 
-// ---------------------------------------------------------------------------
-// F8-4: Canonical convention parity between RingFit and DiskFit.
-//
-// `OrientationMethod::DiskFit` and `OrientationMethod::RingFit` MUST place
-// `axes[0]` and `axes[1]` on the same canonical branch. Downstream
-// consumers (e.g. calibration-target BFS edge gates that compare slot
-// parity between cardinal grid neighbours) require this invariant: if
-// the two methods disagreed by an antipodal flip on the same corner,
-// the BFS would reject the corner spuriously.
-//
-// The test walks a representative sweep of corner orientations covering
-// the full directional cycle (axis-0 from 0° to 170° in 10° steps; axis
-// separation in {60°, 90°, 120°}) and asserts:
-//
-// 1. Both methods recover the same unordered axis set (mod π) within a
-//    coarse 0.20 rad tolerance — guards against either method failing
-//    catastrophically.
-// 2. `axes[0]` (mod π) agrees between methods within 0.10 rad — guards
-//    against the antipodal flip the regression test was added to catch.
-//
-// History: a previous canonicalisation in
-// `orientation/ring_fit/solver.rs::canonicalize` rotated `θ₁` by `π`
-// without flipping the amplitude when the input pair arrived in
-// descending order, silently re-labelling the dark sector and producing
-// `axes[0]/axes[1]` swaps relative to RingFit. The fix routes the
-// short-arc selection through a model-preserving swap.
-// ---------------------------------------------------------------------------
+/// On 5–6 px squares the larger disk reaches the neighbouring corners and is
+/// off by tens of degrees, so the result must come from the smaller one.
+#[test]
+fn disk_fit_handles_small_squares() {
+    for (cell, axis_angle, limit) in [(5.0, 90.0, 1.5), (6.0, 70.0, 2.0)] {
+        for rotation in [0.0, 17.0, 33.0] {
+            let lattice = board(cell, rotation, axis_angle);
+            let img = optical_chessboard(SIZE, &lattice, 0.6, 40, 215);
+            let err = worst_error(&img, &lattice, 10.0, OrientationMethod::DiskFit);
+            assert!(
+                err < limit,
+                "{cell} px, axes {axis_angle}° apart, rotation {rotation}°: {err:.2}°"
+            );
+        }
+    }
+}
 
+#[test]
+fn disk_fit_handles_noise_and_low_contrast() {
+    let lattice = board(24.0, 17.0, 75.0);
+    for (dark, bright, noise, limit) in [(40, 215, 10.0, 3.0), (110, 140, 2.0, 3.5)] {
+        let mut img = optical_chessboard(SIZE, &lattice, 1.0, dark, bright);
+        add_gaussian_noise(&mut img, noise, 7);
+        let err = worst_error(&img, &lattice, 10.0, OrientationMethod::DiskFit);
+        assert!(err < limit, "levels {dark}..{bright}: {err:.2}° ≥ {limit}°");
+    }
+}
+
+/// Overexposure cuts the bright squares off at 255 and moves the visible
+/// edges into the dark squares. The ring fit turns both axes toward each
+/// other; the disk fit must not.
+#[test]
+fn disk_fit_is_not_turned_by_overexposure() {
+    for rotation in [3.0, 17.0, 33.0] {
+        let lattice = board(24.0, rotation, 90.0);
+        let mut img = optical_chessboard(SIZE, &lattice, 0.9, 20, 215);
+        for v in &mut img {
+            *v = (f32::from(*v) * 2.0).min(255.0) as u8;
+        }
+        let ring = worst_error(&img, &lattice, 10.0, OrientationMethod::RingFit);
+        let disk = worst_error(&img, &lattice, 10.0, OrientationMethod::DiskFit);
+        assert!(ring > 4.0, "the image must be hard: ring {ring:.2}°");
+        assert!(disk < 0.6, "rotation {rotation}°: disk {disk:.2}°");
+    }
+}
+
+/// A tone curve moves every edge toward the dark squares without clipping.
+#[test]
+fn disk_fit_absorbs_a_tone_curve() {
+    for rotation in [3.0, 17.0, 33.0] {
+        let lattice = board(24.0, rotation, 90.0);
+        let mut img = optical_chessboard(SIZE, &lattice, 0.9, 20, 235);
+        for v in &mut img {
+            *v = (255.0 * (f32::from(*v) / 255.0).powf(1.0 / 2.2)).round() as u8;
+        }
+        let ring = worst_error(&img, &lattice, 10.0, OrientationMethod::RingFit);
+        let disk = worst_error(&img, &lattice, 10.0, OrientationMethod::DiskFit);
+        assert!(ring > 2.0, "the image must be hard: ring {ring:.2}°");
+        assert!(disk < 1.5, "rotation {rotation}°: disk {disk:.2}°");
+    }
+}
+
+/// The support disk may leave the image; the pixels inside are enough.
+#[test]
+fn disk_fit_works_at_the_image_border() {
+    let lattice = Lattice::new(24.0, (3.3, 2.7)).rotated(8f32.to_radians());
+    let img = optical_chessboard(SIZE, &lattice, 0.8, 40, 215);
+    let view = ImageView::from_u8_slice(SIZE, SIZE, &img).unwrap();
+    let fit = fit_axes_at_point(view, 3.3, 2.7, 5, OrientationMethod::DiskFit);
+    let err = pair_err(
+        fit.theta1,
+        fit.theta2,
+        lattice.rotation,
+        lattice.rotation + lattice.axis_angle,
+    )
+    .to_degrees();
+    assert!(err < 1.0, "border corner: {err:.2}°");
+}
+
+#[test]
+fn disk_fit_reports_no_information_without_a_corner() {
+    let img = vec![90u8; SIZE * SIZE];
+    let view = ImageView::from_u8_slice(SIZE, SIZE, &img).unwrap();
+    for (x, y) in [(60.0, 60.0), (-3.0, 60.0), (60.0, 1e9), (f32::NAN, 60.0)] {
+        let fit = fit_axes_at_point(view, x, y, 5, OrientationMethod::DiskFit);
+        assert_eq!(fit.amp, 0.0, "at ({x}, {y})");
+        assert_eq!(fit.fit_std_error_theta1, core::f32::consts::PI);
+        assert_eq!(fit.fit_std_error_theta2, core::f32::consts::PI);
+    }
+}
+
+/// The axes of a corner do not depend on how many other corners there are,
+/// nor on their strengths.
+#[test]
+fn axes_do_not_depend_on_the_other_corners() {
+    let lattice = board(10.0, 17.0, 60.0);
+    let img = optical_chessboard(SIZE, &lattice, 0.8, 40, 215);
+    let corners: Vec<Corner> = lattice
+        .corners_within(SIZE, 8.0)
+        .into_iter()
+        .enumerate()
+        .map(|(i, (x, y))| Corner::new(x, y, 1000.0 - i as f32))
+        .collect();
+    assert!(corners.len() > 100);
+    for method in [OrientationMethod::RingFit, OrientationMethod::DiskFit] {
+        let all = describe_corners(&img, SIZE, SIZE, 5, corners.clone(), Some(method));
+        for (corner, together) in corners.iter().zip(&all) {
+            let alone = describe_corners(&img, SIZE, SIZE, 5, vec![corner.clone()], Some(method));
+            let angles = |d: &chess_corners_core::CornerDescriptor| {
+                d.axes.unwrap().map(|a| a.angle.to_bits())
+            };
+            assert_eq!(angles(&alone[0]), angles(together), "{method:?}");
+        }
+    }
+}
+
+/// Both methods put the same line into `axes[0]`: downstream code compares
+/// the slot order of neighbouring corners.
 #[test]
 fn canonical_axes_match_across_methods() {
     let size = 41usize;
@@ -212,42 +253,5 @@ fn canonical_axes_match_across_methods() {
         violations.len(),
         total,
         violations.join("\n"),
-    );
-}
-
-/// A corner placed near the image border (4, 4) prevents disk extraction
-/// (the support disk clips outside the image). `DiskFit` must fall
-/// back to `RingFit` output bit-identically.
-///
-/// Both calls use `fit_axes_at_point` on the same image at the same point,
-/// so the ring samples are identical. The disk fallback is triggered because
-/// the border position causes `extract_disk` to return `None`.
-#[test]
-fn disk_fit_border_falls_back_to_ring_fit() {
-    let size = 41usize;
-    // Near the top-left corner: disk extraction will fail.
-    let cx = 4.0f32;
-    let cy = 4.0f32;
-    let img = synthetic_corner(size, 0.2, 1.2, 1.0);
-    let view = ImageView::from_u8_slice(size, size, &img).expect("view dims match buffer");
-
-    let lut = fit_axes_at_point(view, cx, cy, 5, OrientationMethod::RingFit);
-    let disk = fit_axes_at_point(view, cx, cy, 5, OrientationMethod::DiskFit);
-
-    // Border → extract_disk returns None → falls back to ring-fit bit-identically.
-    assert_eq!(
-        disk.theta1.to_bits(),
-        lut.theta1.to_bits(),
-        "border fallback: theta1 mismatch"
-    );
-    assert_eq!(
-        disk.theta2.to_bits(),
-        lut.theta2.to_bits(),
-        "border fallback: theta2 mismatch"
-    );
-    assert_eq!(
-        disk.rms.to_bits(),
-        lut.rms.to_bits(),
-        "border fallback: rms mismatch"
     );
 }

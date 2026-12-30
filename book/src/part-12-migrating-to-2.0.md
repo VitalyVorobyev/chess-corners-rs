@@ -313,8 +313,7 @@ The values change too:
   a residual heuristic, and its two axes now get separate values.
 - The two `RingFit` values now follow their axes when the fit relabels
   the axes; in 1.x they could be attached to the wrong axis.
-- Unchanged: the 10° minimum when `DiskFit` and `RingFit` disagree, π
-  as "no information", and the axis angles.
+- Unchanged: π as "no information", and the axis angles.
 
 A gate tuned on the 1.x values rejects about half as many axes in 2.0.
 Multiply its threshold by about 0.65 to keep its rejection rate:

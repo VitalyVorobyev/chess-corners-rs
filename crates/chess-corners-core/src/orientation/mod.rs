@@ -15,7 +15,7 @@
 
 mod api;
 mod descriptor;
-mod disk_sector;
+mod disk_fit;
 mod ring_fit;
 
 use crate::detect::chess::ring::ring_offsets;
@@ -27,9 +27,9 @@ pub use descriptor::describe_corners;
 
 /// Method used to fit the two grid axes at a detected corner.
 ///
-/// [`Self::RingFit`] is the default. [`Self::DiskFit`] samples a larger
-/// local support region and is intended for corners with strong
-/// projective skew (axis separation far from 90°).
+/// [`Self::RingFit`] is the default. [`Self::DiskFit`] reads every pixel
+/// around the corner instead of 16 samples; it is more accurate and costs
+/// more time.
 ///
 /// All variants emit `axes[0]` and `axes[1]` under the same canonical
 /// convention documented on [`crate::CornerDescriptor`]:
@@ -61,40 +61,25 @@ pub enum OrientationMethod {
     /// standard chessboard images.
     #[default]
     RingFit,
-    /// Full-disk crossing-line estimator. Samples all image pixels in a
-    /// disk around the corner center and fits two possibly non-orthogonal
-    /// axes from the resulting gradient field. When local evidence is
-    /// weak or the ring fit already indicates a clean orthogonal corner,
-    /// falls back to [`Self::RingFit`] output transparently.
+    /// Fit a model of the blurred corner to every pixel within 5.5 px, and
+    /// within 8 px where the disk stays clear of the neighbouring corners.
     ///
-    /// Use this when standard chessboards are imaged under strong
-    /// projective warp (axis separation far from 90°). It has higher
-    /// per-corner cost than `RingFit`; the lazy gate keeps the full disk
-    /// fit off clean orthogonal corners.
-    ///
-    /// [`describe_corners`], and so the detector, runs it on at most 80
-    /// corners per image. When there are more, the 80 with the highest
-    /// response get it and the others get [`Self::RingFit`].
+    /// The model covers what moves the edges of a real corner: clipped
+    /// (overexposed) pixels, squares that print or expose larger or smaller
+    /// than drawn, unknown blur, and axes far from 90° apart. On such images
+    /// [`Self::RingFit`] is off by a few degrees. Use this method when the
+    /// axis angles matter; it costs several times more per corner.
+    /// [`Self::RingFit`] can be the better choice on squares below 10 px
+    /// with strong blur, where the disk reaches the neighbouring corners.
     ///
     /// Output axes use the same canonical convention as [`Self::RingFit`]
     /// — see the type-level doc comment above and
-    /// [`crate::CornerDescriptor`]. When the disk fit is used, each axis
-    /// reports its residual-scaled least-squares standard error over the
-    /// disk pixels; a ring-fit fallback reports the ring fit's, at least
-    /// 10° when the two fits disagree.
+    /// [`crate::CornerDescriptor`]. Each axis reports the residual-scaled
+    /// least-squares standard error over the disk pixels.
     DiskFit,
 }
 
-// Re-exported to crate-internal callers (e.g. the descriptor module) so
-// they can still use `TwoAxisFit` after the body moved.
-pub(crate) use ring_fit::TwoAxisFit;
-
-/// Crate-internal entry into the ring fit, used by the descriptor module.
-#[cfg(test)]
-#[inline]
-pub(crate) fn ring_fit_for_descriptor(samples: &[f32; 16], ring_phi: &[f32; 16]) -> TwoAxisFit {
-    ring_fit::fit_ring(samples, ring_phi)
-}
+use ring_fit::TwoAxisFit;
 
 /// Image-side RingFit entry point. Radius-10 detector rings sample
 /// farther from the candidate center. On very small extreme-skew corners
@@ -124,32 +109,6 @@ pub(crate) fn ring_fit_for_image(
     } else {
         outer
     }
-}
-
-/// Crate-internal full-disk estimator entry, used by the descriptor's
-/// `OrientationMethod` dispatcher.
-#[inline]
-pub(crate) fn disk_fit_for_descriptor(
-    view: ImageView<'_>,
-    cx: f32,
-    cy: f32,
-    radius: u32,
-    samples: &[f32; 16],
-    ring_phi: &[f32; 16],
-) -> TwoAxisFit {
-    disk_sector::fit(view, cx, cy, radius, samples, ring_phi)
-}
-
-/// Crate-internal hook that exposes `canonicalize` only to the
-/// descriptor module's own test suite.
-#[cfg(test)]
-#[inline]
-pub(crate) fn ring_fit_canonicalize_for_test(
-    theta1: f32,
-    theta2: f32,
-    amp: f32,
-) -> (f32, f32, f32) {
-    ring_fit::canonicalize(theta1, theta2, amp)
 }
 
 /// Test reference for the axis standard error, in f64: for the model

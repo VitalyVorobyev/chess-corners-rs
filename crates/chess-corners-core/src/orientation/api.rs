@@ -1,7 +1,6 @@
 //! Public API for sampling and fitting axes at a single point.
 //!
-//! [`fit_axes_at_point`] is the public entry point: it samples the
-//! 16-point ChESS ring around an image point and dispatches to the
+//! [`fit_axes_at_point`] is the public entry point: it dispatches to the
 //! chosen [`OrientationMethod`]. This is the workhorse used by the
 //! descriptor pipeline and by the orientation benchmark.
 //!
@@ -10,7 +9,7 @@
 //! module's own unit tests.
 
 use super::descriptor::{ring_angles, sample_ring};
-use super::{disk_sector, ring_fit, ring_fit_for_image, OrientationMethod};
+use super::{disk_fit, ring_fit, ring_fit_for_image, OrientationMethod};
 use crate::detect::chess::ring::ring_offsets;
 use crate::imageview::ImageView;
 
@@ -53,8 +52,11 @@ impl From<ring_fit::TwoAxisFit> for AxisFitResult {
     }
 }
 
-/// Sample the 16-point ChESS ring at `(cx, cy)` with `radius` and run
-/// the chosen orientation method.
+/// Run the chosen orientation method at `(cx, cy)`.
+///
+/// [`OrientationMethod::RingFit`] samples the 16-point ChESS ring of
+/// `radius`; [`OrientationMethod::DiskFit`] chooses its own support and
+/// ignores `radius`.
 ///
 /// `(cx, cy)` are in the view's external frame — the view's origin is
 /// applied before sampling, matching [`ImageView::sample_bilinear`].
@@ -77,16 +79,14 @@ pub fn fit_axes_at_point(
         origin: [0, 0],
         ..view
     };
-    let ring = ring_offsets(radius);
-    let ring_phi = ring_angles(ring);
-    let samples = sample_ring(view.data, view.width, view.height, cx, cy, ring);
     match method {
         OrientationMethod::RingFit => {
+            let ring = ring_offsets(radius);
+            let ring_phi = ring_angles(ring);
+            let samples = sample_ring(view.data, view.width, view.height, cx, cy, ring);
             ring_fit_for_image(view, cx, cy, radius, &samples, &ring_phi).into()
         }
-        OrientationMethod::DiskFit => {
-            disk_sector::fit(view, cx, cy, radius, &samples, &ring_phi).into()
-        }
+        OrientationMethod::DiskFit => disk_fit::fit(view, cx, cy).into(),
     }
 }
 

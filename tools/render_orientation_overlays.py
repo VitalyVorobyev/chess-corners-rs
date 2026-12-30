@@ -4,19 +4,18 @@
 Outputs three PNGs to ``book/src/img/`` showing how `RingFit` and
 `DiskFit` behave on three illustrative cases:
 
-- ``orientation_clean.png`` — clean orthogonal corner; both methods agree
-  (DiskFit's lazy gate short-circuits to the ring fit).
-- ``orientation_skew.png`` — extreme projective skew (30°/150°); the
-  ring fit collapses, the disk fit recovers from full-area evidence.
-- ``orientation_sharp.png`` — sharp edges (low blur); the ring fit's
-  fixed `β = 4` mismatches the transition, the disk fit's per-width
-  sweep picks `w = 0.35` and recovers cleanly.
+- ``orientation_overexposed.png`` — bright squares clipped at 255; the
+  visible edges lie inside the dark squares and turn the ring fit.
+- ``orientation_skew.png`` — axes 30° apart; most ring samples miss the
+  narrow sectors.
+- ``orientation_sharp.png`` — an edge between two ring samples is hidden
+  from the ring fit; the disk has pixels on every part of it.
 
 Run from the workspace root after building the wheel into a venv::
 
     uv venv .venv-overlay
     source .venv-overlay/bin/activate
-    uv pip install maturin numpy matplotlib pillow
+    uv pip install maturin numpy scipy matplotlib pillow
     (cd crates/chess-corners-py && maturin develop --release)
     python tools/render_orientation_overlays.py
 """
@@ -26,6 +25,7 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
+from scipy.ndimage import gaussian_filter
 
 import chess_corners as cc
 
@@ -34,41 +34,32 @@ BOOK_IMG = WORKSPACE / "book" / "src" / "img"
 
 PATCH_SIZE = 41
 PATCH_CENTER = PATCH_SIZE / 2
+SUPERSAMPLING = 8
 
-GT_COLOR = "#ffffff"
+GT_COLOR = "#3aa0ff"
 RING_COLOR = "#ff5a5a"
 DISK_COLOR = "#37c46a"
 
 
-def synthetic_corner(theta0: float, theta1: float, width: float) -> np.ndarray:
-    """Render a chessboard corner patch with two crossing transition lines."""
-    yy, xx = np.mgrid[0:PATCH_SIZE, 0:PATCH_SIZE].astype(np.float32)
-    dx = xx - PATCH_CENTER
-    dy = yy - PATCH_CENTER
+def synthetic_corner(
+    theta0: float, theta1: float, blur: float, exposure: float = 1.0
+) -> np.ndarray:
+    """Two crossing edges seen through a Gaussian lens blur (px), averaged
+    over each pixel. ``exposure`` scales the light; 8-bit values clip."""
+    s = SUPERSAMPLING
+    t = (np.arange(PATCH_SIZE * s) + 0.5) / s - 0.5 - PATCH_CENTER
+    dx, dy = np.meshgrid(t, t)
     d0 = -np.sin(theta0) * dx + np.cos(theta0) * dy
     d1 = -np.sin(theta1) * dx + np.cos(theta1) * dy
-    q = np.tanh(d0 / width) * np.tanh(d1 / width)
-    return np.clip(128.0 + 80.0 * q, 0.0, 255.0).astype(np.uint8)
-
-
-def make_config(method) -> "cc.DetectorConfig":
-    cfg = cc.DetectorConfig.chess()
-    chess = cc.ChessConfig()
-    chess.ring = cc.ChessRing.BROAD
-    cfg.strategy = cc.DetectionStrategy.from_chess(chess)
-    cfg.detection.nms_radius = 2
-    cfg.detection.min_cluster_size = 1
-    cfg.threshold = 0.05
-    cfg.merge_radius = 1.5
-    cfg.orientation_method = method
-    return cfg
+    scene = np.where(d0 * d1 > 0, 208.0, 48.0)
+    image = gaussian_filter(scene, blur * s).reshape(PATCH_SIZE, s, PATCH_SIZE, s).mean((1, 3))
+    return np.clip(np.rint(image * exposure), 0, 255).astype(np.uint8)
 
 
 def detect(patch: np.ndarray, method) -> np.ndarray | None:
     """Return ``[x, y, axis0, axis1]`` of the corner closest to the patch
     center (axes in radians), or None."""
-    cfg = make_config(method)
-    detector = cc.Detector(cfg)
+    detector = cc.Detector(cc.DetectorConfig.balanced().with_orientation_method(method))
     corners = detector.detect(np.ascontiguousarray(patch))
     if len(corners) == 0:
         return None
@@ -105,11 +96,12 @@ def render_case(
     name: str,
     theta0_deg: float,
     theta1_deg: float,
-    width: float,
+    blur: float,
     title: str,
+    exposure: float = 1.0,
 ) -> None:
     theta0, theta1 = np.deg2rad(theta0_deg), np.deg2rad(theta1_deg)
-    patch = synthetic_corner(theta0, theta1, width)
+    patch = synthetic_corner(theta0, theta1, blur, exposure)
 
     ring = detect(patch, cc.OrientationMethod.RING_FIT)
     disk = detect(patch, cc.OrientationMethod.DISK_FIT)
@@ -121,11 +113,11 @@ def render_case(
 
     line_len = PATCH_SIZE * 0.46
 
-    # Ground truth (dashed white)
+    # Ground truth (dashed blue)
     draw_line(ax, PATCH_CENTER, PATCH_CENTER, theta0, line_len,
-              color=GT_COLOR, linestyle="--", linewidth=1.3, label="ground truth")
+              color=GT_COLOR, linestyle="--", linewidth=1.3, zorder=5, label="ground truth")
     draw_line(ax, PATCH_CENTER, PATCH_CENTER, theta1, line_len,
-              color=GT_COLOR, linestyle="--", linewidth=1.3)
+              color=GT_COLOR, linestyle="--", linewidth=1.3, zorder=5)
 
     # RingFit (red)
     if ring is not None:
@@ -166,18 +158,18 @@ def main() -> None:
     BOOK_IMG.mkdir(parents=True, exist_ok=True)
 
     render_case(
-        "clean",
-        theta0_deg=0.0, theta1_deg=90.0, width=1.0,
-        title="Clean orthogonal corner",
+        "overexposed",
+        theta0_deg=10.0, theta1_deg=100.0, blur=1.0, exposure=1.8,
+        title="Overexposed corner (bright squares clip at 255)",
     )
     render_case(
         "skew",
-        theta0_deg=30.0, theta1_deg=60.0, width=0.7,
+        theta0_deg=20.0, theta1_deg=50.0, blur=0.7,
         title="Narrow projective skew (axes 30° apart)",
     )
     render_case(
         "sharp",
-        theta0_deg=25.0, theta1_deg=115.0, width=0.35,
+        theta0_deg=30.0, theta1_deg=120.0, blur=0.4,
         title="Sharp orthogonal corner (low blur)",
     )
 
