@@ -68,7 +68,8 @@ const MIN_GAIN_DET: f32 = 0.05;
 pub struct SaddlePointConfig {
     /// Half-size of the image patch used for the surface fit, in image
     /// pixels (integer in `1..=255`; the patch is `(2·radius+1)²`). Default
-    /// `2` (5×5 patch).
+    /// `2` (5×5 patch). Use `1` on sharp ChArUco boards with squares of about
+    /// 10 to 20 px, whose markers lie inside a larger patch.
     ///
     /// Advanced tuning.
     #[cfg_attr(feature = "schemars", schemars(range(min = 1, max = 255)))]
@@ -134,6 +135,13 @@ impl Default for SaddlePointConfig {
 /// position; where that position is only weakly determined by the window
 /// (the fit hardly responds to moving it) the covariance is large but
 /// finite.
+///
+/// The patch must hold the corner and nothing else. On a ChArUco board the
+/// marker starts 1/8 of a square from the corner (for markers 3/4 as wide as
+/// the squares). On 11 px squares it lies inside the radius-2 patch: the fitted
+/// saddle flattens, the marker's bits pull it, and the refiner still accepts
+/// positions 0.27 px off (RMS per axis). A radius of 1 brings sharp images to
+/// 0.05 px or better, but doubles the error of blurred plain corners.
 ///
 /// On ~5 px cells with strong shear and blur the window also covers
 /// neighbouring corners, and the converged position can be worse than the

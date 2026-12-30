@@ -243,6 +243,27 @@ estimator reads board structure as noise, 5–100× too high. Callers pass
 with strong noise, which is the safe direction.
 Evidence: [refiner-robustness](reference/refiner-robustness.md#noise-estimate-on-correlated-noise-uq-25). [UQ-13, UQ-25]
 
-### Choosing the refiner per corner
-One image refiner is left and the level sets its window. The case that needs another
-window is small ChArUco squares (ALGO-04). [ALGO-01]
+### Choosing the refiner or its window per corner
+One image refiner is left and the level sets its window; users with sharp ChArUco
+squares below about 20 px set radius 1
+([book §2.1.2](../book/src/part-02-using-the-detector.md#212-charuco-boards-need-larger-squares)).
+
+- **The failure.** On 11 px squares the radius-2 window holds marker bits. The fitted
+  gradient then barely changes when the window moves (slope 3 instead of 18), so the bits'
+  small asymmetry moves the fixed point by 0.4 px. On a plain board the slope falls with the
+  radius too, but the extra pixels more than make up for it.
+- **The cue that sees it.** The position scatter that pixel noise causes, `‖G⁻¹‖²/Σx²` with
+  `G` that slope: a larger window has the smaller one on plain corners and the larger one
+  where a marker enters. Taking radius 1 when it wins by 1.25 in σ cut the error on the real
+  set at 11–14 px by 54% (`thorough`) and 60% (`radon`), made no chessboard condition more than
+  0.4% worse, and cost 4% of a `balanced` frame.
+- **Why it was not adopted.** The rule, fixed before the first run, also asked for 20% on
+  synthetic squares of 10–16 px at blur σ 0–2.5: 19%, 16% and 15% (`thorough`, `radon`,
+  `radon_multiscale`). It gained 33–57% up to σ 0.7 and at most 4% from σ 1.5, where the gap
+  is no longer resolved; those boards hold most of the remaining error. Falling back to the
+  detector's own position there does not help: it is as far off.
+- **Cues that do not work.** Edge width saturates with blur. Residual and point asymmetry
+  overlap with plain corners.
+
+Reopens with a reason to score sharp and blurred boards apart, or a user who cannot set
+the radius. [ALGO-01, ALGO-04]

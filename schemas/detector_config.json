@@ -331,7 +331,7 @@
         },
         "radius": {
           "default": 2,
-          "description": "Half-size of the image patch used for the surface fit, in image\npixels (integer in `1..=255`; the patch is `(2·radius+1)²`). Default\n`2` (5×5 patch).\n\nAdvanced tuning.",
+          "description": "Half-size of the image patch used for the surface fit, in image\npixels (integer in `1..=255`; the patch is `(2·radius+1)²`). Default\n`2` (5×5 patch). Use `1` on sharp ChArUco boards with squares of about\n10 to 20 px, whose markers lie inside a larger patch.\n\nAdvanced tuning.",
           "format": "int32",
           "maximum": 255,
           "minimum": 1,

@@ -270,8 +270,10 @@ how sharp the corner's edges are. CenterOfMass has no pull on average, but a rot
 error the edge width cannot see; the Radon peak fit has a gain of
 0.65–0.95.
 
-The detector measures each corner's edge width from the pixels around
-it, looks up \\(g(w)\\) and the spread of the remaining error, and
+The detector measures each corner's edge width \\(w\\) from the pixels
+within 5 px of it. The width follows the lens blur up to about σ 2.5 px and
+stays near 1.7 px above that, so all strongly blurred corners get the same
+systematic term. The detector looks up \\(g(w)\\) and the spread of the remaining error, and
 combines them with what it observes, the offset \\(\hat u\\) of its
 estimate from the window centre. Not knowing where the corner sits
 within the pixel, it takes that position as uniform over the pixel:

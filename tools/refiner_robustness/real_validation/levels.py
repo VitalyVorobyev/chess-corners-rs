@@ -1,4 +1,4 @@
-"""Recall and run time of the speed/accuracy levels on real images.
+"""Recall, position error and run time of the speed/accuracy levels on real images.
 
 Usage: python levels.py <dataset_root> [--tolerance PX]
 
@@ -10,10 +10,13 @@ while keeping real optics and noise, and every configuration runs on every
 image.
 
 Prints markdown tables: recall (projected corners with a detection within
-``--tolerance`` px, one-to-one, in the downsampled image) and the median time
-per image. Corners within ``MARGIN`` px of the border are not scored. There is
-no false-corner column: the marker bits are real corners. Aggregates only;
-nothing is written.
+``--tolerance`` px, one-to-one, in the downsampled image), the RMS position error
+of the found corners per axis, and the median time per image. The error is taken
+against the positions ``balanced`` finds in the full-resolution image, so it
+shows what the small scale loses, not absolute accuracy; the full scale has none.
+Corners within ``MARGIN`` px of the border are not scored. There is no
+false-corner column: the marker bits are real corners. Aggregates only; nothing
+is written.
 
 The target is a ChArUco board: the marker border sits 1/8 square from each
 corner, inside the ChESS ring (5 px radius) for squares under 40 px, so ChESS
@@ -37,6 +40,7 @@ import calibrate as K
 import common as C
 
 SCALES = (1, 2, 4, 8)
+FULL_TOLERANCE = 2.0  # match radius at full resolution, px
 MARGIN = 40.0  # px in the downsampled image, as in the synthetic report
 
 
@@ -56,6 +60,11 @@ def configs() -> dict:
         "radon+saddle_point": cc.DetectorConfig.radon(),
         "radon_multiscale+saddle_point": cc.DetectorConfig.radon_multiscale(),
     }
+    small_window = cc.SaddlePointConfig()
+    small_window.radius = 1
+    for name in ("thorough", "radon"):
+        preset = getattr(cc.DetectorConfig, name)()
+        named[f"{name}, refiner radius 1"] = preset.with_refiner(cc.ImageRefiner.saddle_point(small_window))
     return {name: cc.Detector(cfg.without_orientation()) for name, cfg in named.items()}
 
 
@@ -91,10 +100,14 @@ def board_truth(images: list[np.ndarray]) -> tuple[list[np.ndarray], list[int], 
     return truth, views, float(np.sqrt((residual**2).mean()))
 
 
-def found(xy: np.ndarray, ref: np.ndarray, tolerance: float) -> int:
-    """Reference corners with a detection of their own within ``tolerance``."""
+def errors(xy: np.ndarray, ref: np.ndarray, tolerance: float) -> np.ndarray:
+    """``(len(ref), 2)``: the nearest detection minus the reference corner; NaN
+    where none lies within ``tolerance``, which is far below the square size, so
+    no detection serves two corners."""
     j = C.match(xy, ref, tolerance)
-    return len(np.unique(j[j >= 0]))
+    out = np.full(ref.shape, np.nan)
+    out[j >= 0] = xy[j[j >= 0]] - ref[j >= 0]
+    return out
 
 
 def square_px(ref: np.ndarray) -> float:
@@ -112,6 +125,7 @@ def main() -> None:
 
     detectors = configs()
     hits = {(n, s): 0 for n in detectors for s in SCALES}
+    offsets = {(n, s): [] for n in detectors for s in SCALES}
     times = {(n, s): [] for n in detectors for s in SCALES}
     total = dict.fromkeys(SCALES, 0)
     squares = {s: [] for s in SCALES}
@@ -120,6 +134,8 @@ def main() -> None:
         truth, views, residual = board_truth(images)
         print(f"{cam}: {len(views)} of {len(images)} views calibrated, residual {residual:.3f} px per axis", flush=True)
         for i, ref_full in zip(views, truth):
+            full = np.asarray(detectors["balanced"].detect(images[i]).xy, dtype=np.float64)
+            sharp_full = ref_full + errors(full, ref_full, FULL_TOLERANCE)
             for s in SCALES:
                 h, w = (d // s for d in images[i].shape)
                 img = images[i]
@@ -127,13 +143,17 @@ def main() -> None:
                     img = cv2.resize(img[: h * s, : w * s], (w, h), interpolation=cv2.INTER_AREA)
                 ref = (ref_full + 0.5) / s - 0.5
                 squares[s].append(square_px(ref))
-                ref = ref[np.all((ref >= MARGIN) & (ref <= np.array([w, h]) - 1 - MARGIN), axis=1)]
+                inside = np.all((ref >= MARGIN) & (ref <= np.array([w, h]) - 1 - MARGIN), axis=1)
+                ref = ref[inside]
+                sharp = (sharp_full[inside] + 0.5) / s - 0.5
                 total[s] += len(ref)
                 for name, det in detectors.items():
                     t0 = time.perf_counter()
                     out = det.detect(img)
                     times[name, s].append(time.perf_counter() - t0)
-                    hits[name, s] += found(np.asarray(out.xy, dtype=np.float64), ref, args.tolerance)
+                    e = errors(np.asarray(out.xy, dtype=np.float64), ref, args.tolerance)
+                    hits[name, s] += int(np.isfinite(e[:, 0]).sum())
+                    offsets[name, s].append(ref + e - sharp)
 
     head = "| config | " + " | ".join(f"1/{s} ({np.median(squares[s]):.0f} px)" for s in SCALES) + " |"
     rule = "|---|" + "---:|" * len(SCALES)
@@ -141,6 +161,11 @@ def main() -> None:
     print(head, rule, sep="\n")
     for n in detectors:
         print(f"| {n} | " + " | ".join(f"{hits[n, s] / total[s]:.3f}" for s in SCALES) + " |")
+    print("\nRMS position error per axis against full resolution, px\n")
+    print(head, rule, sep="\n")
+    for n in detectors:
+        rms = [np.sqrt(np.nanmean(np.concatenate(offsets[n, s]) ** 2)) for s in SCALES[1:]]
+        print(f"| {n} | - | " + " | ".join(f"{v:.3f}" for v in rms) + " |")
     print("\nMedian time per image, ms\n")
     print(head, rule, sep="\n")
     for n in detectors:
