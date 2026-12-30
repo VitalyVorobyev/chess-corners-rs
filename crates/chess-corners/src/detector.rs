@@ -270,6 +270,10 @@ impl Detector {
     /// corner's localizer reported one (on upscaled input only an image
     /// refiner does), or when the estimate declined. Also `None` before the first detection and after a
     /// detection that returned an error.
+    #[deprecated(
+        since = "2.3.0",
+        note = "it serves only the deprecated position covariance; to weight corners, use one constant: the localization error of the saddle-point refiner is about 0.05 px per axis on real images"
+    )]
     pub fn last_noise_sigma(&self) -> Option<f32> {
         self.last_noise_sigma
     }

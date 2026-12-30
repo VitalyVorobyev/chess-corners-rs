@@ -103,26 +103,11 @@ Each detection is a `CornerDescriptor` with:
   the axis fit in radians, `√([(JᵀJ)⁻¹]θθ · SSR / (N − 4))` over the ring
   samples (`RingFit`) or disk pixels (`DiskFit`). It is a fit-quality
   score for ranking and gating (larger means a less reliable axis), not a
-  calibrated error bound, and independent of the noise level and
-  `Uncertainty`. Axes are not assumed
+  calibrated error bound. Axes are not assumed
   orthogonal; `axis0.angle ∈ [0, π)` and `axis1.angle ∈
   (axis0.angle, axis0.angle + π)`, with the CCW arc between them
   spanning a dark sector. It is `None` when the orientation fit is
   disabled.
-- `position_covariance` — `Some` 2×2 covariance of `(x, y)` in px², for
-  weighting the corner in a calibration: the scatter due to white pixel
-  noise plus the localizer's systematic error, which includes a floor
-  measured on real images that usually dominates there (see
-  `Corner::position_covariance` in `chess-corners-core`; weighting by it
-  has not been shown to beat uniform weighting on real data). Every localizer
-  reports it when `DetectorConfig::uncertainty` is
-  `Uncertainty::Propagated { noise }`; it is `None` under the default
-  `Off`. The noise level is estimated from each image with
-  `NoiseLevel::Estimate` (`estimate_noise_sigma_u8` returns the same
-  estimate), or supplied with `NoiseLevel::Known(σ)`. On upscaled input
-  only the image refiner reports it.
-  `Detector::last_noise_sigma` returns the σ the most recent detection
-  used.
 
 The orientation fit is the dominant per-corner cost. If a downstream
 stage recovers board geometry from corner positions alone, disable it

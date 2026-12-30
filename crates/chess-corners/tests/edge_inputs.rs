@@ -3,6 +3,7 @@
 
 use std::path::PathBuf;
 
+#[allow(deprecated)]
 use chess_corners::{
     CornerDescriptor, Detector, DetectorConfig, ImageRefiner, MultiscaleConfig, Roi, Uncertainty,
     UpscaleConfig,
@@ -59,6 +60,7 @@ fn multiscale_on_a_short_image_equals_single_scale() {
 /// An image smaller than the detector's support has no corners; it is not
 /// an error.
 #[test]
+#[allow(deprecated)]
 fn tiny_images_have_no_corners() {
     for (name, preset) in presets() {
         for cfg in [

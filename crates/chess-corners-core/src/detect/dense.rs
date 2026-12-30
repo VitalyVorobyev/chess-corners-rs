@@ -257,6 +257,10 @@ pub trait DenseDetector: private::Sealed {
     /// the refiner moved keeps the refiner's. ChESS peaks sit on integer
     /// pixels and are not position estimates, so this does nothing for
     /// ChESS.
+    #[deprecated(
+        since = "2.3.0",
+        note = "the position covariance does not tell accurate corners from inaccurate ones; use one constant: the localization error of the saddle-point refiner is about 0.05 px per axis on real images"
+    )]
     fn attach_peak_covariance(
         &self,
         corners: &mut [Corner],
@@ -569,6 +573,7 @@ mod tests {
     /// covariance), every other corner — and every corner under a refiner
     /// that reports no covariance — keeps its peak-fit position.
     #[test]
+    #[allow(deprecated)]
     fn radon_refinement_keeps_peaks_without_a_covariance() {
         use crate::refine::{
             CenterOfMassConfig, CenterOfMassRefiner, Refiner, RefinerKind, SaddlePointConfig,
@@ -616,6 +621,7 @@ mod tests {
     /// The peak-fit covariance goes to every peak the image refiner left in
     /// place and to no corner it moved; ChESS peaks never get one.
     #[test]
+    #[allow(deprecated)]
     fn peak_covariance_attaches_to_unmoved_radon_peaks_only() {
         use crate::refine::{Refiner, RefinerKind, SaddlePointConfig};
         const SIZE: usize = 65;

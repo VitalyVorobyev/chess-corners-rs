@@ -11,6 +11,7 @@
 //!   image, so it refines the peaks of either detector
 //!   ([`refine_corners_on_image`](crate::refine_corners_on_image),
 //!   [`DenseDetector::refine_peaks_on_image`](crate::DenseDetector::refine_peaks_on_image)).
+#![allow(deprecated)]
 
 use crate::frame::FrameMap;
 use crate::imageview::ImageView;
@@ -26,6 +27,10 @@ pub use saddle_point::{SaddlePointConfig, SaddlePointRefiner};
 
 /// Symmetric 2×2 covariance of a refined corner position, in px² (px² per
 /// gray-level² in [`RefineResult::noise_covariance_per_unit_variance`]).
+#[deprecated(
+    since = "2.3.0",
+    note = "it does not tell accurate corners from inaccurate ones; use one constant: the localization error of the saddle-point refiner is about 0.05 px per axis on real images"
+)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct PositionCovariance {
@@ -231,6 +236,10 @@ impl RefineResult {
     /// accuracy are described on
     /// [`Corner::position_covariance`](crate::Corner::position_covariance).
     /// `None` when the result carries no covariance.
+    #[deprecated(
+        since = "2.3.0",
+        note = "it does not tell accurate corners from inaccurate ones; use one constant: the localization error of the saddle-point refiner is about 0.05 px per axis on real images"
+    )]
     #[inline]
     pub fn position_covariance(&self, noise_sigma: f32) -> Option<PositionCovariance> {
         self.model.map(|m| m.total(noise_sigma))
@@ -249,6 +258,10 @@ impl RefineResult {
     /// the [`RefineContext`] has the image and a ChESS response map computed
     /// from it (not from an upscaled copy). `None` otherwise, and always when
     /// the refiner reports none (the default).
+    #[deprecated(
+        since = "2.3.0",
+        note = "it does not tell accurate corners from inaccurate ones; use one constant: the localization error of the saddle-point refiner is about 0.05 px per axis on real images"
+    )]
     #[inline]
     pub fn noise_covariance_per_unit_variance(&self) -> Option<PositionCovariance> {
         self.model.map(|m| m.noise)
@@ -362,6 +375,10 @@ impl Refiner {
     /// accepted corner (see
     /// [`RefineResult::noise_covariance_per_unit_variance`]). A newly built
     /// refiner reports none. Refined positions are the same either way.
+    #[deprecated(
+        since = "2.3.0",
+        note = "the position covariance does not tell accurate corners from inaccurate ones; use one constant: the localization error of the saddle-point refiner is about 0.05 px per axis on real images"
+    )]
     pub fn with_covariance(mut self, report: bool) -> Self {
         match &mut self {
             Refiner::CenterOfMass(r) => r.reports_covariance = report,

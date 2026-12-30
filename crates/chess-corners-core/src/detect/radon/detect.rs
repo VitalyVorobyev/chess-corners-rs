@@ -11,6 +11,7 @@ use super::primitives::{fit_peak_curvature_grad, fit_peak_frac, fit_peak_frac_gr
 use super::response::{RadonDetectorParams, RadonResponseView};
 use crate::detect::{count_positive_neighbors, is_local_max, Corner};
 use crate::imageview::ImageView;
+#[allow(deprecated)]
 use crate::refine::PositionCovariance;
 use crate::uncertainty::{
     gram, knot, CovarianceModel, PixelGradients, PixelTile, SystematicModel, EDGE_REACH,
@@ -331,6 +332,7 @@ impl PeakSupport {
 /// fit samples (`samples`: offset from the peak pixel and the 2-vector of
 /// derivatives) back to the input pixels; returns `Σₚ gₚgₚᵀ` over the input
 /// pixels and leaves the gradient per working sample in `work_grad`.
+#[allow(deprecated)]
 fn backprop(
     sup: PeakSupport,
     samples: &[([i32; 2], [f32; 2]); 5],
@@ -417,6 +419,7 @@ fn backprop(
 /// divides by the curvature `D` of `R̄` (or `ln R̄`) across the peak; where
 /// the response is flat, the noise in `D` is not small next to `D`, and the
 /// noise term grows by the second-order factor `1 + 3·var(D)/D²` per axis.
+#[allow(deprecated)]
 pub(crate) fn peak_fit_covariance(
     image: &ImageView<'_>,
     xy: [f32; 2],
@@ -655,6 +658,7 @@ mod tests {
     /// upsampled samples, which the analytic gradient treats as the
     /// identity), for both peak-fit modes and both upsampling factors.
     #[test]
+    #[allow(deprecated)]
     fn peak_covariance_matches_finite_differences() {
         const SIDE: usize = 29;
         for (up, mode, angles, offset) in [

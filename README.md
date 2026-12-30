@@ -32,7 +32,6 @@ use the same `DetectorConfig` schema.
 | Detector | `ChESS` ring response, `Radon` ray-sum response | [ChESS](book/src/part-03-chess-detector.md) · [atlas](https://vitavision.dev/atlas/chess-corners), [Radon](book/src/part-04-radon-detector.md) · [atlas](https://vitavision.dev/atlas/duda-radon-corners) |
 | Subpixel localization | Each detector's own localizer (ChESS center of mass, Radon peak fit), plus an optional `SaddlePoint` image refiner for either | [Localization](book/src/part-05-refiners.md) |
 | Scale handling | Single-scale or coarse-to-fine 2× pyramid | [Multiscale](book/src/part-07-multiscale-and-pyramids.md) |
-| Uncertainty | Per-corner position covariance (noise plus each localizer's systematic error), or `Off` | [Uncertainty](book/src/part-08-uncertainty.md) |
 | Benchmarks | Synthetic sweeps and pipeline timings | [Benchmarks](book/src/part-09-benchmarks.md) |
 
 Workspace crates:
@@ -59,7 +58,7 @@ dependencies.
 
 ```toml
 [dependencies]
-chess-corners = "2.2"
+chess-corners = "2.3"
 image = "0.25"
 ```
 
@@ -93,7 +92,6 @@ Each Rust detection is a `CornerDescriptor`:
 | `x`, `y` | Subpixel position in input-image pixels |
 | `response` | Raw detector response at the detected peak |
 | `axes` | `Option` of two local grid-axis directions, each with `fit_std_error`, the standard error of its fit in radians (a fit-quality score, not a calibrated error bound); `None` when the orientation fit is disabled |
-| `position_covariance` | `Option` of the 2×2 position covariance in px² (image noise plus the localizer's systematic error); `None` under `Uncertainty::Off` (the default; select `Uncertainty::Propagated { noise }` to report it), and on upscaled input for a corner no image refiner placed ([Uncertainty](book/src/part-08-uncertainty.md)) |
 
 The two axes are not forced to be orthogonal. This lets the descriptor
 represent perspective warp and lens distortion instead of collapsing the
@@ -163,7 +161,6 @@ print(det.response.shape) # (N,)  float32
 - `det.response` — `(N,)` float32, raw detector response at each peak
 - `det.angles` — `(N, 2)` float32, `[axis0_angle, axis1_angle]` in radians `[0, π)`, or `None` when orientation is disabled
 - `det.fit_std_errors` — `(N, 2)` float32, the standard error of each axis fit in radians (a fit-quality score: larger means a less reliable axis; not a calibrated error bound), or `None` when orientation is disabled
-- `det.position_covariance` — `(N, 2, 2)` float32, each corner's position covariance in px²; rows are `NaN` for corners without one (`Uncertainty.off()`, the default — select `cfg.with_uncertainty(Uncertainty.propagated())` to report it — or upscaled input without an image refiner). The covariance includes a per-localizer floor measured on real images that usually dominates it there; weighting by it has not been shown to beat uniform weighting on real data
 
 With `cfg.without_orientation()`, `det.angles` and `det.fit_std_errors` are `None`.
 

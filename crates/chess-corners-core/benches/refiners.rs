@@ -56,6 +56,7 @@ fn ctx<'a>(scene: &'a Scene) -> RefineContext<'a> {
     )
 }
 
+#[allow(deprecated)]
 fn bench_refiners(c: &mut Criterion) {
     // 256, 512, 1024 pixel sides give roughly 30 / 120 / 480 seeds at
     // cell = 12 — covers the small / medium / large regimes the

@@ -7,6 +7,7 @@
 //! covariance is right. The boards are formed as a camera forms them
 //! (Gaussian lens blur, then exact integration over each pixel), so the
 //! corner positions are known exactly.
+#![allow(deprecated)]
 
 use std::sync::OnceLock;
 

@@ -124,10 +124,9 @@
 //!   accepts a 2D `uint8` NumPy array and returns a `Detections`
 //!   structure-of-arrays object with named fields: `.xy` (`(N, 2)`
 //!   float32), `.response` (`(N,)` float32), `.angles` (`(N, 2)`
-//!   float32, or `None` when orientation is disabled), `.fit_std_errors`
-//!   (`(N, 2)` float32, or `None` when orientation is disabled), and
-//!   `.position_covariance` (`(N, 2, 2)` float32 px², `NaN` rows where
-//!   absent). See its README for usage and configuration details.
+//!   float32, or `None` when orientation is disabled) and `.fit_std_errors`
+//!   (`(N, 2)` float32, or `None` when orientation is disabled). See its
+//!   README for usage and configuration details.
 //! - `crates/chess-corners-wasm` (wasm-bindgen / wasm-pack) exposes
 //!   the same surface to JavaScript / TypeScript via the
 //!   `@vitavision/chess-corners` npm package.
@@ -208,20 +207,26 @@ mod upscale;
 // the pipeline stages and deeper internals via a direct `chess-corners-core` dependency.
 pub use crate::config::{
     ChessConfig, ChessRing, DetectionParams, DetectionStrategy, DetectorConfig, ImageRefiner,
-    MultiscaleConfig, NoiseLevel, OnRefinerReject, RadonConfig, Uncertainty,
+    MultiscaleConfig, OnRefinerReject, RadonConfig,
 };
 pub use crate::error::ChessError;
 
 // Optional pre-pipeline integer upscaling, applied by [`Detector`].
 pub use crate::upscale::{UpscaleConfig, UpscaleError};
-// Re-exporting a deprecated item counts as using it.
-#[allow(deprecated)]
-pub use crate::deprecated::{rescale_descriptors_to_input, upscale_bilinear_u8, UpscaleBuffers};
 pub use chess_corners_core::{
-    AxisEstimate, CenterOfMassConfig, CornerDescriptor, OrientationMethod, PeakFitMode,
-    PositionCovariance, Roi, SaddlePointConfig,
+    AxisEstimate, CenterOfMassConfig, CornerDescriptor, OrientationMethod, PeakFitMode, Roi,
+    SaddlePointConfig,
 };
 
 // Primary detector entry point.
 pub use crate::detector::Detector;
-pub use crate::noise::estimate_noise_sigma_u8;
+
+// Re-exporting a deprecated item counts as using it.
+#[allow(deprecated)]
+pub use crate::{
+    config::{NoiseLevel, Uncertainty},
+    deprecated::{rescale_descriptors_to_input, upscale_bilinear_u8, UpscaleBuffers},
+    noise::estimate_noise_sigma_u8,
+};
+#[allow(deprecated)]
+pub use chess_corners_core::PositionCovariance;

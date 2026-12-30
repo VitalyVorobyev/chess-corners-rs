@@ -1,5 +1,6 @@
 //! Per-frame cost of the noise estimate (`estimate_noise_sigma_u8`) on the
 //! real test images. Skipped with a stderr note if an image is missing.
+#![allow(deprecated)]
 
 use chess_corners::estimate_noise_sigma_u8;
 use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion};

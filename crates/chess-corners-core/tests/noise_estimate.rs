@@ -8,6 +8,7 @@
 //!
 //! The full grid is a measurement (`--ignored --nocapture`, release); the
 //! always-on tests check a few cells against a fixed tolerance.
+#![allow(deprecated)]
 
 use chess_corners_core::estimate_noise_sigma_u8;
 use chess_corners_testutil::{

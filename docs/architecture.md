@@ -49,7 +49,7 @@ the C++ header and the JSON schema.
 | 5. The detector's own localizer | `refine/center_of_mass.rs`; the peak fit in `detect/radon/` | response map |
 | 6. Image refiner, optional | `refine/saddle_point.rs` | **input** |
 | 7. Merge duplicates | `detect/merge.rs` | corner positions |
-| 8. Noise level and covariance, optional | `noise.rs`, `uncertainty.rs` | **input** |
+| 8. Noise level and covariance, optional, deprecated | `noise.rs`, `uncertainty.rs` | **input** |
 | 9. Axes and descriptor | `orientation/` | working image |
 
 The working image is the upscaled copy, or the input when `upscale` is off.

@@ -1,12 +1,31 @@
 # Part VIII: Uncertainty
 
-On request, every corner the detector refines carries a 2×2 covariance
-of its position, in px², in the input image frame. A calibration or pose
-solver can use it to tell well-localised corners from poorly localised
-ones, to propagate corner error into its parameters, and to check its
-own residuals. This Part shows what the covariance describes, how it is
-computed, how well it matches measured error on synthetic and real
-images, where it does not, and how to use it.
+> **The position covariance and the image-noise estimate behind it are
+> deprecated since 2.3 and will be removed in 3.0.** One constant describes
+> all corners as well: the localization error of the saddle-point refiner is
+> about 0.05 px per axis on real images. In a calibration, weight all
+> corners equally.
+>
+> The reason is that the covariance does not tell accurate corners from
+> inaccurate ones. On five real calibration sets, 97 to 99% of the reported
+> variance is a constant, so σ has almost no spread. Its rank correlation
+> with held-out reprojection residuals is at most 0.04 on four sets and 0.15
+> on the fifth, the one it was fitted on. Image noise, the part that is
+> computed for each corner, moves a saddle-point corner by only 0.001 to
+> 0.01 px on these sharp, high-contrast images, whose noise σ is 0.14 to 1.9
+> gray levels. Stronger noise moves it more (§8.1).
+>
+> The 0.05 px is the error of the corner position alone. Reprojection
+> residuals are larger, because they also hold target, lens and per-view
+> error. Take their scale from the residual RMS of your own fit, not from
+> this constant and not from the reported σ.
+>
+> Everything in this Part keeps working in 2.x and is off by default. The
+> standard error of the axes (§8.7) is not affected.
+
+A corner position is not exact. This Part shows the two kinds of error it
+has, how the optional position covariance models them, how well that model
+matches measured error on synthetic and real images, and where it fails.
 
 ## 8.1 Two kinds of error
 
@@ -468,7 +487,9 @@ worse, so it is not part of the covariance.
 
 ### 8.6.1 Weighting a least-squares fit
 
-To weight corners, whiten each residual \\(r_i\\) (observed corner minus
+Equal weights are the recommended choice: weighting by this covariance has
+not lowered the held-out error of a real calibration (§8.5). To compare the
+two on your own data, whiten each residual \\(r_i\\) (observed corner minus
 your model's prediction) with the Cholesky factor of its covariance,
 \\(\Sigma_i = L_i L_i^\top\\), and minimise the sum of squares of the
 whitened residuals \\(L_i^{-1} r_i\\). This equals
@@ -531,15 +552,11 @@ After the fit, \\(\sum_i \lVert L_i^{-1} r_i \rVert^2 / (2N - p)\\) for
 expect it well above 1 even with a good model: the lens-model, target
 and per-view errors of §8.4.2 are not in \\(\Sigma\\). To propagate the
 corner uncertainty into the parameters, scale the parameter covariance
-by that factor. Weighting itself buys little on sharp, uniformly lit
-calibration images (§8.5); the covariance earns its place there by
-flagging poorly localised corners and by putting the residuals on a
-known scale.
+by that factor.
 
 On real, well-exposed images each localizer's floor (§8.3.3) is usually
 the largest part of \\(\Sigma\\), so the reported σ varies little from
-corner to corner, and weighting by it has not been shown to beat
-uniform weighting (§8.5).
+corner to corner. That is why the weights change so little.
 
 The covariance describes the position in the image the detector saw.
 If you undistort or otherwise transform corner positions before

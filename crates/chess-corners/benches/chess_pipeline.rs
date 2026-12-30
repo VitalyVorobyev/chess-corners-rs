@@ -18,6 +18,7 @@
 //!   `multiscale/off`, `multiscale/propagated`. Skipped with a stderr note
 //!   if the file is missing.
 
+#[allow(deprecated)]
 use chess_corners::{Detector, DetectorConfig, MultiscaleConfig, NoiseLevel, Uncertainty};
 use chess_corners_testutil::{aa_chessboard, synth_chessboard};
 use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion, Throughput};
@@ -60,6 +61,7 @@ fn bench_chess_pipeline_synth(c: &mut Criterion) {
     group.finish();
 }
 
+#[allow(deprecated)]
 fn bench_chess_pipeline_real(c: &mut Criterion) {
     let modes: &[(&str, ConfigCtor)] = &[
         ("multiscale", chess_pyramid),
@@ -98,6 +100,7 @@ fn bench_chess_pipeline_real(c: &mut Criterion) {
     group.finish();
 }
 
+#[allow(deprecated)]
 fn bench_chess_pipeline_dense(c: &mut Criterion) {
     const W: usize = 2048;
     const H: usize = 1536;

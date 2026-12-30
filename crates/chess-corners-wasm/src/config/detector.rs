@@ -1,8 +1,10 @@
 //! `#[wasm_bindgen]` wrapper for the top-level `DetectorConfig`.
 
+#[allow(deprecated)]
+use chess_corners::Uncertainty as RsUncertainty;
 use chess_corners::{
     DetectorConfig as RsDetectorConfig, ImageRefiner as RsImageRefiner,
-    OrientationMethod as RsOrientationMethod, Uncertainty as RsUncertainty,
+    OrientationMethod as RsOrientationMethod,
 };
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
@@ -37,6 +39,7 @@ pub struct DetectorConfig {
     upscale: UpscaleConfig,
     orientation_method: Cell<Option<RsOrientationMethod>>,
     merge_radius: Cell<f32>,
+    #[allow(deprecated)]
     uncertainty: Cell<RsUncertainty>,
     refiner: Cell<Option<RsImageRefiner>>,
 }
@@ -46,6 +49,7 @@ impl DetectorConfig {
         Self::from_value(value)
     }
 
+    #[allow(deprecated)]
     fn from_value(value: RsDetectorConfig) -> Self {
         Self {
             strategy: DetectionStrategy::from_value(value.strategy),
@@ -84,6 +88,7 @@ impl DetectorConfig {
 
     /// Snapshot the current state into the Rust facade
     /// [`RsDetectorConfig`] for hand-off to the detector.
+    #[allow(deprecated)]
     pub(crate) fn snapshot(&self) -> RsDetectorConfig {
         let mut cfg = RsDetectorConfig::default();
         cfg.strategy = self.strategy.snapshot();
@@ -258,6 +263,11 @@ impl DetectorConfig {
     /// noise level) replaced.
     /// JS: `cfg.withUncertainty(Uncertainty.propagated())`, or
     /// `Uncertainty.propagated(1.2)` for a known noise σ.
+    ///
+    /// @deprecated The position covariance does not tell accurate corners from
+    /// inaccurate ones. Use one constant: the localization error of the
+    /// saddle-point refiner is about 0.05 px per axis on real images.
+    /// Reprojection residuals are larger; take their scale from your own fit.
     #[wasm_bindgen(js_name = withUncertainty)]
     pub fn with_uncertainty(&self, uncertainty: &Uncertainty) -> Self {
         let mut out = self.deep_clone();
@@ -515,6 +525,11 @@ impl DetectorConfig {
     /// `Uncertainty.propagated(sigma?)` reports one per corner. JSON:
     /// `"uncertainty": "off"`, `{"propagated": {"noise": "estimate"}}` or
     /// `{"propagated": {"noise": {"known": 1.2}}}`.
+    ///
+    /// @deprecated The position covariance does not tell accurate corners from
+    /// inaccurate ones. Use one constant: the localization error of the
+    /// saddle-point refiner is about 0.05 px per axis on real images.
+    /// Reprojection residuals are larger; take their scale from your own fit.
     #[wasm_bindgen(getter)]
     pub fn uncertainty(&self) -> Result<Uncertainty, JsError> {
         Uncertainty::try_from(*self.uncertainty.borrow())

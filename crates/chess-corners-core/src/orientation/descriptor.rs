@@ -128,6 +128,7 @@ pub fn describe_corners(
                     fit_std_error: fit.fit_std_error_theta2,
                 },
             ]),
+            #[allow(deprecated)]
             position_covariance: None,
         }
     };

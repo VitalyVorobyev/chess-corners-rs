@@ -21,6 +21,7 @@
 //! [`crate::Detector::detect_u8`] selects the detector ZST per
 //! [`crate::DetectionStrategy`]. End users should reach detection
 //! through [`crate::Detector`].
+#![allow(deprecated)]
 
 use crate::{
     DetectionStrategy, DetectorConfig, ImageRefiner, NoiseLevel, OnRefinerReject, Uncertainty,

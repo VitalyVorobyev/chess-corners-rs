@@ -78,7 +78,10 @@ pub fn default_detector_config_json_alias() -> Result<String, JsError> {
 /// Returns `undefined` when the
 /// image is smaller than 4×4 or has too few structure-free areas. Throws
 /// if the buffer length does not match `width * height`.
+///
+/// @deprecated It serves only the deprecated `Uncertainty` setting.
 #[wasm_bindgen]
+#[allow(deprecated)]
 pub fn estimate_noise_sigma(
     pixels: &[u8],
     width: u32,
@@ -89,6 +92,8 @@ pub fn estimate_noise_sigma(
 }
 
 /// Camel-case alias for [`estimate_noise_sigma`].
+///
+/// @deprecated It serves only the deprecated `Uncertainty` setting.
 #[wasm_bindgen(js_name = estimateNoiseSigma)]
 pub fn estimate_noise_sigma_alias(
     pixels: &[u8],
@@ -102,6 +107,8 @@ pub fn estimate_noise_sigma_alias(
 /// `getImageData`), converted to grayscale exactly as `detectRgba` does,
 /// so the value matches the one that detection uses. Throws if the buffer
 /// length does not match `4 * width * height`.
+///
+/// @deprecated It serves only the deprecated `Uncertainty` setting.
 #[wasm_bindgen]
 pub fn estimate_noise_sigma_rgba(
     pixels: &[u8],
@@ -113,6 +120,8 @@ pub fn estimate_noise_sigma_rgba(
 }
 
 /// Camel-case alias for [`estimate_noise_sigma_rgba`].
+///
+/// @deprecated It serves only the deprecated `Uncertainty` setting.
 #[wasm_bindgen(js_name = estimateNoiseSigmaRgba)]
 pub fn estimate_noise_sigma_rgba_alias(
     pixels: &[u8],
@@ -264,6 +273,7 @@ impl ChessDetector {
     ///
     /// Throws a JS error string if the pixel buffer length does not match
     /// `width * height`.
+    #[allow(deprecated)]
     pub fn detect(
         &mut self,
         pixels: &[u8],
@@ -289,6 +299,11 @@ impl ChessDetector {
     /// default), and on upscaled input only an image refiner does. Empty
     /// before the first detection, after a failed one, and after
     /// `applyConfig`.
+    ///
+    /// @deprecated The position covariance does not tell accurate corners from
+    /// inaccurate ones. Use one constant: the localization error of the
+    /// saddle-point refiner is about 0.05 px per axis on real images.
+    /// Reprojection residuals are larger; take their scale from your own fit.
     #[wasm_bindgen(js_name = positionCovariance)]
     pub fn position_covariance(&self) -> js_sys::Float32Array {
         let arr = js_sys::Float32Array::new_with_length(self.last_position_covariance.len() as u32);
@@ -304,6 +319,8 @@ impl ChessDetector {
     /// upscaled input without an image refiner) or the
     /// estimate declined; also before the first detection, after a failed
     /// one, and after `applyConfig`.
+    ///
+    /// @deprecated It serves only the deprecated `Uncertainty` setting.
     #[wasm_bindgen(js_name = noiseSigma)]
     pub fn noise_sigma(&self) -> Option<f32> {
         self.last_noise_sigma
@@ -594,6 +611,7 @@ const COVARIANCE_STRIDE: usize = 3;
 
 /// Append each corner's position covariance as `[xx, xy, yy]` (`NaN` when
 /// absent) to `out`.
+#[allow(deprecated)]
 fn flatten_covariances(corners: &[chess_corners::CornerDescriptor], out: &mut Vec<f32>) {
     for c in corners {
         match c.position_covariance {
@@ -639,6 +657,7 @@ impl DetectorConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[allow(deprecated)]
     use chess_corners::{CornerDescriptor, PositionCovariance};
 
     #[test]
@@ -655,6 +674,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(deprecated)]
     fn covariances_flatten_with_nan_for_absent() {
         let mut with = CornerDescriptor::without_axes(1.0, 2.0, 3.0);
         with.position_covariance = Some(PositionCovariance::new(0.5, 0.1, 0.25));

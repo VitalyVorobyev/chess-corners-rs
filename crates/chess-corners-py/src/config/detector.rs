@@ -1,10 +1,11 @@
 //! PyO3 wrapper for the top-level `DetectorConfig`.
 
+#[allow(deprecated)]
+use chess_corners::Uncertainty as RsUncertainty;
 use chess_corners::{
     ChessConfig as RsChessConfig, DetectorConfig as RsDetectorConfig,
     ImageRefiner as RsImageRefiner, MultiscaleConfig as RsMultiscaleConfig,
     OrientationMethod as RsOrientationMethod, RadonConfig as RsRadonConfig,
-    Uncertainty as RsUncertainty,
 };
 use pyo3::exceptions::{PyDeprecationWarning, PyTypeError};
 use pyo3::prelude::*;
@@ -17,7 +18,7 @@ use super::parse::{
 };
 use super::refiners::{CenterOfMassConfig, ImageRefiner};
 use super::strategy::{ChessConfig, DetectionParams, DetectionStrategy, RadonConfig, StrategyKind};
-use super::uncertainty::Uncertainty;
+use super::uncertainty::{warn_deprecated, Uncertainty};
 use super::upscale::UpscaleConfig;
 
 // ---------------------------------------------------------------------------
@@ -33,11 +34,13 @@ pub struct DetectorConfig {
     pub(crate) upscale: Py<UpscaleConfig>,
     pub(crate) orientation_method: Option<RsOrientationMethod>,
     pub(crate) merge_radius: f32,
+    #[allow(deprecated)]
     pub(crate) uncertainty: RsUncertainty,
     pub(crate) refiner: Option<RsImageRefiner>,
 }
 
 impl DetectorConfig {
+    #[allow(deprecated)]
     pub(crate) fn from_rs(py: Python<'_>, src: RsDetectorConfig) -> PyResult<Self> {
         Ok(Self {
             strategy: Py::new(py, DetectionStrategy::from_rs(py, src.strategy)?)?,
@@ -62,6 +65,7 @@ impl DetectorConfig {
     }
 
     /// Convert into the Rust facade's `DetectorConfig`.
+    #[allow(deprecated)]
     pub(crate) fn to_inner(&self, py: Python<'_>) -> RsDetectorConfig {
         let mut cfg = RsDetectorConfig::default();
         cfg.strategy = self.strategy.borrow(py).to_rs(py);
@@ -194,7 +198,8 @@ impl DetectorConfig {
 
     /// Return a new `DetectorConfig` with the position uncertainty (and
     /// its noise level) replaced: `Uncertainty.off()` or
-    /// `Uncertainty.propagated(noise_sigma=None)`.
+    /// `Uncertainty.propagated(noise_sigma=None)`. Deprecated, see
+    /// `Uncertainty`.
     fn with_uncertainty(&self, py: Python<'_>, uncertainty: Uncertainty) -> PyResult<Self> {
         let mut cfg = self.clone_inner(py)?;
         cfg.uncertainty = uncertainty.to_rs();
@@ -428,8 +433,11 @@ impl DetectorConfig {
         self.merge_radius = v;
     }
 
+    /// Deprecated, see `Uncertainty`. Reading it raises a
+    /// `DeprecationWarning`.
     #[getter]
-    fn uncertainty(&self) -> PyResult<Uncertainty> {
+    fn uncertainty(&self, py: Python<'_>) -> PyResult<Uncertainty> {
+        warn_deprecated(py)?;
         Uncertainty::from_rs(self.uncertainty)
     }
     #[setter]

@@ -300,15 +300,8 @@ Fields:
 - `axes` – `Some([axis0, axis1])` carries the two local grid axis
   directions and the standard errors of their fits, or `None` when the
   orientation fit was disabled (§3.4.6).
-- `position_covariance` – the 2×2 covariance `{ xx, xy, yy }` of
-  `(x, y)` in px²: the scatter due to white pixel noise plus the
-  localizer's systematic error (the `Corner::position_covariance` rustdoc
-  gives the model). Every localizer reports it when
-  `DetectorConfig::uncertainty` is `Propagated` (the default is `Off`); the
-  detector scales it by the image noise level that `Propagated` carries,
-  estimated per image or supplied. On upscaled input only an image refiner
-  reports it. [Part VIII](part-08-uncertainty.md)
-  covers what it describes and how to use it.
+- `position_covariance` – deprecated; `None` by default
+  ([Part VIII](part-08-uncertainty.md)).
 
 The axis convention:
 

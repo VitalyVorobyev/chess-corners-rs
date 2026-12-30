@@ -12,6 +12,7 @@
 //! the input pixels the estimate depends on (per unit noise variance);
 //! `Σ_sys` is the expected systematic error from the localizer's
 //! [`SystematicModel`].
+#![allow(deprecated)]
 
 use crate::imageview::ImageView;
 use crate::refine::PositionCovariance;

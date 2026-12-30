@@ -172,7 +172,7 @@ no iteration. Implementation: `radon::fit_peak_frac` in
    that re-centres a quadratic fit on the corner
    ([Part VIII](part-08-uncertainty.md)) — each peak seeds it on the
    input image. A corner whose refinement does not converge keeps its
-   peak-fit position and covariance; no peak is dropped. The Radon presets
+   peak-fit position; no peak is dropped. The Radon presets
    set this refiner; without one the pipeline stops at step 6.
 
 The peak fit locates a maximum of a blurred, supersampled response

@@ -22,5 +22,6 @@ pub use multiscale::MultiscaleConfig;
 pub use parse::{ChessRing, OnRefinerReject, OrientationMethod, PeakFitMode};
 pub use refiners::{CenterOfMassConfig, ImageRefiner, SaddlePointConfig};
 pub use strategy::{ChessConfig, DetectionParams, DetectionStrategy, RadonConfig};
+pub(crate) use uncertainty::warn_deprecated;
 pub use uncertainty::Uncertainty;
 pub use upscale::UpscaleConfig;

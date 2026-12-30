@@ -216,10 +216,7 @@ The fields group by applicability:
 - **Both strategies:** `strategy`, `threshold`, `nms_radius`,
   `min_cluster_size`, `orientation_method`, `multiscale` with its
   `pyramid_levels` (`2` to `255`, or `0` for the strategy's preset: three for
-  ChESS, two for Radon), `merge_radius`, `upscale_factor`, the position uncertainty `uncertainty` with its
-  noise level `has_noise_sigma` / `noise_sigma` (read only under
-  `CC_UNCERTAINTY_PROPAGATED`; `has_noise_sigma = 0` estimates it from
-  each image; a `chess_corners::Uncertainty` value in C++), and
+  ChESS, two for Radon), `merge_radius`, `upscale_factor`, and
   the image refiner `refiner`: `CC_IMAGE_REFINER_NONE` (`0`, the ChESS
   preset and a zero-initialised `cc_config`) keeps each detector's own
   localizer — the ChESS center of mass, the Radon peak fit — and
@@ -270,20 +267,9 @@ radians. The polarity convention is identical on every binding:
 between them crossing a dark sector. The `axes` are valid only when
 `has_orientation` is `1` (the default); selecting `CC_ORIENTATION_NONE`
 skips the per-corner fit, sets `has_orientation` to `0`, and zeroes
-`axes`. `position_covariance` (`xx`, `xy`, `yy`, in px²) is valid when
-`has_position_covariance` is `1` (a `std::optional<Covariance>` in
-C++): every localizer reports it under
-`uncertainty = CC_UNCERTAINTY_PROPAGATED` (C++
-`Uncertainty::propagated(sigma)`), none under `CC_UNCERTAINTY_OFF` (the
-default of the presets and of a zero-initialised `cc_config`) or, when
-`upscale_factor` is set, for a corner no image refiner placed ([Part VIII](part-08-uncertainty.md) covers its
-meaning and use).
-`cc_estimate_noise_sigma_u8` (`chess_corners::estimate_noise_sigma`,
-returning `std::optional<float>`, in C++) returns the per-image noise
-estimate detection uses when no noise level is supplied; `cc_result`'s
-`has_noise_sigma` / `noise_sigma` report the σ a detection's covariances
-were computed with (in C++, pass a `std::optional<float>*` as the last
-argument of `chess_corners::detect`). See
+`axes`. The covariance and noise fields, their `Uncertainty` setting and
+`cc_estimate_noise_sigma_u8` are deprecated
+([Part VIII](part-08-uncertainty.md)). See
 [Part I §1.4](part-01-orientation.md#14-the-cornerdescriptor-output)
 for the field semantics and
 [Part III §3.4](part-03-chess-detector.md#34-corner-descriptors) for

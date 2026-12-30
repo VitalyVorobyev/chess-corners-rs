@@ -16,7 +16,7 @@ In this order:
    "which config do I need?" by case. Counts per detection stage in the diagnostics,
    so that "it found nothing" has an explanation.
 2. **Fields that mean what they say.** Outliers of the opt-in refiner and of
-   upscaling (issue #161). The ranking of the position covariance (issue #136). Axes
+   upscaling (issue #161). The position covariance is deprecated (issue #136). Axes
    that are 3° off on real images (`UQ-47`).
 3. **Integration.** Detection in a region of interest from Python, WASM and C
    (`API-14`). A C detector that keeps its buffers and accepts a row stride
@@ -31,8 +31,8 @@ One breaking release that makes the library smaller. No date.
   strategy, so that switching to Radon cannot keep a ChESS value (`API-16`). Knobs
   that no measured case needs go.
 - **Corner.** Each field has to be used by someone and be right on real images. The
-  position covariance, the uncertainty settings and the axis `fit_std_error` have to
-  earn their place. One orientation method, if one is enough.
+  position covariance, the uncertainty settings and the noise estimate go (`API-18`);
+  the axis `fit_std_error` stays. One orientation method, if one is enough.
 - **Leftovers.** Everything deprecated in 2.x (`API-17`), features that do nothing,
   and the parts of core that only the facade uses.
 
@@ -41,9 +41,6 @@ One breaking release that makes the library smaller. No date.
 No release assigned: images with a row stride without a copy (`API-15`), Radon
 without summed-area tables (`RADON-05`, only if measurements favour it), and the
 vcpkg port (`CPP-05`), which is installed and tested, or deleted, before 3.0.
-
-A second real calibration set (`UQ-45`) or an end-to-end check in calibration-rs
-(`UQ-08`) matters only if the covariance stays.
 
 ## Not planned
 

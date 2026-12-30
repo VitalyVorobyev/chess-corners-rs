@@ -633,6 +633,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(deprecated)]
     fn uncertainty_defaults_to_off_and_round_trips() {
         use chess_corners::{NoiseLevel as RsNoiseLevel, Uncertainty as RsUncertainty};
         for cfg in [

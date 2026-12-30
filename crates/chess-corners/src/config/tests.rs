@@ -5,6 +5,7 @@ use chess_corners_core::{
 use crate::upscale::UpscaleConfig;
 use crate::{ChessError, Detector};
 
+#[allow(deprecated)]
 use super::{
     ChessConfig, ChessRing, DetectionStrategy, DetectorConfig, ImageRefiner, MultiscaleConfig,
     NoiseLevel, OnRefinerReject, RadonConfig, Uncertainty,
@@ -378,6 +379,7 @@ fn image_refiner_round_trips_each_variant() {
 }
 
 #[test]
+#[allow(deprecated)]
 fn uncertainty_json_shapes() {
     let shapes = [
         (Uncertainty::Off, r#""off""#),
@@ -416,6 +418,7 @@ fn uncertainty_json_shapes() {
 }
 
 #[test]
+#[allow(deprecated)]
 fn known_noise_level_is_validated() {
     let known = |sigma| {
         DetectorConfig::chess().with_uncertainty(Uncertainty::Propagated {

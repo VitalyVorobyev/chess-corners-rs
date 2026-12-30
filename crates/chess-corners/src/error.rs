@@ -22,6 +22,10 @@ pub enum ChessError {
     Upscale(UpscaleError),
     /// A known noise level ([`NoiseLevel::Known`](crate::NoiseLevel::Known))
     /// is negative or not finite.
+    #[deprecated(
+        since = "2.3.0",
+        note = "only the deprecated `Uncertainty` setting causes it"
+    )]
     InvalidNoiseSigma(f32),
     /// [`DetectorConfig::threshold`](crate::DetectorConfig::threshold) is
     /// negative or not finite.
@@ -74,6 +78,7 @@ impl fmt::Display for ChessError {
                 "image buffer length mismatch: expected {expected} bytes (width*height), got {actual}"
             ),
             Self::Upscale(e) => write!(f, "upscale error: {e}"),
+            #[allow(deprecated)]
             Self::InvalidNoiseSigma(s) => {
                 write!(f, "known noise sigma must be finite and >= 0, got {s}")
             }
