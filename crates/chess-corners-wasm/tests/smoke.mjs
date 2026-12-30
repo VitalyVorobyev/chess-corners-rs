@@ -354,6 +354,7 @@ for (const name of ["fast", "balanced", "thorough"]) {
   );
   assert.equal(det.detectRoi(board, size, size, size, 0, size + 9, 9).length, 0);
   assert.throws(() => det.detectRoi(board, size, size, 9, 0, 9, 9), (e) => String(e).includes("ROI must"));
+  assert.throws(() => det.detectRoi(board, size, size, -5, 0, 9, 9), (e) => String(e).includes("[-5, 0, 9, 9]"));
   assert.throws(() => det.detectRoi(board, size + 1, size, 0, 0, 9, 9), (e) => String(e).includes("length mismatch"));
   assert.throws(() => det.detectRgbaRoi(board, size, size, 0, 0, 9, 9), (e) => String(e).includes("RGBA buffer holds"));
 }

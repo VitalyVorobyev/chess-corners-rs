@@ -231,9 +231,10 @@ searches only there. A stride below the width is `CC_ERR_DIMENSION_MISMATCH`, an
 an empty ROI is `CC_ERR_INVALID_ROI`. A result does not depend on the handle: free
 it with `cc_result_free`, before or after `cc_detector_destroy`.
 
-The handle saves the allocation of the buffers, 2 to 3% of the time per frame:
-0.36 instead of 0.37 ms at 640×480 and 3.3 instead of 3.4 ms at 1920×1080
-(`cc_config_balanced()`, one resized test image each, Apple M4 Pro).
+Use the handle for padded rows and for a region of interest. It is hardly faster than
+`cc_detect_u8`: keeping the buffers saves 2 to 3% per frame, 0.36 instead of 0.37 ms
+for `testimages/mid.png` resized to 640×480 and 3.3 instead of 3.4 ms for
+`testimages/large.png` resized to 1920×1080 (`cc_config_balanced()`, Apple M4 Pro).
 
 ## 10.5 Notes
 

@@ -18,8 +18,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `--report` in the CLI. The book reads two reports line by line (Part II).
 - The response map that the active configuration searches, with its scale:
   `diagnostics().response_map_u8(..)`, `response_map(..)`, `diagnosticsResponseMap(..)`.
-- **Detection in a region of interest from Python and JavaScript.** It returns
-  the corners the whole image gives there, in full-image coordinates.
 - **Detection in a region of interest from Python, JavaScript, C and C++.** It
   returns the corners the whole image gives there, in full-image coordinates.
   - Python: `Detector.detect(image, roi=(x0, y0, x1, y1))`.
@@ -79,10 +77,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Detector::detect_u8_roi` and `detect_roi` ignored `multiscale` and `upscale`,
   so `thorough()` lost its double resolution there and `fast()` its pyramid. They
   now return the corners that whole-image detection returns inside the ROI, those
-  next to its edge included. With Radon, whose threshold is a fraction of the
-  strongest response, an ROI without the strongest corner can still add weaker ones.
-  - `thorough()` takes 5 to 7 times longer in an ROI than before, because it now
-    searches at double resolution.
+  next to its edge included. With Radon a few can differ; the section on regions of
+  interest in Part II of the book lists the limits.
+  - Every config costs more on a small ROI, because the detector also reads the
+    pixels around it: `balanced()` 18 to 30% at 32 px and 6 to 10% at 100 to
+    300 px (2 to 40 µs), `fast()` up to 2 times, `radon()` 1.1 to 1.8 times.
+    `thorough()` takes about 5 to 10 times longer, because it now searches at
+    double resolution.
+  - To search an ROI at the input resolution as before, set
+    `MultiscaleConfig::SingleScale` and `UpscaleConfig::Disabled`.
 
 ### Deprecated
 

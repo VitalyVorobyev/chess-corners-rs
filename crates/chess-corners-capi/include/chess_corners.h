@@ -604,10 +604,10 @@ enum cc_status cc_detector_detect_u8(struct cc_detector *detector,
  * `cc_detector_detect_u8` inside a rectangle of the image only.
  *
  * Returns the corners with `x0 <= x < x1` and `y0 <= y < y1` that the whole
- * image gives, in full-image coordinates. Radon's threshold is a fraction of
- * the strongest response, so without the strongest corner the rectangle can
- * add weaker ones. The part of it outside the image is ignored. An empty one
- * (`x0 >= x1` or `y0 >= y1`) is `CC_ERR_INVALID_ROI`.
+ * image gives, in full-image coordinates. With Radon a few can differ; the
+ * section on regions of interest in the book lists the limits. The part of
+ * the rectangle outside the image is ignored. An empty one (`x0 >= x1` or
+ * `y0 >= y1`) is `CC_ERR_INVALID_ROI`.
  *
  * # Safety
  *

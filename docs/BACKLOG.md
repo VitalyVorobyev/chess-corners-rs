@@ -30,7 +30,7 @@ Open tasks. [`ROADMAP.md`](ROADMAP.md) says which of them are next.
 
 | ID | Pri | Problem | Done when |
 |---|---|---|---|
-| API-15 | P2 | Images with a row stride are copied first: by the caller in Rust and Python, which rejects a sliced array, and by the detector handle in C. | The facade and the bindings accept a stride without a copy. |
+| API-15 | P2 | Images with a row stride are copied first: by the caller in Rust and Python, which rejects a sliced array, and by the detector handle in C, which copies all rows even for a small ROI (1920×1080, ROI of 100 px: 56 instead of 24 µs). | The facade and the bindings accept a stride without a copy. |
 | CPP-09 | P3 | The detection report and the searched response map (`diagnostics` in Rust) are not in C. | `cc_detection_report` and its C++ wrapper return the counts, or C users do not need them. |
 | API-16 | P2 | 3.0: `threshold` is an absolute response for ChESS and a fraction for Radon, in one field. | Each strategy config has its own, in JSON and every binding. |
 | API-17 | P2 | 3.0: remove what 2.2 deprecated: `chess_multiscale()` in every binding, WASM `ChessDetector.multiscale()`, `upscale_bilinear_u8`, `UpscaleBuffers`, `rescale_descriptors_to_input`; and what 2.3 deprecated: `radon_heatmap_u8`, `radon_heatmap_image`, the `chess_response*` and `radon_heatmap*` methods of the diagnostics in Rust, Python and WASM. | Removed, with a migration note. |

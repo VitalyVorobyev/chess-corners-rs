@@ -150,11 +150,14 @@ fn rgba_to_gray(rgba: &[u8], width: u32, height: u32) -> Result<Vec<u8>, String>
     Ok(gray.collect())
 }
 
-/// The ROI `[x0, y0, x1, y1]`, or an error message when it is empty.
-fn roi(bounds: [u32; 4]) -> Result<Roi, String> {
-    let [x0, y0, x1, y1] = bounds.map(|v| v as usize);
+/// The ROI `[x0, y0, x1, y1]`, or an error message when it is empty or
+/// starts at a negative position.
+fn roi(bounds: [i32; 4]) -> Result<Roi, String> {
+    // A negative end is an empty ROI, so clamping it to 0 keeps the error.
+    let [x0, y0, x1, y1] = bounds.map(|v| v.max(0) as usize);
     Roi::new(x0, y0, x1, y1)
-        .ok_or_else(|| format!("ROI must satisfy x0 < x1 and y0 < y1, got {bounds:?}"))
+        .filter(|_| bounds[0] >= 0 && bounds[1] >= 0)
+        .ok_or_else(|| format!("ROI must satisfy 0 <= x0 < x1 and 0 <= y0 < y1, got {bounds:?}"))
 }
 
 /// Stateful ChESS / Radon corner detector for use from JavaScript.
@@ -293,13 +296,13 @@ impl ChessDetector {
     /// Detect corners inside a rectangle of the image only.
     ///
     /// Returns, like `detect` and in full-image coordinates, the corners with
-    /// `x0 <= x < x1` and `y0 <= y < y1` that the whole image gives. Radon's
-    /// threshold is a fraction of the strongest response, so without the
-    /// strongest corner the rectangle can add weaker ones. The bounds are
-    /// integers; the part outside the image is ignored.
+    /// `x0 <= x < x1` and `y0 <= y < y1` that the whole image gives. With Radon
+    /// a few can differ; the section on regions of interest in the book lists
+    /// the limits. The bounds are non-negative integers; the part beyond the
+    /// right and bottom border is ignored.
     ///
-    /// Throws a JS error string as `detect` does, and unless `x0 < x1` and
-    /// `y0 < y1`.
+    /// Throws a JS error string as `detect` does, and unless `0 <= x0 < x1` and
+    /// `0 <= y0 < y1`.
     #[wasm_bindgen(js_name = detectRoi)]
     #[allow(clippy::too_many_arguments)]
     pub fn detect_roi(
@@ -307,10 +310,10 @@ impl ChessDetector {
         pixels: &[u8],
         width: u32,
         height: u32,
-        x0: u32,
-        y0: u32,
-        x1: u32,
-        y1: u32,
+        x0: i32,
+        y0: i32,
+        x1: i32,
+        y1: i32,
     ) -> Result<js_sys::Float32Array, JsValue> {
         self.clear_uncertainty();
         let roi = roi([x0, y0, x1, y1]).map_err(JsValue::from)?;
@@ -387,10 +390,10 @@ impl ChessDetector {
         pixels: &[u8],
         width: u32,
         height: u32,
-        x0: u32,
-        y0: u32,
-        x1: u32,
-        y1: u32,
+        x0: i32,
+        y0: i32,
+        x1: i32,
+        y1: i32,
     ) -> Result<js_sys::Float32Array, JsValue> {
         self.clear_uncertainty();
         let gray = rgba_to_gray(pixels, width, height).map_err(JsValue::from)?;

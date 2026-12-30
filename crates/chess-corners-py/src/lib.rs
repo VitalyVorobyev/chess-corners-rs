@@ -311,10 +311,9 @@ impl Detector {
     /// `roi=(x0, y0, x1, y1)`, four integers, searches only that part of the
     /// image: the result has the corners with `x0 <= x < x1` and
     /// `y0 <= y < y1` that the whole image gives, in full-image coordinates.
-    /// Radon's threshold is a fraction of the strongest response, so without
-    /// the strongest corner an ROI can add weaker ones. The part of the ROI
-    /// outside the image is ignored. Raises `ValueError` unless
-    /// `0 <= x0 < x1` and `0 <= y0 < y1`.
+    /// With Radon a few can differ; the section on regions of interest in the
+    /// book lists the limits. The part of the ROI outside the image is
+    /// ignored. Raises `ValueError` unless `0 <= x0 < x1` and `0 <= y0 < y1`.
     #[pyo3(signature = (image, roi=None))]
     #[allow(deprecated)]
     fn detect(

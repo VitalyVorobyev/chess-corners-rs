@@ -159,15 +159,19 @@ impl Detector {
     ///
     /// Returns the corners with `x0 <= x < x1` and `y0 <= y < y1` that
     /// [`Detector::detect_u8`] returns for the whole image, in the same
-    /// full-image coordinates, under any config. They agree up to
-    /// floating-point rounding. Two settings look at the whole image, so they
-    /// can differ in an ROI:
+    /// full-image coordinates and up to floating-point rounding. A few corners
+    /// can differ with these settings:
     ///
-    /// - The **Radon** threshold is a fraction of the strongest response.
-    ///   Without the strongest corner of the image in or near the ROI it is
-    ///   lower, and weaker corners pass as well.
-    /// - [`OrientationMethod::DiskFit`](crate::OrientationMethod::DiskFit)
-    ///   runs on the 80 strongest corners, so more corners of an ROI get it.
+    /// - **Radon**, whose threshold is a fraction of the strongest response in
+    ///   the searched pixels: an ROI can add weaker corners, and rarely lose
+    ///   one close to the threshold (up to 0.3% with `upscale`, on noisy
+    ///   synthetic boards).
+    /// - A **`merge_radius`** near or above the corner spacing: which corners
+    ///   merge then depends on corners outside the ROI.
+    /// - **`upscale` with a pyramid** and a ChESS `threshold` of 20 or less:
+    ///   fewer than 1 corner in 3,000.
+    ///
+    /// Where there is no real corner, as in noise, rounding decides the axes.
     ///
     /// The part of `roi` outside the image is ignored. When nothing is left,
     /// the result is empty.

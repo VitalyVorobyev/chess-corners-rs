@@ -1,9 +1,9 @@
 //! Detection in a region of interest returns the corners that detection on
-//! the whole image returns there, whatever the config.
+//! the whole image returns there. Radon may differ near its threshold.
 
 use chess_corners::{
     ChessRing, CornerDescriptor, DetectionStrategy, Detector, DetectorConfig, ImageRefiner,
-    MultiscaleConfig, Roi, SaddlePointConfig,
+    MultiscaleConfig, OrientationMethod, Roi, SaddlePointConfig,
 };
 use chess_corners_testutil::{
     add_gaussian_noise, gaussian_blur, rotated_chessboard, textured_image,
@@ -11,7 +11,7 @@ use chess_corners_testutil::{
 use image::GrayImage;
 
 /// Every preset, and settings that widen what a corner depends on.
-fn configs() -> [(&'static str, DetectorConfig); 8] {
+fn configs() -> [(&'static str, DetectorConfig); 9] {
     let mut wide = SaddlePointConfig::default();
     (wide.radius, wide.max_offset) = (6, 6.0);
     [
@@ -32,19 +32,27 @@ fn configs() -> [(&'static str, DetectorConfig); 8] {
                 .with_refiner(ImageRefiner::SaddlePoint(wide))
                 .with_merge_radius(8.0),
         ),
+        (
+            "disk fit",
+            DetectorConfig::balanced().with_orientation_method(OrientationMethod::DiskFit),
+        ),
     ]
 }
 
-fn images() -> [(&'static str, GrayImage); 3] {
+fn images() -> [(&'static str, GrayImage); 4] {
     let image = |size: usize, pixels| {
         GrayImage::from_raw(size as u32, size as u32, pixels).expect("square image")
     };
     let mut board = rotated_chessboard(301, 14, (0.3, 0.7), 0.2, 60, 190);
     gaussian_blur(&mut board, 301, 1.0);
     add_gaussian_noise(&mut board, 6.0, 5);
+    let mut faint = rotated_chessboard(240, 14, (0.3, 0.7), 0.54, 60, 190);
+    gaussian_blur(&mut faint, 240, 1.8);
+    add_gaussian_noise(&mut faint, 12.0, 5);
     let small = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testimages/small.png");
     [
         ("noisy board", image(301, board)),
+        ("faint board", image(240, faint)),
         ("texture", image(270, textured_image(270, 270, 11))),
         ("small.png", image::open(small).unwrap().to_luma8()),
     ]
@@ -60,6 +68,8 @@ fn rois(w: u32, h: u32) -> Vec<[u32; 4]> {
         [0, h / 2, w / 2, h],
         [w - 60, h - 45, w + 1000, u32::MAX],
         [w / 2, h / 2, w / 2 + 1, h / 2 + 1],
+        // On the faint board, Radon loses a corner at its threshold here.
+        [182, 170, 193, 230],
     ];
     let mut state = 17u64;
     let mut below = |n: u32| {
@@ -111,17 +121,20 @@ fn roi_corners_are_the_whole_image_corners_inside_it() {
             let (w, h) = img.dimensions();
             let mut detector = Detector::new(cfg).unwrap();
             let whole = detector.detect(img).unwrap();
-            // Radon's threshold is a fraction of the strongest response, so an
-            // ROI may add corners below that of the whole image. With a
-            // pyramid it also adds the corners whose seed is below it.
-            let max_extra = match (cfg.strategy, cfg.multiscale) {
-                (DetectionStrategy::Radon(_), MultiscaleConfig::SingleScale) => {
-                    let map = detector.diagnostics().response_map(img).unwrap().map;
-                    cfg.threshold * map.data().iter().copied().fold(0.0, f32::max)
-                }
-                (DetectionStrategy::Radon(_), _) => f32::INFINITY,
-                _ => 0.0,
-            };
+            // Radon's threshold is a fraction of the strongest response in the
+            // searched pixels. An ROI may add corners below the threshold of
+            // the whole image, and lose those just above it. With a pyramid
+            // it also adds the corners whose seed is below it.
+            let (mut max_extra, mut max_lost) = (0.0, 0.0);
+            if let DetectionStrategy::Radon(_) = cfg.strategy {
+                let report = detector.diagnostics().report(img).unwrap();
+                let floor = report.window_search.unwrap_or(report.search).threshold;
+                max_lost = 1.05 * floor;
+                max_extra = match cfg.multiscale {
+                    MultiscaleConfig::SingleScale => floor,
+                    _ => f32::INFINITY,
+                };
+            }
             for bounds in rois(w, h) {
                 let what = format!("{image}, {name}, {bounds:?}");
                 let [x0, y0, x1, y1] = bounds.map(|v| v as usize);
@@ -138,7 +151,7 @@ fn roi_corners_are_the_whole_image_corners_inside_it() {
                     .collect();
                 compared += expected.len();
 
-                for c in &expected {
+                for c in expected.iter().filter(|c| c.response > max_lost) {
                     assert!(found.iter().any(|f| same(f, c)), "{what}: no {c:?}");
                 }
                 let extra = found

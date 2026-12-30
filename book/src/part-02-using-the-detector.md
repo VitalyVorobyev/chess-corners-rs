@@ -670,16 +670,25 @@ only there. This saves time and avoids false corners elsewhere:
 | C++ | `detector.detect(pixels, width, height, chess_corners::Roi{x0, y0, x1, y1})` |
 | C | `cc_detector_detect_u8_roi(detector, pixels, width, height, stride, x0, y0, x1, y1, &result)` |
 
-The bounds are whole pixels. You get the corners with `x0 <= x < x1` and
-`y0 <= y < y1`, in coordinates of the full image, and the part of the ROI outside
-the image is ignored.
+The bounds are whole, non-negative pixels. You get the corners with `x0 <= x < x1` and
+`y0 <= y < y1`, in coordinates of the full image, and the part of the ROI beyond
+the right and bottom border is ignored.
 
-Every config works as on the whole image, and the corners are the same. Cropping
-the image yourself loses the corners near the edge of the crop; an ROI does not,
-because the detector reads the pixels around it. There are two exceptions. Radon's
-`threshold` is a fraction of the strongest response, so an ROI without the
-strongest corner can add weaker ones. And `DiskFit` runs on the 80 strongest
-corners, so more corners of an ROI get it.
+The corners are those of the whole image, for the config you use. Cropping the image
+yourself loses the corners near the edge of the crop; an ROI does not, because the
+detector reads the pixels around it. A few corners can differ with these settings:
+
+- **Radon.** The `threshold` is a fraction of the strongest response in the searched
+  pixels. An ROI without the strongest corner can add weaker ones. Rarely it loses a
+  corner close to the threshold: on synthetic boards with noise of σ 12, 2 corners in
+  65,000, and up to 0.3% with `upscale`.
+- **A `merge_radius` near or above the corner spacing.** Which corners merge then
+  depends on corners outside the ROI.
+- **`upscale` with a pyramid** and a ChESS `threshold` of 20 or less: fewer than 1
+  corner in 3,000.
+
+Where there is no real corner, as in noise or print, the axes can also differ:
+rounding decides them.
 
 ---
 
