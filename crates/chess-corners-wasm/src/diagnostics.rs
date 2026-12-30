@@ -80,13 +80,17 @@ impl SearchReport {
     }
 
     /// The response a candidate must exceed: the config's `threshold` with
-    /// ChESS, that fraction of the strongest response with Radon.
+    /// ChESS, that fraction of the strongest response with Radon. In
+    /// `windowSearch`, Radon candidates pass the threshold of their own window;
+    /// this one, taken from the strongest corner, is then applied to what is
+    /// left.
     #[wasm_bindgen(getter)]
     pub fn threshold(&self) -> f32 {
         self.0.threshold
     }
 
-    /// Local maxima of the response above the threshold.
+    /// Local maxima of the response above the threshold (with Radon in
+    /// `windowSearch`: above that of their window).
     #[wasm_bindgen(getter)]
     pub fn candidates(&self) -> usize {
         self.0.candidates
@@ -107,7 +111,8 @@ impl SearchReport {
     }
 
     /// ChESS candidates dropped because the refiner found no corner there.
-    /// Always 0 for Radon.
+    /// Always 0 for Radon. `thorough()` keeps them at their center of mass
+    /// instead; see `atFallbackPosition`.
     #[wasm_bindgen(getter, js_name = removedByRefiner)]
     pub fn removed_by_refiner(&self) -> usize {
         self.0.removed_by_refiner

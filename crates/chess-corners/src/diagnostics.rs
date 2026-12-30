@@ -96,10 +96,12 @@ pub struct SearchReport {
     pub strongest_response: f32,
     /// The response a candidate must exceed. ChESS uses
     /// [`threshold`](crate::DetectorConfig::threshold) as it is; Radon
-    /// multiplies it by the strongest response (in the windows of a pyramid,
-    /// by that of the strongest corner).
+    /// multiplies it by the strongest response. In the windows of a pyramid,
+    /// Radon candidates pass the threshold of their own window; this one, taken
+    /// from the strongest corner, is then applied to what is left.
     pub threshold: f32,
-    /// Local maxima of the response above the threshold.
+    /// Local maxima of the response above the threshold (with Radon in the
+    /// windows of a pyramid: above that of their window).
     pub candidates: usize,
     /// Candidates dropped because fewer than
     /// [`min_cluster_size`](crate::DetectionParams::min_cluster_size)
@@ -109,7 +111,8 @@ pub struct SearchReport {
     /// not a corner. Always 0 for ChESS.
     pub removed_not_saddle: usize,
     /// ChESS candidates dropped because the refiner found no corner there.
-    /// Always 0 for Radon.
+    /// Always 0 for Radon. `thorough()` keeps them at their center of mass
+    /// instead; see [`at_fallback_position`](Self::at_fallback_position).
     pub removed_by_refiner: usize,
     /// Radon corners dropped because they passed the threshold of their window
     /// but not that of the whole image. Always 0 for ChESS and without a
@@ -127,14 +130,9 @@ pub struct SearchReport {
 
 impl SearchReport {
     /// A search that kept `peaks` candidates and dropped `rejects`.
-    pub(crate) fn of_peaks(
-        strongest_response: f32,
-        threshold: f32,
-        peaks: usize,
-        rejects: PeakRejects,
-    ) -> Self {
+    pub(crate) fn of_peaks(threshold: f32, peaks: usize, rejects: PeakRejects) -> Self {
         Self {
-            strongest_response,
+            strongest_response: rejects.strongest_response,
             threshold,
             candidates: peaks + rejects.isolated + rejects.not_saddle,
             removed_isolated: rejects.isolated,
@@ -209,7 +207,7 @@ impl fmt::Display for SearchReport {
             format_args!("{:.1}", self.strongest_response),
         )?;
         line(f, "  threshold", format_args!("{:.1}", self.threshold))?;
-        line(f, "  candidates above it", self.candidates)?;
+        line(f, "  candidates", self.candidates)?;
         line(f, "  - isolated", self.removed_isolated)?;
         // Stages of one detector only: silent unless they did something.
         if self.removed_not_saddle > 0 {

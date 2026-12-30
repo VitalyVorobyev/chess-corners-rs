@@ -522,11 +522,15 @@ class SearchReport:
     @property
     def threshold(self) -> float:
         """The response a candidate must exceed: the config's ``threshold``
-        with ChESS, that fraction of the strongest response with Radon."""
+        with ChESS, that fraction of the strongest response with Radon. In
+        ``window_search``, Radon candidates pass the threshold of their own
+        window; this one, taken from the strongest corner, is then applied to
+        what is left."""
         ...
     @property
     def candidates(self) -> int:
-        """Local maxima of the response above the threshold."""
+        """Local maxima of the response above the threshold (with Radon in
+        ``window_search``: above that of their window)."""
         ...
     @property
     def removed_isolated(self) -> int:
@@ -541,7 +545,8 @@ class SearchReport:
     @property
     def removed_by_refiner(self) -> int:
         """ChESS candidates dropped because the refiner found no corner there.
-        Always 0 for Radon."""
+        Always 0 for Radon. ``thorough()`` keeps them at their center of mass
+        instead; see ``at_fallback_position``."""
         ...
     @property
     def removed_below_frame_threshold(self) -> int:

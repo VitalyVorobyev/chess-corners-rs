@@ -280,9 +280,8 @@ impl<D: DenseDetector> DetectionPass<'_, D> {
         }
         let (peaks, rejects) =
             detector.detect_corners_with_rejects(response, params, refine_border);
-        let strongest = detector.strongest_response(response);
-        let threshold = detector.acceptance_threshold(params, strongest);
-        let report = SearchReport::of_peaks(strongest, threshold, peaks.len(), rejects);
+        let threshold = detector.acceptance_threshold(params, rejects.strongest_response);
+        let report = SearchReport::of_peaks(threshold, peaks.len(), rejects);
         (peaks, Some(report))
     }
 

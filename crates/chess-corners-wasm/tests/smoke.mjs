@@ -313,7 +313,7 @@ assert.throws(() => estimateNoiseSigma(board, size + 1, size));
       search.removedIsolated + search.removedNotSaddle + search.removedByRefiner + search.removedBelowFrameThreshold;
     assert.equal(search.found, search.candidates - removed, name);
     assert.ok(last.atFallbackPosition <= last.found && search.strongestResponse > search.threshold, name);
-    assert.ok(report.toString().includes("candidates above it"), name);
+    assert.ok(report.toString().includes("  candidates "), name);
 
     const response = det.diagnosticsResponseMap(large, side, side);
     assert.deepEqual([response.scale, response.origin], [scale, origin], name);

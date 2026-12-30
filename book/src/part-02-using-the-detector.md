@@ -152,8 +152,8 @@ Better focus and light improve a calibration; a slower level does not.
 
 ### 2.1.5 It found nothing
 
-Or it misses corners. The [report](#reading-the-report) below says at which stage they
-are lost. Go through these steps in order:
+Or it misses corners. The [report](#reading-the-report) says at which stage. Go through
+these steps in order:
 
 1. **Use the plain preset.** Remove every other setting.
 2. **Check the pixels.** The detector needs 8-bit gray, row by row, without
@@ -165,21 +165,20 @@ are lost. Go through these steps in order:
    or `radon()`. Then improve the focus.
 5. **If dark and light differ by about 40 gray levels or less**, lower
    `threshold`: to `30` for `balanced()` and `fast()`, and below `30` for
-   `thorough()`, which starts there. At a contrast of 20 gray levels and noise of
-   σ 5, `balanced()` finds 73% of the corners, and 93% with `30`. Blur and low
-   contrast together cost more: at a contrast of 40 and a blur of σ 2.5 px it
-   finds 54%, and 76% with `30`.
+   `thorough()`, which starts there. (ChESS only: Radon rejects `30`.) At a
+   contrast of 20 gray levels and noise of σ 5, `balanced()` finds 73% of the corners,
+   and 93% with `30`. Blur and low contrast together cost more: at a contrast of 40 and
+   a blur of σ 2.5 px it finds 54%, and 76% with `30`.
 6. **Look at the [response map](#27-report-and-response-map).** If the corners are
-   peaks below the threshold, go back to step 5. If they are not peaks, the squares
-   are too small or too blurred.
+   peaks below the threshold, go back to step 5. If not, the squares are too small or
+   too blurred.
 
 #### Reading the report
 
-The report counts the corner candidates after each stage. The CLI prints it with
-`--report`; the calls for Rust, Python and JavaScript are in
-[§2.7](#27-report-and-response-map). This is `balanced()` on `testimages/mid.png` with
-every gray value divided by 16, which is what you get from a 12-bit image when only its
-high byte is read:
+The report counts the corner candidates after each stage. Print it with `--report` in
+the CLI, or with the calls in [§2.7](#27-report-and-response-map). This is `balanced()`
+on `testimages/mid.png`, read with Pillow's `convert("L")` and divided by 16, as when
+only the high byte of a 12-bit image is read:
 
 ```text
 search of the whole image
@@ -187,7 +186,7 @@ search of the whole image
   pixels per input pixel               1
   strongest response                56.2
   threshold                         60.0
-  candidates above it                  0
+  candidates                           0
   - isolated                           0
   - rejected by the refiner            0
   = found                              0
@@ -197,24 +196,24 @@ corners                                0
 ```
 
 - **pixels, pixels per input pixel**: the size of the searched image. A swapped width
-  and height shows here. With `fast()` the scale is 0.5, so the squares are half as
-  large as in your image.
-- **strongest response, threshold**: a candidate is a local peak of the response above
-  the threshold. Here even the strongest response is below it, so there is no
-  candidate, and all later lines are 0. The image is too dark: this is step 2. The
-  original image has a strongest response of 893.6 and gives 77 corners.
-
-If the strongest response is above the threshold, the next lines say where the
-candidates go:
-
-- **isolated**: the peak has almost no other positive response around it. When this
-  takes most candidates, the squares are too small for the level. With `mid.png`
-  reduced 8 times, to squares of 5 px, `balanced()` drops 33 of 41 candidates here and
-  returns 5 corners; `thorough()` returns all 77. This is step 3.
-- **rejected by the refiner**: the image around the peak is not a corner. The refiner
-  drops texture here, and also faint and blurred corners.
-- **merged duplicates**: corners within `merge_radius` of a stronger one. If there are
-  many, the squares are hardly larger than that radius.
+  and height shows here. At scale 0.5 (`fast()`) the squares are half as large.
+- **strongest response, threshold**: a candidate is a local peak above the threshold.
+  Nothing reaches it here, the image is too dark (step 2): the original reaches
+  887 and gives 77 corners. Blur (step 4) and low contrast (step 5) look the same. A
+  strong response without candidates is too close to the border.
+- **Radon's threshold** is a fraction of the strongest response, so one sharp corner
+  hides blurred ones before they count as candidates: on `large.png`, `radon()` drops
+  none and returns 279 corners, `balanced()` 584. Use `balanced()` (step 4); see
+  [Uneven blur and light](part-04-radon-detector.md#uneven-blur-and-light).
+- **isolated**: almost no positive response around the peak. On a board, the squares
+  are too small (step 3): with `mid.png` at 5 px per square (Pillow's `reduce(8)`),
+  `balanced()` drops 33 of 41 candidates here and returns 5 corners, `thorough()` 77.
+  Noise and texture end here too; on them `thorough()` adds false corners.
+- **rejected by the refiner**: texture, or a faint or blurred corner.
+- **edge, not corner** and **weak for the whole image** (Radon only): a peak on an
+  edge, and a corner above the threshold of its window but not of the image.
+- **search around each of them** (pyramid only): the search at full resolution around
+  the first finds. The windows overlap, so many **merged duplicates** are normal.
 
 ### 2.1.6 It found too many
 
@@ -234,7 +233,8 @@ candidates go:
 5. **Match the corners to the board's grid** before you use them. No setting
    removes every false corner.
 
-This is the report of `thorough()` on `testimages/mid.png`, a board with 77 corners:
+This is the CLI's report of `thorough()` on `testimages/mid.png`, a board with 77
+corners (Pillow converts to gray differently and gives one corner more):
 
 ```text
 search of the whole image
@@ -242,7 +242,7 @@ search of the whole image
   pixels per input pixel               2
   strongest response               975.2
   threshold                         30.0
-  candidates above it                 87
+  candidates                          87
   - isolated                           1
   - rejected by the refiner            0
   = found                             86
@@ -251,17 +251,13 @@ merged duplicates                      1
 corners                               85
 ```
 
-- **pixels per input pixel** is 2: the search runs on the upscaled image, where fine
-  texture and print are large enough to look like corners. This is step 2:
-  `balanced()` finds the 77.
-- **threshold** is 30, and the strongest response is over 30 times higher. Such a
-  high-contrast image has room for step 3: with `100` there are 80 candidates and 80
-  corners.
-- **isolated** and **rejected by the refiner** drop only one of the 87 candidates.
-  The false corners look like corners to both tests, so only the threshold or the
-  grid can remove them.
-- **at a fallback position** counts corners the refiner could not place. `thorough()`
-  keeps them at a less accurate position. All 4 are gone with a threshold of `100`.
+- **pixels per input pixel** is 2: on the upscaled image, texture and print are large
+  enough to look like corners. This is step 2: `balanced()` finds the 77.
+- **threshold** is 30, and the strongest response over 30 times higher. That leaves room
+  for step 3: `100` gives 80 corners.
+- **rejected by the refiner** is 0 because `thorough()` keeps those corners at their
+  less accurate center of mass, and counts them **at a fallback position**. With `100`
+  all 4 are gone. Only the grid removes the other false corners.
 
 ## 2.2 Configuration reference
 
