@@ -151,10 +151,27 @@ images), which is mostly fit bias (up to 2° without noise) that no value from o
 see; noise propagation and fitted floors were tried too. But calib-targets-rs gates on it at
 15°. Without the gate, it labelled 33 false corners on the outer board edge of the DS8 set and
 lost 3 of 80 synthetic ChArUco boards. Correct corners stay below 12.6° on 12 real sets; those
-false ones score 14–18°. A change of scale breaks the gate.
+false ones score 14–18°. They are the worst of their kind: over all 64 junctions on the outer
+edge that `balanced` finds on DS8, kuka_1 and stereo, the median is 10.6° with RingFit, and 81%
+pass the gate, which so catches the worst fifth. None of the 30 658 correct corners there exceeds
+8°, and every junction does; a lower gate was not tried in calib-targets-rs.
+The scale depends on the method. DiskFit passes every junction at 15°, and at 3° none of the
+junctions and all of the correct corners (4.8% rejected on a hard synthetic set). A change of
+scale breaks the gate.
 Rejected as replacements, each because it failed on some set: the response, the response
 relative to the frame, and the angle between the axes.
 Evidence for the calibration: [orientation-sigma](reference/orientation-sigma.md). [UQ-06]
+
+### RingFit is the default orientation, DiskFit the accurate one
+RingFit to find a board, DiskFit when the angles themselves are used. Overexposed squares and
+print gain shift every edge; on a ring of one radius that looks like a rotation. RingFit is
+therefore 2.5–3.4° off on the real ChArUco set. DiskFit models both and has 0.4°, but it doubles
+the frame time (3.8 → 8.0 ms with 584 corners) and leaves more corners far off on squares below
+about 15 px with strong blur, so it failed a rule fixed in advance for a new default.
+Rejected: a fit on one small disk (still +26% per frame), and a cap on the number of corners
+that get DiskFit, which made a corner's angle depend on the others.
+Reopens if DiskFit gets below 2.5 µs per corner, or if a user of the default needs angles
+better than 3°. Evidence: [axis accuracy](reference/orientation-sigma.md#axis-accuracy-uq-47). [UQ-47]
 
 ### The position covariance goes in 3.0
 Deprecated in 2.3 with the noise estimate that serves it. Until 3.0 both work and are off by

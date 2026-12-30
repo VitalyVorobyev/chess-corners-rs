@@ -16,8 +16,7 @@ In this order:
    "which config do I need?" by case. Counts per detection stage in the diagnostics,
    so that "it found nothing" has an explanation.
 2. **Fields that mean what they say.** Outliers of the opt-in refiner and of
-   upscaling (issue #161). The position covariance is deprecated (issue #136). Axes
-   that are 3° off on real images (`UQ-47`).
+   upscaling (issue #161). The position covariance is deprecated (issue #136).
 3. **Integration.** Detection in a region of interest from Python, WASM and C
    (`API-14`). A C detector that keeps its buffers and accepts a row stride
    (`CPP-08`).

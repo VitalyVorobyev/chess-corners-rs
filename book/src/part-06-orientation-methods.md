@@ -149,17 +149,17 @@ Axis error in degrees, median / 90th percentile, at the positions found by
 | Images | `RingFit` | `DiskFit` |
 |---|---|---|
 | Overexposed ChArUco board, 70–100 px squares, two cameras | 3.4 / 5.8 and 2.5 / 4.5 | 0.4 / 1.1 and 0.4 / 1.1 |
-| Synthetic, 5–40 px, axes 30–90° apart, blur σ 0–2.5 px, noise σ 0–10 | 2.1 / 12.1 | 0.3 / 5.1 |
+| Synthetic, 5–40 px, axes 30–90° apart, blur σ 0–2.5 px, noise σ 0–10 | 2.1 / 12.1 | 0.3 / 5.0 |
 | … of these, blur σ ≤ 0.7 px | 1.5 / 10.8 | 0.2 / 0.7 |
 
 Prefer `DiskFit` when the angles are used as measurements, and for overexposed
 images or strong perspective. Prefer `RingFit` when time matters, and for squares
 below 10 px with a blur of σ ≥ 2 px, where the disk reaches the neighbouring
-corners: there `DiskFit` has a median error of 5.3° and `RingFit` 3.5°.
+corners: there `DiskFit` has a median error of 5.2° and `RingFit` 3.5°.
 
-`DiskFit` costs about 9 µs per corner and `RingFit` 2 µs (Apple M4 Pro, one
-thread). A `balanced()` frame of `large.png` with 584 corners takes 7.8 ms
-instead of 3.7 ms.
+`DiskFit` costs 9–15 µs per corner and `RingFit` 1.5–3.5 µs, the upper ends on
+small, skewed or noisy corners (Apple M4 Pro, one thread). A `balanced()` frame of
+`large.png` with 584 corners takes 8.0 ms instead of 3.8 ms.
 
 A third option is to compute no orientation at all. The fit — `RingFit`
 or `DiskFit` — is the dominant per-corner cost, so if your pipeline

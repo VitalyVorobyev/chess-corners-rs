@@ -69,8 +69,7 @@ review).
 
 - `ring_fit`: 16-sample ring Gauss-Newton fit with calibrated σ
   (the workspace default).
-- `disk_fit`: full-disk crossing-line estimator with `ring_fit`
-  fallback when the disk model is weak or invalid.
+- `disk_fit`: fits every pixel in a disk around the corner.
 
 ## Adding a new method
 

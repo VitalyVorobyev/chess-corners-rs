@@ -38,6 +38,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   only for levels of a million pixels or more. Below that, threads range from
   about 13% faster to several times slower, depending on the machine.
 - `box-image-pyramid`: `PyramidBuffers` keeps its memory when the image size changes.
+- `OrientationMethod::DiskFit` runs on every corner. It used to cover the 80
+  strongest corners of an image and return the `RingFit` angles for the rest and
+  for clean corners. It now accounts for overexposed (clipped) pixels, edges
+  shifted by print gain or the camera's tone curve, and unknown blur. The median
+  axis error on an overexposed ChArUco board falls from 1.4–2.2° to 0.4°, and a
+  `balanced()` frame with 584 corners takes 8 ms instead of 17 ms. On squares
+  below 10 px with a blur of σ ≥ 2 px, `RingFit` is more accurate.
+- The `fit_std_error` of `DiskFit` is about half of what it was (median 0.25°
+  instead of 0.5–0.6° on the same board), and there is no 10° minimum any more. A
+  gate on this field has to be set again if you use `DiskFit`. `RingFit`, the
+  default, is unchanged in angles and errors.
 
 ### Deprecated
 
