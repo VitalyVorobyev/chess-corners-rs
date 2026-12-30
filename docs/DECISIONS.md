@@ -1,0 +1,204 @@
+# Decisions
+
+Decisions in force, and ideas that were tried and rejected. Read the matching
+group before you propose a change. Each entry says why and what would reopen it.
+When a decision changes, edit its entry. Old task IDs are in brackets, because
+code comments and [`reference/`](reference/) use them.
+
+σ̂₀² is the mean squared error divided by the predicted variance: 1 is calibrated,
+above 1 is overconfident.
+
+## API
+
+### A public core type is stable; there is no "unstable" namespace
+`chess_corners_core::unstable` once held `ChessParams`, while stable functions at
+the crate root required it. The stable API could not be called without an unstable
+type. Export a type from the root, or make it `pub(crate)`. [DEBT-01, DEBT-02]
+
+### `DenseDetector` and `CornerRefiner` are sealed
+Their methods can then change in a minor release, as `localize_peaks` did in 2.2.
+Refiners dispatch through the `Refiner` enum.
+Reopens if a user needs a refiner of their own. [API-06]
+
+### Refinement is one optional stage, not a list of all localizers
+Each detector keeps the localizer that reads its own response map, inside its
+strategy config. `DetectorConfig::refiner` holds image refiners only.
+Rejected: one enum with `CenterOfMass` and `PeakFit` too. Half of its variants would
+be invalid for either detector. `ImageRefiner` stays an enum with a single variant,
+so that a second refiner is not a breaking change. [UQ-19]
+
+### A level is a constructor and nothing remembers it
+`fast()`, `balanced()` and `thorough()` return ordinary configs. A stored level could
+contradict the fields next to it.
+Rejected: an automatic picker. The right level depends on the square size in pixels
+and on the marker gap of ChArUco boards, which are unknown before detection.
+Evidence: the limits in [book §2.1](../book/src/part-02-using-the-detector.md#21-choosing-a-level).
+
+### A corner has one score
+`contrast` and `fit_rms` were removed from `CornerDescriptor`: three scores that must
+not be compared with each other invite misuse. New evidence about a detection goes to
+`chess_corners::diagnostics`, which promises less stability. [API-01]
+
+### The frame's noise σ is a getter, not part of the return type
+`Detector::last_noise_sigma()` depends on call order. The alternative changes the
+return type of every `detect*` for metadata that is off by default. Python and C
+return it with the result. [UQ-40, UQ-43]
+
+### Unknown config keys are errors at every level
+A 1.x `refiner` key inside `strategy` was silently ignored by the npm package.
+Consequences: every config struct has `deny_unknown_fields`; `fromJson` parses with
+`serde_json`, because `serde-wasm-bindgen` ignores that attribute (+26 KB gzip); the
+CLI nests the detector under `"detector"`, because serde's `flatten` does not work
+with it. [API-12]
+
+### Cargo features never change results
+Behaviour is runtime config; features choose speed, integrations and logging. This
+lets a test compare feature sets bit for bit.
+
+### Output order comes from the construction, not from a final sort
+Parallel stages collect in input order, so corners come in scan order, or in seed
+order under a pyramid. A sort would change the order for every user. Do not replace an
+ordered `collect()` with a channel or a reduction. `tests/determinism.rs` guards it.
+
+### `chess-corners-core` needs `std`
+The `std` feature is reserved and changes nothing. Do not advertise `no_std`.
+
+## Algorithms
+
+### SaddlePoint, re-centred until it converges, is the default refiner
+A single quadratic fit is pulled toward its window centre by 0.12 px RMS on sharp
+corners. Re-centring removes it (≤ 0.004 px, axis-aligned). It has the lowest error in 18
+of 19 synthetic conditions and on all four real sets. The exception is strong shading
+(±15% over 5 squares), where Radon's peak fit is better: 0.073 against 0.103 px.
+Evidence: [refiner-robustness](reference/refiner-robustness.md),
+[refiner-accuracy](reference/refiner-accuracy.md). [UQ-07, UQ-22, UQ-23]
+
+### The detector may run on an upscaled copy; the refiner never does
+Fitting the input's own pixels lowered the error at 2× and blur σ 1.5 from 0.060 to
+0.035 px, and raised recall on low contrast from .943 to .999. Interpolated pixels have
+correlated noise, so a corner localized on the copy gets no covariance. [ALGO-03]
+
+### Pyramid seeds skip the image refiner
+A seed only places a search window. When the refiner rejected a seed, the corner was
+lost. This fix and the centring of the window on the projected seed raised three-level
+recall on 6–10 px squares from .06 to .30. [ALGO-03]
+
+### A Radon peak must be a saddle in the image
+Without the test, sharp boards near 45° give peaks beside edges with a third of a real
+corner's response. A curvature ratio of 0.2 separates them (corners ≥ 0.66, edges
+≤ 0.14). The price is recall on sheared 4–6 px squares at blur σ ≥ 1.5: .63 → .09 in the
+worst case. False corners cost users more than missed ones. [UQ-20]
+
+### `radon_multiscale` has two levels
+At quarter resolution a peak can lie farther from its corner than the search window
+reaches. Three levels matched 4 of 72 corners on `small.png`, two levels 61. [UQ-21]
+
+### `fit_std_error` is a score, not a 1σ
+Every definition was tested, including noise propagation and fitted floors. None is
+calibrated: the angle error is mostly fit bias (up to 2° without noise), which no value
+from one corner can see. calib-targets-rs gates on this field, so a change of scale
+breaks it. Evidence: [orientation-sigma](reference/orientation-sigma.md). [UQ-06]
+
+### Position covariance is off by default
+Weighting a calibration by it brought no benefit over uniform weights: no variant
+lowered the held-out error by the 0.5% set in advance, and some raised it. It adds up to
+14% to a frame on one thread, and up to 47% with `rayon`.
+Reopens with a second real rig (UQ-45) or an end-to-end test in calibration-rs (UQ-08).
+Evidence: [uncertainty-model](reference/uncertainty-model.md#end-to-end-calibration-uq-38). [UQ-38]
+
+### The covariance keeps its edge-width tables
+"Noise plus a constant floor" is simpler and saves about half the cost per corner. It
+failed a rule fixed in advance: center of mass lost its ranking on real data (Spearman
+.13 → .02), and Radon became overconfident on ten more synthetic conditions.
+Evidence: [ablation](reference/uncertainty-model.md#systematic-model-ablation-and-held-out-floor-uq-36-uq-37-uq-38). [UQ-36]
+
+### The covariance floors stay as fitted on one rig
+They do not transfer between that rig's two cameras (σ̂₀² 1.5–5.5). A refit across the
+cameras failed its own rule, because their floors differ by up to 2×. Reopens with UQ-45.
+Evidence: [cross-camera floor](reference/uncertainty-model.md#cross-camera-floor-uq-44-results). [UQ-37, UQ-44]
+
+### Accuracy tests need boards blurred before pixel sampling
+Blurring a finished rendering keeps the aliasing of its sharp edges. That aliasing is a
+7–35 mpx error at rotations of 2–8° which no estimator can remove, and it was once
+mistaken for a refiner bias. Use `optical_chessboard` from `chess-corners-testutil`.
+Evidence: [rotated boards](reference/refiner-accuracy.md#rotated-boards-and-image-formation). [UQ-15]
+
+## Performance
+
+### Stable Rust is the baseline; `std::simd` is the only explicit SIMD
+`wide` ran at half the speed of the nightly path on NEON. `pulp` cannot express the
+pyramid's rounding shift bit for bit. Since then the plain ChESS loops vectorize by
+themselves and beat the nightly kernel on Apple Silicon, so a SIMD crate would have to
+beat those. PERF-21 decides whether the nightly kernel stays. [PERF-11, PERF-20]
+
+### Published wheels are built without `rayon`
+The single-threaded kernel became about 10× faster, so the old gain no longer holds.
+Reopens when whole frames are measured with and without `rayon`.
+
+### The bench gate reports and does not block
+Shared runners differ by up to 13% on identical code; the budget is 2%. Reopens with a
+dedicated runner. [PERF-08]
+
+## Bindings
+
+### C and C++ use a plain C ABI, not `cxx`
+A library, a header and a CMake config fit vcpkg and serve other languages too. `cxx`
+would ship its own runtime and compile C++ inside the Rust build. Ergonomics live in the
+hand-written `chess_corners.hpp`.
+
+### `cc_config` is a flat struct without reserved padding
+Every layout change bumps `cc_abi_version`, and the C++ header checks it on each call.
+Tags are `uint32_t`, because an unknown Rust enum value would be undefined behaviour.
+Zero means "off" for uncertainty, so zeroed memory is safe there.
+
+### Python config classes are native PyO3 types in a private module
+Users import `chess_corners`; `chess_corners._native` may change. Both alternatives
+shipped once: mirroring Rust's internal structs leaked their layout, and Python
+dataclasses with JSON across the boundary duplicated the validation. `test_stub_parity.py`
+keeps the type stub equal to the runtime.
+
+### Config wrappers are written by hand in each binding
+Most of the duplication comes from PyO3 and wasm-bindgen themselves; a generator would
+cost more than it saves. Reopens if config changes keep missing a binding. [DEBT-06]
+
+### A binding does not translate an unknown Rust variant into another one
+A silent default makes a wrong setting look valid. Python raises. C traps for the newer
+tags, but strategy, ring, peak fit, orientation and upscale still fall back, and so do
+the WASM getters. Do not add fallbacks. [UQ-42]
+
+## Research that said no
+
+### ML refiner
+151 µs per corner against 0.18 µs for SaddlePoint. Error 0.64–0.90 px on boards rotated
+by 0.3 rad, against at most 0.057 px. It won one condition of 16 (noise σ 12), by
+0.007 px. A new attempt has to beat SaddlePoint on rotated boards first. [ML-04]
+
+### Förstner refiner
+Less accurate than SaddlePoint in 18 of 19 conditions and on every real set. Re-centring
+removes 75% of its bias, but leaves 6× SaddlePoint's and fails to converge at blur σ 2.
+The gradient model is the limit, not the window. [UQ-23, UQ-46]
+
+### X-corner response for low resolution
+On 3–8 px chessboard squares ChESS (upscaled 2× below 6 px) matches or beats its recall
+with a fraction of the error. On ChArUco it beats default Radon within 1 px, but not
+upscaled Radon within 0.5 px. It also needs the square size in advance.
+Evidence: [detector-comparison](reference/detector-comparison.md#x-corner-response-evaluated-not-adopted). [ALGO-02]
+
+### Asymmetry term for uneven illumination
+Fits a brightness ramp to the patch and adds the implied bias to the covariance. It fixes
+strong shading on synthetic boards (σ̂₀² 1.7–2.6 → 0.4–0.5). On the real set it ranked
+errors worse (Spearman −0.05 to −0.15), and weighting by it raised the error by up to 2%.
+As a position correction it was worse on three of four real sets. The spread between
+several window radii cannot see shading at all. Reopens with real shaded images.
+Evidence: [uncertainty-model](reference/uncertainty-model.md). [UQ-26, UQ-27]
+
+### Noise estimate for demosaiced and JPEG images
+4×4 windows do not contain the frequency band that matters to the refiner. A coarser
+estimator reads board structure as noise, 5–100× too high. Callers pass
+`NoiseLevel::Known`. It also reads up to twice too high on dense, sharp, rotated boards
+with strong noise, which is the safe direction.
+Evidence: [refiner-robustness](reference/refiner-robustness.md#noise-estimate-on-correlated-noise-uq-25). [UQ-13, UQ-25]
+
+### Choosing the refiner per corner
+One image refiner is left and the level sets its window. The case that needs another
+window is small ChArUco squares (ALGO-04). [ALGO-01]

@@ -35,7 +35,7 @@ vcpkg_from_github(
 # vcpkg features yet: wiring them is a single release-phase task that adds
 # pass-through features to the `chess-corners-capi` crate, teaches the packaged
 # CMake to forward `--features` to cargo, and declares matching vcpkg features
-# here — all verified together with a real `vcpkg install` (see ports/README.md).
+# here — all verified together with a real `vcpkg install` (see docs/releasing.md).
 set(_cc_configure_options "-DCHESS_CORNERS_BUILD_TESTS=OFF")
 
 vcpkg_cmake_configure(

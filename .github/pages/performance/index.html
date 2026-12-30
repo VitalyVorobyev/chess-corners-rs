@@ -331,7 +331,7 @@ function render(data) {
     "All numbers are from public <code>testimages/</code> frames, regenerated with " +
     "<code>" + m.source + "</code> on " + m.cpu +
     (m.threads ? " (" + m.threads + "-threaded)" : "") + ". " +
-    "Stage definitions and methodology live in <code>docs/design/perf-profiling.md</code>.";
+    "Stage definitions and methodology live in <code>docs/performance.md</code>.";
 }
 
 fetch("./data.json").then(r => r.json()).then(render).catch(e => {
