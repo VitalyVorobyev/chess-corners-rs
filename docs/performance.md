@@ -74,8 +74,8 @@ cost more than it saved below 512².
 single-threaded `radon()` frame and 11–19% with `rayon`; sampling the rays takes most of the
 rest (`testimages/`, Apple M4 Pro, stable, 1.91 and nightly). Fill the column and diagonal
 tables a row at a time (the row above plus the pixels): that loop vectorizes and stays in
-cache, where a walk down the columns makes the frame of `large.png` 1.8× as long. With `rayon`
-the four tables are four jobs. Filling them in turn takes 2.6–3× as long to build them, and
+cache, where a walk down the columns makes the frame of `large.png` 1.7× as long. With `rayon`
+the four tables are four jobs. Filling them in turn takes 2.5–3× as long to build them, and
 splitting each into bands with a carried row 1.3–1.4× as long. `radon-sat-u32` takes 6–12%
 off a single-threaded frame.
 
