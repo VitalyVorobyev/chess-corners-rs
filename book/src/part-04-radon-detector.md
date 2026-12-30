@@ -140,6 +140,8 @@ turns it into subpixel corner positions:
    [Part III §3.3.1](part-03-chess-detector.md#331-thresholding-and-nms).)
    On the coarse-to-fine path (§4.7) `max(R)` is the strongest peak
    found across the refinement windows.
+   The price is a frame with uneven blur or light: see
+   [Uneven blur and light](#uneven-blur-and-light) below.
 3. **Non-maximum suppression.** Each surviving pixel must be the
    strict maximum within a `(2·nms_radius + 1)²` window. (`nms_radius`
    is set via `DetectorConfig.detection`, shared with the ChESS detector.)
@@ -179,6 +181,37 @@ The peak fit locates a maximum of a blurred, supersampled response
 map, so on synthetic boards its error grows with lens blur and with
 board rotation; the saddle-point fit on the pixels measures lower there
 (§4.5).
+
+### Uneven blur and light
+
+The rays reach only 2 input pixels from the corner, and the response is a squared
+difference. It therefore falls steeply with blur, and with the square of the
+contrast. The threshold is a fraction of the strongest response in the frame, so
+one sharp, bright corner sets the bar for all others. A synthetic board with 40 px
+squares, sharp (σ 0.3 px) in one half and blurred in the other (noise σ 2),
+shows where the blurred half drops out:
+
+| Blur σ of the blurred half (px) | 0.7 | 1.0 | 1.25 | 1.5 | 2.0 | 2.5 | 3.0 | 4.0 |
+|--|--:|--:|--:|--:|--:|--:|--:|--:|
+| Median response, relative to the frame's strongest | 0.55 | 0.31 | 0.18 | 0.11 | 0.05 | 0.03 | 0.01 | 0.01 |
+| Corners found | 100% | 69% | 1% | 0% | 0% | 0% | 0% | 0% |
+| Corners with a response peak within 1 px | 100% | 100% | 100% | 100% | 99% | 92% | 74% | 40% |
+
+In the same way, a corner with less than 53% of the strongest corner's contrast is
+lost. An evenly blurred or evenly dim frame does not suffer from this, because the
+reference falls too.
+
+A lower threshold returns the corners that still have a peak, but also peaks that
+are not corners. From about σ 2.5 px on, no threshold helps, because there is often no
+peak at the corner. What to do depends on the squares:
+
+- Chessboard squares of 5 px or more, and ChArUco squares of 20 px or more: use the
+  ChESS levels. Their threshold is absolute, so a sharp corner does not hide a
+  blurred one.
+- ChArUco squares of 10 to 20 px in uneven light: use `radon()` with a `threshold`
+  of `0.14`. On sharp synthetic boards whose brightness falls to 35% across the
+  frame, recall rises from 50% to 76%, and false corners from 0.19 to 0.39 per board
+  corner.
 
 ### Why these defaults
 
@@ -239,8 +272,9 @@ The Radon presets therefore refine with it. The peak fit keeps
 one advantage: it is barely moved by illumination gradients, which bias
 the saddle-point fit, so under strong local shading it is the more
 accurate of the two ([Part VIII §8.5](part-08-uncertainty.md#85-where-it-does-not-hold)).
-On that set the Radon detector found about 70% of the corners, missing
-the most blurred ones that ChESS found.
+At the full resolution of that set (87 px squares) `radon()` finds 59% of the
+corners and `balanced()` 99%: Radon drops the blurred ones
+([Uneven blur and light](#uneven-blur-and-light)). At 22 and 11 px it finds 98% and 99%.
 
 The two detectors are not meant to be stacked. They are peers, and
 the `DetectorConfig.strategy` enum picks one.
@@ -355,6 +389,7 @@ The active [`RadonConfig`] inside
 [`DetectionStrategy::Radon`](https://docs.rs/chess-corners/) exposes
 every field in §4.4's defaults table. The most common tweaks:
 
+- Uneven light: lower `threshold` to `0.14` ([§4.4](#uneven-blur-and-light)).
 - Heavy blur or low contrast: try `ray_radius` in the 5–6 working-pixel range.
 - Small cells (3–4 physical pixels): keep `image_upsample = 2`;
   reduce `ray_radius` to 2–3, and keep the peak fit

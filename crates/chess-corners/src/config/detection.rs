@@ -359,6 +359,13 @@ impl DetectorConfig {
     /// [Which config do I need?](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-which-config-do-i-need)
     /// for when it finds more than the ChESS levels, and
     /// [`Self::radon_multiscale`] for a faster variant.
+    ///
+    /// The threshold is a fraction of the frame's strongest response. Next to a
+    /// sharp corner it therefore drops corners blurred by more than about
+    /// σ 1 px, or with about half the contrast or less. Use a ChESS level for
+    /// squares it can resolve; for smaller ones in uneven light, lower
+    /// [`threshold`](Self::threshold) to `0.14`, which also returns
+    /// more false corners.
     pub fn radon() -> Self {
         Self {
             strategy: DetectionStrategy::Radon(RadonConfig::default()),

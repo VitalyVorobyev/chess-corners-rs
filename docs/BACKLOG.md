@@ -13,7 +13,6 @@ Open tasks. [`ROADMAP.md`](ROADMAP.md) says which of them are next.
 | ID | Pri | Problem | Done when |
 |---|---|---|---|
 | UQ-30 | P3 | Real-data truth is limited: stage poses repeat to about 0.1 mm, and a common error of about 0.06 px per axis and view remains ([data](reference/real-data-validation.md)). | A set with repeated captures, a better target or physical renders separates detector error from it. |
-| UQ-33 | P2 | Radon finds about 70% of the corners of the real ChArUco set and misses the blurred ones, which ChESS finds. A lower threshold is not the fix: 0.08 instead of 0.28 finds .75 instead of .59, with six times as many detections. | The stage that drops them is known, and recall rises without more false corners. |
 | UQ-47 | P2 | RingFit axes are off by 2.9° median (p90 5.2°) on real 70–100 px squares; DiskFit's own fit by 0.68°, but its gate returns RingFit for 61% of them ([data](reference/orientation-sigma.md)). | The cause is known (ring radius, fixed edge sharpness or print), and the default axes on that set are better. |
 | UQ-11 | P3 | Re-centring is worse than the single fit on 5 px squares with 40–60° shear and blur ≥ 1.5 (0.29 against 0.19 px RMS). No test on one patch separates these corners. | A cell-size cue picks radius 1, or the book states the limit. |
 | UQ-14 | P3 | On 5 px squares without blur, center of mass can return the whole-pixel peak as an accepted corner, because one pixel holds all the positive response. Rare: `min_cluster_size` rejects most of them. | Such a corner is rejected, or the refiner's docs state the limit. |
@@ -22,7 +21,7 @@ Open tasks. [`ROADMAP.md`](ROADMAP.md) says which of them are next.
 
 | ID | Pri | Problem | Done when |
 |---|---|---|---|
-| RADON-05 | P2 | The Radon response builds four summed-area tables, which cost memory and a pass. At the default 2× upsampling the ray sampling costs more, so measure first ([findings](performance.md#findings-that-still-hold)). | A version without tables is faster on whole frames, or the idea is rejected with numbers. |
+| RADON-05 | P2 | The four summed-area tables of the Radon response take 25–48% of a single-threaded frame, up to 74% with `rayon`, and 78% of the buffers. Most of the time is the column table, which is filled column by column. Filled row by row it gives the same corners in 62–88% of the frame time, 35–73% with `rayon` ([findings](performance.md#findings-that-still-hold)). | The column table is filled row by row. Then running sums over one row replace the tables if they gain more, or are rejected with numbers. |
 | ALGO-05 | P3 | With a pyramid, corners within about 14 px of the border at ½ and 28 px at ¼ are not seeded. | They are found, at no measurable cost for the frame. |
 | ALGO-06 | P3 | The default `merge_radius` of 3 input px merges neighbours on 3 px squares, which `upscale` resolves (recall .38 against .82 at 1.5). | Decided whether the default follows `upscale`. |
 | RADON-04 | P3 | On 4–6 px ChArUco squares upscaled Radon finds 71–92% within 0.5 px, at 3.7× the cost of default Radon. A smaller `ray_radius` is untested. | Measured; adopted or dropped. |
@@ -46,6 +45,5 @@ Open tasks. [`ROADMAP.md`](ROADMAP.md) says which of them are next.
 | ID | Pri | Problem | Done when |
 |---|---|---|---|
 | PERF-21 | P2 | The nightly ChESS kernel is slower than the default one on Apple Silicon and probably on x86-64 (250 against 331 Mpix/s, but kernel against whole frame). The default kernel is gated only through `levels`. | Both kernels are measured on x86-64, the slower one is removed, the default is gated directly, and an npm build with `simd128` is measured. |
-| PERF-13 | P3 | Radon ray sampling dominates at 2× upsampling. | A profile shows a gain worth the code, or the row is dropped. |
 | SOLID-02 | P3 | The `Refiner` enum dispatch in `refine/mod.rs` repeats itself. | Simplified, or accepted. |
 | DOCS-03 | P3 | No example shows how to use the `tracing` spans. | One example, linked from Part IX of the book. |
