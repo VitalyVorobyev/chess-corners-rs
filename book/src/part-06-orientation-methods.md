@@ -19,8 +19,8 @@ The `orientation_method` field on `DetectorConfig` (and the
 
 | Method       | JSON key     | Notes                                                                        |
 |--------------|--------------|------------------------------------------------------------------------------|
-| `RingFit`    | `"ring_fit"` | **Default.** 16-sample ring Gauss-Newton fit.                                |
-| `DiskFit`    | `"disk_fit"` | Full-disk crossing-line estimator. Falls back to `RingFit` on weak evidence. |
+| `RingFit`    | `"ring_fit"` | **Default.** Fits 16 samples on a ring. Fast.                                |
+| `DiskFit`    | `"disk_fit"` | Fits every pixel within 5.5 or 8 px. More accurate, several times the cost.  |
 | *(disabled)* | `null`       | Skip the fit entirely. `without_orientation()` (Rust/Python), `withoutOrientation()` (JS), `CC_ORIENTATION_NONE` (C). Each descriptor's `axes` is then `None`. |
 
 `RingFit` and `DiskFit` produce the same `AxisFitResult` shape:
@@ -33,17 +33,28 @@ of their own fit (`AxisEstimate::fit_std_error`, radians):
 
 \\[
 \mathrm{SE}(\theta_k) = \sqrt{\left[(J^\top J)^{-1}\right]_{\theta_k\theta_k}
-\cdot \frac{\mathrm{SSR}}{N - 4}}
+\cdot \frac{\mathrm{SSR}}{N - P}}
 \\]
 
-over the \\(N\\) observations of that fit (16 ring samples for
-`RingFit`, the support-disk pixels for `DiskFit`), with parameters
-\\(\mu, A, \theta_1, \theta_2\\). It is a fit-quality score for
-ranking and gating axes, not a calibrated error bound: the angle error of
-both methods is dominated by a deterministic bias of the fit (set by the
-board rotation, the blur and the cell size; up to about 2° on clean
-corners) that the residual does not see. It is the same quantity for
-both methods, so one gate applies to both. `π` means no information.
+for a fit of \\(P\\) parameters to \\(N\\) values: 4 to 16 for
+`RingFit`, 6 to about 95 or 220 for `DiskFit`. It is a fit-quality score for
+ranking and gating axes, not a calibrated error bound: it does not see the
+bias of the fit ([Part VIII §8.7](part-08-uncertainty.md#87-orientation-uncertainty)).
+`π` means no information.
+
+The scale depends on the method: `DiskFit` reports values 3 to 5 times smaller
+than `RingFit` on the same image. Gate at about 3° with `DiskFit` and 15° with
+`RingFit` to begin with. On three real image sets with 30,658 correct corners
+and 64 false ones, where a square meets the outer edge of the board:
+
+| Gate | Correct corners rejected | False ones passed |
+|---|---|---|
+| `RingFit`, 15° | 0% | 81% |
+| `DiskFit`, 15° | 0% | 100% |
+| `DiskFit`, 3° | 0% | 0% |
+
+On a hard synthetic set (small, blurred, noisy squares) 3° rejects 4.8% of the
+correct corners.
 
 Disabling skips the stage altogether — see [§6.5](#65-choosing-a-method).
 
@@ -62,146 +73,110 @@ samples. The slope \\(\beta\\) is fixed; the four free parameters are
 \\(\mu, A, \theta_1, \theta_2\\). Each axis reports the standard error
 of §6.1 from the final Gauss-Newton normal matrix.
 
-`RingFit` is suitable for the full range of standard chessboard images.
-It is the default and should be left in place unless you have a
-specific reason to switch.
+`RingFit` is enough to tell the two board directions apart, which is what
+grid building needs. It is the default because it is fast.
 
-## 6.3 When the ring fit isn't enough
+## 6.3 Where the ring fit is wrong
 
-Three synthetic-patch cases motivate `DiskFit` and explain the
-lazy-gate logic. In each figure, ground truth is dashed white, the
-ring fit is red, and the disk fit is green.
+In each figure the true axes are dashed blue, the ring fit is red and the disk
+fit is green.
 
-### Clean orthogonal corner
+### Overexposure and print gain
 
-![Clean orthogonal corner](img/orientation_clean.png)
+![Overexposed corner](img/orientation_overexposed.png)
 
-The 16-sample ring sits squarely on the four sectors of a canonical
-chessboard crossing. Both methods recover the axes within ~0.1°. The
-disk fit's **lazy gate** detects this case from the ring's
-contrast-relative residual (\\(\text{rel\_rms} < 0.04\\)) and short-circuits
-to the ring fit, so you pay no extra cost on the easy corners.
+Bright squares above the sensor's range are cut off at 255. The visible edge,
+halfway between black and 255, then lies inside the dark squares: every dark
+square looks smaller than it is. At 5 px from the corner a shift of 0.25 px is
+an angle of 3°, and it has opposite signs for the two axes, so the dark sector
+between them comes out too narrow. More samples on the same ring would not
+help, because at one radius a shifted edge and a turned edge look the same.
+
+Ink that spreads on paper, and the tone curve of a camera, shift the edges in
+the same way without clipping.
 
 ### Narrow projective skew
 
 ![Narrow projective skew](img/orientation_skew.png)
 
-When projective warp pulls the two axes close together (here only 30°
-between them), the ring loses discriminative power: most ring samples
-sit in the two wide sectors and only a few sit in the narrow band
-between the lines. The 2nd-harmonic seed pulls the ring fit toward
-near-orthogonal axes, so it spreads the recovered angles outward
-(8.8° error). The disk fit looks at every pixel in the support disk —
-including the narrow-sector evidence the ring barely touches — and
-recovers both axes within 1°.
+With 30° between the axes, few of the 16 samples, 22.5° apart, fall into the
+narrow sectors. The error depends on where they fall: 1.5° to 10° over all
+rotations of this corner.
 
-### Sharp transition
+### Sharp edges
 
-![Sharp transition with low blur](img/orientation_sharp.png)
+![Sharp corner](img/orientation_sharp.png)
 
-The ring fit's parametric model fixes the tanh slope \\(\beta = 4\\),
-which matches a moderate edge width. On a sharp transition
-(\\(w = 0.35\\) px) the model cannot make its predicted intensity drop
-fast enough at the edge: the residual inflates and the angle estimate
-biases (5.2° error). The disk fit sweeps four widths
-\\(\{0.35, 0.70, 1.40, 2.80\}\\) px and picks the one that minimises
-the relative residual, recovering both axes within 1.6°.
+An edge narrower than the distance between two samples can move without
+changing any of them much. In addition the slope \\(\beta\\) of the model is
+fixed for a moderate blur.
 
 ## 6.4 DiskFit, step by step
 
-`DiskFit` models a corner as two crossing transition lines through the
-detected center. The intensity at every pixel \\(p\\) in a support disk
-around the center is fitted to
+`DiskFit` uses all pixels in a disk, so it sees each edge at several distances
+from the corner. That separates a shifted edge from a turned one.
+
+**Model.** Let \\(a, b\\) be the signed distances of a pixel to the two axes,
+divided by the blur \\(\sigma\\), let \\(\varphi\\) be the normal density,
+\\(h(x) = \operatorname{erf}(x/\sqrt 2)\\) the profile of a blurred edge, and
+\\(\rho = \cos(\theta_1 - \theta_2)\\). Then
 
 \\[
-I(p) = \mu + A \cdot \tanh\!\Bigl(\frac{d_0(p)}{w}\Bigr) \cdot \tanh\!\Bigl(\frac{d_1(p)}{w}\Bigr)
+I = \mu + A\,q(a, b) - 2D\,\bigl(\varphi(a) + \varphi(b)\bigr)
 \\]
 
-where \\(d_0(p), d_1(p)\\) are the signed perpendicular distances from
-\\(p\\) to the two lines and \\(w\\) is a discrete edge width drawn from
-\\(\{0.35, 0.70, 1.40, 2.80\}\\) px. Recovering the corner means picking
-the line pair \\((\theta_0, \theta_1)\\) and width \\(w\\) that best
-reconstruct the disk's pixel intensities.
+\\[
+q(a,b) = h(a)\,h(b) + 4\,\varphi(a)\,\varphi(b)
+\left(\rho + \tfrac{\rho^2}{2}\,ab + \tfrac{\rho^3}{6}\,(a^2-1)(b^2-1)\right)
+\\]
 
-The disk fit runs on at most 80 corners per image. When a frame has more, the
-80 with the highest detector response get it and every other corner gets
-`RingFit`. This keeps the cost bounded on frames full of weak candidates.
+The product \\(h(a)h(b)\\) is the blurred corner when the axes are
+perpendicular. The second term is the start of the series for skewed axes, where
+the blur mixes the two edges. \\(D\\) moves all edges toward the bright or the
+dark squares by \\(\sigma D/A\\) px, to first order.
 
-For each of those corners the pipeline runs in seven steps:
+**Clipping.** A pixel at 255 says only that the scene is at least that bright.
+It is left out of the sum while the model predicts more than 255, and counts as
+an ordinary pixel otherwise. Pixels at 0 are treated alike. In an image of pure
+black and white, with fewer than 12 gray pixels in the disk, all pixels count.
 
-1. **Lazy-disk gate.** If the ring fit's relative residual
-   `rms / max(amp, 1)` is below `0.04` and its axes are near-orthogonal
-   (separation in `[70°, 110°]`), return the ring fit unchanged. Most
-   chessboard corners pass this gate. The expensive disk pipeline only
-   runs on suspect corners — extreme skew, blur, or low contrast — that
-   fail one of these conditions.
+**Start.** Over the angle around the corner, the second harmonic of the image
+gives the middle of the dark sector and the fourth its width. Both are sums over
+the disk, so there is no search.
 
-2. **Disk extraction.** Sample a support disk of radius `1.6·r`
-   (capped at 8 px) around `(cx, cy)`. Exclude the inner 1 px and any
-   pixels outside the image. Require ≥ 64 valid pixels. For each pixel
-   store its signed offset from the center, intensity, and 3×3 Sobel
-   gradient (magnitude and direction).
+**Solve.** At most eight damped Gauss-Newton steps find
+\\(\mu, A, \theta_1, \theta_2, \sigma, D\\). Weak priors
+(\\(\sigma \approx 0.8 \pm 0.4\\) px, \\(D/A \approx 0 \pm 0.5\\)) matter
+only where the pixels say little.
 
-3. **Candidate generation.** Build up to 64 candidate line directions
-   from three sources, dropping any new candidate within 1°–4° of an
-   existing one:
-
-   - up to 8 peaks of a 72-bin gradient-direction histogram (smoothed
-     with `[0.25, 0.5, 0.25]`, pruned at 12% of the dominant peak);
-   - both ring-fit seed angles ± `{0°, 4°, 8°}`;
-   - a coarse 30°-spaced global grid as a deterministic safety net.
-
-   Histogram peaks find the truly observable lines; seed offsets cover
-   the easy case; the global grid catches degenerate gradient
-   distributions.
-
-4. **Pair pruning.** Form all candidate pairs whose angular separation
-   lies in `[12°, 89.5°]`. Score each pair by Gaussian-weighted
-   per-pixel gradient alignment (`σ = 4°` around each candidate angle).
-   Keep the top 24 by score; force-include the pair closest to the
-   ring-fit seed and the pair of the two strongest single-candidate
-   alignments so high-evidence seeds are never dropped.
-
-5. **Closed-form fit per pair × width.** For each surviving pair and
-   each width, compute `q_p = tanh(d₀_p/w) · tanh(d₁_p/w)` for every
-   disk pixel and solve the OLS regression `I_p − μ̂ ≈ A · q_p` for
-   amplitude `A` directly from sufficient statistics. The residual
-   `SSR` falls out of the same statistics — no second pass over the
-   disk. The objective is `rel_rms − 1.25·edge_score`, with
-   \\( \text{rel\_rms} = \mathrm{rms} / \max(|A|, 1) \\). Keep the top 2 fits by deterministic
-   comparator (objective, then `rel_rms`, then `edge_score`, then
-   narrower `w`, then smaller angles).
-
-6. **Local refinement.** Around each top-2 seed, grid-search angle
-   perturbations at step sizes `{1°, 0.5°, 0.25°}` (3×3 grid per step,
-   24 trials per seed). Width is held fixed.
-
-7. **Acceptance.** Replace the ring fit only when the disk fit clears
-   minimum amplitude (`A ≥ 10`), correlation (`≥ 0.74`), and edge
-   support (`≥ 0.035`), AND one of:
-
-   - `rel_rms` beats the ring fit by absolute margin (`≥ 0.03`) or
-     ratio (`≤ 92%`);
-   - axis separation is strongly non-orthogonal (`< 55°`);
-   - axis separation is `≥ 75°` AND `w ≤ 0.7` px (sharp orthogonal);
-   - the disk axes disagree with the ring axes by `> 12°` and edge
-     support is `≥ 0.18`.
-
-   When accepted, each axis reports the standard error of §6.1 over
-   the disk pixels, from one Jacobian pass at the accepted angles and
-   width (the width is a discrete choice, not a fit parameter). When
-   rejected but the disk and ring axes disagreed by more than 12°, the
-   ring fit's standard error is raised to at least 10° to flag the
-   ambiguity.
+**Disk size.** The first disk has a radius of 5.5 px, which suits squares down to
+about 5 px. The solve is then repeated with 8 px, because a longer edge fixes its
+direction better. The larger disk is used if its residual is no more than 15%
+(plus 0.5 gray levels) above the first one, and discarded if it reaches the next
+corners. At the image border the pixels inside the image are used.
 
 ## 6.5 Choosing a method
 
-`RingFit` costs 1 to 3 µs per corner. `DiskFit` costs the same where its lazy
-gate passes, and 100 to 200 µs where the full disk fit runs, so up to about
-15 ms per frame. Switch to `DiskFit` for boards seen under strong perspective;
-otherwise leave the default in place. On frames with more than 80 corners,
-false ones included, raise `threshold` so that the board's corners are among
-the 80 strongest (§6.4).
+Axis error in degrees, median / 90th percentile, at the positions found by
+`balanced()`:
+
+| Images | `RingFit` | `DiskFit` |
+|---|---|---|
+| Overexposed ChArUco board, 70–100 px squares, two cameras | 3.4 / 5.8 and 2.5 / 4.5 | 0.4 / 1.1 and 0.4 / 1.1 |
+| Synthetic, 5–40 px, axes 30–90° apart, blur σ 0–2.5 px, noise σ 0–10 | 2.1 / 12.1 | 0.3 / 5.0 |
+| … of these, blur σ ≤ 0.7 px | 1.5 / 10.8 | 0.2 / 0.7 |
+
+Use `RingFit` to find a board, and `DiskFit` when you use the angles themselves.
+Overexposed squares are the cause of the 3° of `RingFit` in the first row.
+
+`RingFit` is also the safer choice for squares below about 15 px with strong blur,
+where the disk reaches the neighbouring corners. On 13 px squares with a blur of
+σ = 3 px, 8.8% of the corners of `DiskFit` are more than 20° off, against 4.9% of
+`RingFit`; at 18 px both have about 6%.
+
+`DiskFit` costs 9–15 µs per corner and `RingFit` 1.5–3.5 µs, the upper ends on
+small, skewed or noisy corners (Apple M4 Pro, one thread). A `balanced()` frame of
+`large.png` with 584 corners takes 8.0 ms instead of 3.8 ms.
 
 A third option is to compute no orientation at all. The fit — `RingFit`
 or `DiskFit` — is the dominant per-corner cost, so if your pipeline
@@ -212,10 +187,7 @@ set `CC_ORIENTATION_NONE` (C). Detection and subpixel refinement still
 run unchanged; each descriptor's `axes` comes back `None`, and the fit's
 cost disappears.
 
-For the per-method precision/cost trade-off on the synthetic bench,
-see the orientation bench `REPORT.md` in `tools/orientation_bench/`.
-The patch overlays in §6.3 are reproducible via
-`tools/render_orientation_overlays.py`.
+The figures in §6.3 come from `tools/render_orientation_overlays.py`.
 
 ---
 

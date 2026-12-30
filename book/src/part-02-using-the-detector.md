@@ -217,7 +217,7 @@ Lengths on it are not input pixels.
 |-------|---------------|---------|------------|
 | `strategy` | ChESS | The detector, with its own settings (below). | Through a preset |
 | `threshold` | ChESS: absolute response, 60. Radon: fraction of the frame's maximum response, 0.28 | A candidate must exceed it. Higher gives fewer corners. | Yes |
-| `orientation_method` | `RingFit` | How the two axes are fitted. `without_orientation()` skips the fit. | Turn it off if you do not use the axes; `DiskFit` for strong perspective ([Part VI](part-06-orientation-methods.md#65-choosing-a-method)) |
+| `orientation_method` | `RingFit` | How the two axes are fitted. `without_orientation()` skips the fit. | `RingFit` to find a board, `DiskFit` when you use the angles themselves, off if you do not use the axes ([Part VI](part-06-orientation-methods.md#65-choosing-a-method)) |
 | `uncertainty` | `Off` | Deprecated ([Part VIII](part-08-uncertainty.md)). | No |
 | `refiner` | saddle point, `radius` 3 px of the input image | Refines each corner on the image. `None` keeps the detector's own position. | `radius` 5 for defocused images ([§2.1.4](#214-accuracy)) |
 | `refiner`: `max_offset`, `det_margin`, `min_abs_det` | input px; no unit | When the refiner rejects a corner ([Part V](part-05-refiners.md#55-saddlepoint-image-refiner)). | No |
@@ -231,7 +231,7 @@ Lengths on it are not input pixels.
 
 | Field | Unit, default | Meaning | Change it? |
 |-------|---------------|---------|------------|
-| `ring` | `Canonical` | Ring radius 5 px of the working image, or 10 px with `Broad`. The orientation fit uses the same ring. | Only for extreme blur: at σ 7 px and 32 px squares `Broad` finds 99%, `Canonical` 88% |
+| `ring` | `Canonical` | Ring radius 5 px of the working image, or 10 px with `Broad`. `RingFit` uses the same ring. | Only for extreme blur: at σ 7 px and 32 px squares `Broad` finds 99%, `Canonical` 88% |
 | `center_of_mass.radius` | 2 px of the working image | Window of ChESS's own localizer. It has no effect when a refiner is set, unless `on_refiner_reject` is `KeepCenterOfMass`. | No |
 | `on_refiner_reject` | `Drop` | Whether a corner the refiner rejects is dropped or keeps its center-of-mass position. | No |
 

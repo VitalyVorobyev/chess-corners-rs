@@ -230,8 +230,108 @@ calib-targets adapter (`calib-targets-chessboard/src/corner.rs`
 `adapt_chess_corner`) maps the field one-to-one, so the rename is one line
 there.
 
-## Side finding
+## Axis accuracy (UQ-47)
 
-On the real set RingFit's axes are off by 2.9° median (p90 5.2°), DiskFit's
-own fit by 0.68°, and DiskFit's lazy gate returns the RingFit result for 61%
-of the corners. Separate accuracy task (`UQ-47`), not a σ question.
+The study above found RingFit 2.9° off on the real set. This section says why, and
+what replaced the DiskFit measured above. The tables above describe the old one.
+
+**Cause: overexposure.** On that set the bright squares are clipped at 255. The visible
+edges lie 0.25–0.35 px inside the dark squares, all along the squares. On a ring of 5 px
+this narrows the dark sector between the axes by 5–7°, half of it on each axis:
+
+| Error of RingFit, real set | Camera 1 | Camera 2 |
+|---|---|---|
+| Median / p90 per axis | 3.4° / 5.8° | 2.5° / 4.5° |
+| Width of the dark sector, median | −6.6° | −4.7° |
+| Common rotation of both axes, median ± sd | 0.03° ± 0.59° | 0.16° ± 0.57° |
+
+The reference is not the cause: edges measured at 10–30 px from the corner agree with
+the homography directions to 0.06° (median). Position errors cancel, because they turn
+the two ends of an axis in opposite directions. Excluding clipped pixels from a
+disk fit of 5 px, with nothing else changed, lowers the error on camera 1 from 3.2° to
+0.7°. An independent renderer (`synth.py`) gives RingFit 6.7° at twice the exposure and
+2.8° behind a gamma curve, against 0.6° without either.
+
+The fixed sharpness and the 16 samples are a second, smaller cause: up to 2° without
+noise (table above) on perpendicular axes; the median is 4.5° with axes 45° apart and 9°
+with axes 30° apart.
+
+The edges are shifted on other real boards too, where few or no pixels are clipped. Against
+the direction to the neighbouring corners, a fit without a free edge offset is 0.9–2.1° off
+on five sets (two stereo rigs, one robot camera) and 3.0° on `small.png`; with one it is
+0.6–1.5° and 1.2° off. The offset lowered the median by more than 0.1° on 44 of 52 images
+of the five sets and raised it on 2.
+
+**DiskFit now** models clipping, edge offset and blur
+([book §6.4](../../book/src/part-06-orientation-methods.md#64-diskfit-step-by-step)) and runs
+on every corner. Per-axis error, median / p90, and share of corners more than 20° off:
+
+| Set | RingFit | DiskFit before | DiskFit now |
+|---|---|---|---|
+| Real, camera 1 (tuning) | 3.41° / 5.76° | 2.17° / 5.32° | 0.38° / 1.12° |
+| Real, camera 2 (judging) | 2.53° / 4.54° | 1.36° / 4.34° | 0.35° / 1.08° |
+| Synthetic, tuning, 65 339 corners | 2.00° / 12.7°, 2.5% | 1.00° / 8.3°, 1.7% | 0.19° / 2.5°, 0.1% |
+| Synthetic, judging, 131 239 corners | 2.06° / 12.1°, 2.9% | 1.21° / 10.8°, 5.3% | 0.34° / 5.0°, 0.8% |
+| Synthetic with ±0.35–0.6 px print gain | 4.24° / 7.7° | 3.74° / 7.7° | 0.54° / 1.6° |
+
+"Before" is the fit called for each corner. The detector used it for 80 corners of a frame
+only, so what it returned was 3.3° and 2.2° off on the two cameras.
+
+The synthetic sets cover squares of 5–40 px, axes 90–30° apart, blur σ 0–2.5 and noise
+σ 0–10. The judging set has other rotations, sizes and seeds, and perspective. No constant was fitted
+to the judging sets, but variants were compared on them, so they are not strictly held out.
+`synth.py` was run only on the finished fit: medians on 8–40 px squares are 0.1–0.7° for
+Gaussian blur, defocus, coma, uneven light and JPEG (RingFit 0.5–3.6°), and 0.8–1.4° behind a
+gamma curve (2.8–2.9°). It is worse than RingFit there on 8 px squares with coma (0.66° against
+0.54°) and in the p90 of 8–12 px squares with a defocus radius of 3.5 px (10° against 8°).
+
+**Why RingFit stays the default.** The rule, fixed before the first run: on the real set a
+median of at most 1° and a p90 of at most 2.5°; on synthetic boards no condition (square,
+skew, blur, noise, rotation) with a median more than 10% or 0.1° worse; no more wrong axes;
+a `balanced` frame of `large.png` at most 5% slower.
+
+| Part of the rule | Result |
+|---|---|
+| Real set | met |
+| Wrong axes | fewer overall (table above), but more in one of the 23 and one of the 28 combinations of square and skew: 14 instead of 6 of 2 901 (8 px, 30°) and 20 instead of 7 of 6 000 (9 px, 20°) |
+| No condition worse | **not met**: 34 of 1 106 on the tuning set, 196 of 2 232 on the judging set |
+| Frame time | **not met**: 8.0 ms instead of 3.8 ms (584 corners) |
+
+On the judging set 163 of the 196 worse conditions are squares below 10 px with a blur of
+σ ≥ 1.2, where the disk reaches the next corners. Most others are axes 30° apart, or rotations
+of 0° and 45°, where the errors of the ring cancel by symmetry. No disk radius avoids them:
+with the best of five radii for each condition, 39 remain on the judging set, with or without
+the offset parameter.
+
+Two cheaper variants fail as well. The 5.5 px disk alone makes a frame 26% slower and just
+misses the real-set limit on camera 2 (0.61° / 2.57°). The same disk without the offset parameter is worse in 0 of
+379 and 1 of 460 conditions once rotations are pooled, but it is the fit that is up to 3° off
+on real boards that are not clipped.
+
+**Scale of `fit_std_error`.** The definition is the same with 6 parameters. RingFit's values
+are unchanged bit for bit. DiskFit's median is 0.24–0.25° on the real set (before: 0.49° and 0.61°;
+RingFit: 0.81° and 1.06°) and 0.33–0.43° on synthetic boards (before: 0.7–0.9°; RingFit: 1.6°). Its rank correlation
+with the error is 0.44–0.51 on the real set (before: 0.53–0.59) and 0.69–0.74 on synthetic boards
+(before: 0.65). A gate at 15°, as calib-targets-rs uses, rejects almost nothing with DiskFit (at most 0.02%; before: about 2%);
+the share of accepted corners more than 5° off falls from 18–22% to 5–11% on synthetic boards.
+
+A gate has to follow the method. DS8, kuka_1 and stereo, `balanced`, 30 658 correct corners and
+64 junctions of a square with the outer edge of the board:
+
+| Gate | RingFit: correct rejected / junctions passed | DiskFit: correct rejected / junctions passed |
+|---|---|---|
+| 3° | 1.80% / 0% | 0.00% / 0% |
+| 5° | 0.07% / 0% | 0.00% / 23% |
+| 8° | 0.00% / 0% | 0.00% / 89% |
+| 15° | 0.00% / 81% | 0.00% / 100% |
+
+On a hard synthetic set (182 965 corners; squares 6–60 px, tilt to 65°, blur σ to 5, noise σ to 10)
+DiskFit at 3° rejects 4.8% of the correct corners. In the same set its weak spot is strong blur on
+squares below about 15 px: at 13 px and blur σ 3, 8.8% are more than 20° off (RingFit 4.9%), at
+18 px 6.0% (5.8%). Its median is still the lower one there (3.6° against 6.0°).
+
+**Black-and-white images.** Without gray pixels every pixel would leave the fit as clipped. With
+fewer than 12 gray pixels in the disk, clipped pixels therefore count as gray. On 34 930 corners of
+seven kinds of clipped or 0/255 board with squares of 10 px and more, and on 28 237 that
+the three presets find on 0/255 boards, none is left
+without axes.

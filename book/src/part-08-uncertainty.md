@@ -624,24 +624,21 @@ covariance.
 Each axis in `axes` carries a `fit_std_error`: the residual-based
 least-squares standard error of the axis angle from the orientation fit,
 in radians ([Part VI §6.1](part-06-orientation-methods.md#61-api-surface)
-gives the formula). Both methods report this same quantity, over the 16
-ring samples (`RingFit`) or the support-disk pixels of an accepted disk
-fit (`DiskFit`). When `DiskFit` rejects its own fit because it disagrees
-with the ring fit by more than 12°, it reports at least 10° to flag the
-ambiguity. It uses neither the image noise level nor the `Uncertainty`
-setting and is computed whenever orientation is enabled.
+gives the formula). Both methods report this same quantity, over 16 ring
+samples (`RingFit`) or the pixels of the disk (`DiskFit`). It uses neither the
+image noise level nor the `Uncertainty` setting and is computed whenever
+orientation is enabled.
 
-It is a **fit-quality score, not a calibrated 1σ**. Checked against
-measured angle errors on synthetic boards, the error of both methods is
-dominated by a deterministic bias of the fit: the ring's 16 samples and
-the fixed model sharpness locate an edge only through the samples that
-straddle it, so the angle is off by an amount set by the board rotation,
-the blur and the cell size — up to about 2° on clean 20 px cells and
-more on 6 px cells, unchanged as the noise grows. A noise or residual
-term cannot predict that bias corner by corner, so no definition passes
-a coverage check. The standard error does rank axes by their error
-(larger values go with larger errors) and isolates gross failures, so
-use it to rank or gate axes, not as an inverse-variance weight. There is
+It is a **fit-quality score, not a calibrated 1σ**. The error of `RingFit` is
+mostly a bias of the fit: 16 samples and a fixed sharpness locate an edge only
+through the samples that straddle it, so the angle is off by an amount set by the
+board rotation, the blur and the cell size, up to about 2° on clean 20 px cells.
+Overexposed squares add several degrees
+([Part VI §6.3](part-06-orientation-methods.md#63-where-the-ring-fit-is-wrong)).
+The residual does not contain that bias. `DiskFit` removes most of it, but its
+error is still about twice its standard error on real images. The value does rank
+axes (larger values go with larger errors), so use it to rank or gate axes, not as
+an inverse-variance weight. There is
 no term for the correlation between the two axes.
 
 ---

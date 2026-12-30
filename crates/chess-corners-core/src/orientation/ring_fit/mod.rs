@@ -5,11 +5,11 @@
 //! samples via Gauss-Newton seeded from the 2nd-harmonic orientation,
 //! with deterministic grid-search fallback for extreme-skew traces. Each
 //! axis carries the residual-scaled least-squares standard error of the
-//! fit ([`axis_std_errors`]).
+//! fit ([`std_errors`]).
 //!
 //! Submodules:
 //!
-//! - [`solver`] — Gauss-Newton body, 4×4 linear algebra, canonicalization.
+//! - [`solver`] — Gauss-Newton body, linear algebra, canonicalization.
 //! - [`seed`] — 2nd-harmonic seeding plus the deterministic grid and
 //!   cached canonical seed models for the radius-5 ring.
 //! - [`robust`] — top-level `fit_ring` entry: suspicion gating and the
@@ -43,4 +43,4 @@ pub(crate) struct TwoAxisFit {
 }
 
 pub(crate) use robust::{fit_is_suspicious, fit_ring};
-pub(crate) use solver::{axis_std_errors, canonicalize};
+pub(crate) use solver::{canonicalize, degenerate_fit, solve_linear, std_errors};

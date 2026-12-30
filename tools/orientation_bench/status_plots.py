@@ -635,9 +635,7 @@ def write_markdown_report(
     )
     if "disk_fit" in methods:
         lines.append(
-            "- `disk_fit` is the opt-in full-disk estimator. It fits two possibly non-orthogonal axes "
-            "from all image pixels in a disk around the corner. Falls back to `ring_fit` on clean "
-            "orthogonal corners (lazy gate)."
+            "- `disk_fit` is the opt-in estimator that fits every pixel in a disk around the corner."
         )
     lines.append("")
     lines.append("## Current Fail Conditions")
@@ -649,10 +647,6 @@ def write_markdown_report(
             f"- Extreme-skew recovery is provided by `disk_fit`: "
             f"worst cell is {worst.get('sweep')} / {worst.get('param')} "
             f"at {worst.get('rmse_deg'):.2f} deg RMSE."
-        )
-        lines.append(
-            "- Weak/low-SNR local evidence still falls back to ring-fit; real-image validation remains "
-            "required before making disk_fit the default orientation method."
         )
     else:
         lines.append(

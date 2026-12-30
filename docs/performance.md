@@ -81,8 +81,9 @@ the frame takes 88, 67 and 64% of the time, or 73, 40 and 35% with `rayon`. The 
 At 2× upsampling the buffers hold 164 bytes per input pixel, 128 of them tables;
 `radon-sat-u32` halves the tables.
 
-**Orientation.** The full DiskFit costs about 120–160 µs per corner. On clean corners it
-returns the RingFit result after 0.7 µs.
+**Orientation.** RingFit costs 1.5–3.5 µs per corner, DiskFit 9–15 µs, half or more of it on the
+larger of its two disks (about 220 pixels). Its loops work on blocks of eight `f32` so that
+the compiler vectorizes them; a branch per pixel defeats that.
 
 **Covariance.** About 50 µs per frame for the noise level, 0.35–0.5 µs per ChESS corner,
 2.6 µs per Radon peak.

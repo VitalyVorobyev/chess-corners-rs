@@ -146,17 +146,18 @@ pub struct AxisEstimate {
     pub angle: f32,
     /// Residual-based least-squares standard error of the fit for
     /// [`angle`](Self::angle), in radians:
-    /// `sqrt([(JᵀJ)⁻¹]θθ · SSR / (N − 4))` for the two-axis intensity
-    /// model fitted by the orientation method (`RingFit`: the 16 ring
-    /// samples; `DiskFit`: the support-disk pixels).
+    /// `sqrt([(JᵀJ)⁻¹]θθ · SSR / (N − P))` for the intensity model with
+    /// `P` parameters fitted by the orientation method to `N` values
+    /// (`RingFit`: 16 ring samples, `P = 4`; `DiskFit`: the pixels of its
+    /// disk, `P = 6`).
     ///
     /// A fit-quality score for ranking and gating axes, not a calibrated
-    /// error bound: the axis error is dominated by a deterministic bias of
-    /// the fit (up to about 2° on clean corners, set by the board rotation,
-    /// the blur and the cell size) that this value does not contain. Larger
-    /// means a less reliable axis; `π` means no information. When `DiskFit`
-    /// rejects its own fit because it disagrees with the ring fit, it
-    /// reports at least 10°. It uses neither the image noise level nor the
+    /// error bound: it does not contain the bias of the fit, which can be
+    /// larger (`RingFit`: up to about 2° on clean corners and several
+    /// degrees on overexposed ones). Larger means a less reliable axis; `π`
+    /// means no information. The scale depends on the method: `DiskFit`
+    /// reports values 3 to 5 times smaller than `RingFit`. A gate can start
+    /// at about 3° for `DiskFit` and 15° for `RingFit`. It uses neither the image noise level nor the
     /// position-uncertainty setting and is computed whenever orientation is
     /// enabled.
     pub fit_std_error: f32,

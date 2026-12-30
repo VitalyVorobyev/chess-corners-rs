@@ -5,10 +5,10 @@
 //! [`describe_corners`] then samples the original image on a ChESS
 //! ring around each corner and fits a parametric two-axis intensity
 //! model to estimate the local grid geometry. The fit body itself
-//! lives in the sibling `ring_fit` and `disk_sector` submodules;
+//! lives in the sibling `ring_fit` and `disk_fit` submodules;
 //! this file is a sampling and assembly shim.
 
-use super::{disk_fit_for_descriptor, ring_fit_for_image, OrientationMethod, TwoAxisFit};
+use super::{disk_fit, ring_fit_for_image, OrientationMethod};
 use crate::detect::chess::ring::ring_offsets;
 use crate::detect::{AxisEstimate, Corner, CornerDescriptor};
 use crate::imageview::ImageView;
@@ -23,21 +23,13 @@ use tracing::instrument;
 #[cfg(test)]
 const TANH_BETA: f32 = 4.0;
 
-/// Full-frame ChESS runs can produce thousands of positive-response
-/// candidates under permissive thresholds. The full-disk estimator is
-/// intentionally local and expensive, so only the strongest candidates
-/// get the disk pass; the rest keep the ring-fit fallback.
-const FULL_DISK_MAX_FULL_IMAGE_CORNERS: usize = 80;
-
 /// Convert raw corner candidates into full descriptors by sampling the
 /// source image and running the chosen [`OrientationMethod`] at each
 /// corner.
 ///
 /// Orientation and polarity follow the conventions documented on
-/// [`CornerDescriptor`]. When `method` is
-/// `Some(`[`OrientationMethod::DiskFit`]`)` and there are more than 80
-/// corners, only the 80 with the highest strength run the full-disk
-/// estimator; the rest get the ring fit.
+/// [`CornerDescriptor`]. A corner's axes depend on the image around it,
+/// not on the other corners.
 ///
 /// Returns one descriptor per input corner, in input order. Every
 /// descriptor's `position_covariance` is `None`: converting a corner's
@@ -47,7 +39,7 @@ const FULL_DISK_MAX_FULL_IMAGE_CORNERS: usize = 80;
 /// When `method` is `None` the orientation fit is skipped entirely — no
 /// ring is sampled and no model is fit — and every descriptor carries
 /// `axes: None`. This is the cheaper fast path: it does strictly less work
-/// (no per-corner ring buffer, no full-disk candidate mask) than any fitted
+/// (no per-corner ring or disk buffer) than any fitted
 /// method.
 #[cfg_attr(
     feature = "tracing",
@@ -65,8 +57,8 @@ pub fn describe_corners(
     corners: Vec<Corner>,
     method: Option<OrientationMethod>,
 ) -> Vec<CornerDescriptor> {
-    // Fast path: orientation skipped. No ring sampling, no fit, no mask
-    // allocation — only the output vector is allocated. Parallelism and
+    // Fast path: orientation skipped. No sampling and no fit:
+    // only the output vector is allocated. Parallelism and
     // output order match the fitted path (index-stable `par` collect).
     let Some(method) = method else {
         #[cfg(feature = "rayon")]
@@ -87,7 +79,6 @@ pub fn describe_corners(
 
     let ring = ring_offsets(radius);
     let ring_phi = ring_angles(ring);
-    let full_disk_mask = full_disk_top_response_mask(&corners, method);
     // Bundle the source buffer into a zero-origin view so the per-corner
     // fit takes one argument instead of an `(img, w, h)` triple. Field
     // access (not `ImageView::sample_*`) keeps the downstream sampling
@@ -99,21 +90,14 @@ pub fn describe_corners(
         origin: [0, 0],
     };
 
-    let describe = |(idx, c): (usize, Corner)| -> CornerDescriptor {
-        let samples = sample_ring(view.data, view.width, view.height, c.x, c.y, ring);
-        let orientation_method = match &full_disk_mask {
-            Some(mask) if !mask[idx] => OrientationMethod::RingFit,
-            _ => method,
+    let describe = |c: Corner| -> CornerDescriptor {
+        let fit = match method {
+            OrientationMethod::RingFit => {
+                let samples = sample_ring(view.data, view.width, view.height, c.x, c.y, ring);
+                ring_fit_for_image(view, c.x, c.y, radius, &samples, &ring_phi)
+            }
+            OrientationMethod::DiskFit => disk_fit::fit(view, c.x, c.y),
         };
-        let fit = fit_two_axes_with_method(
-            &samples,
-            &ring_phi,
-            view,
-            c.x,
-            c.y,
-            radius,
-            orientation_method,
-        );
         CornerDescriptor {
             x: c.x,
             y: c.y,
@@ -135,34 +119,12 @@ pub fn describe_corners(
 
     #[cfg(feature = "rayon")]
     {
-        corners.into_par_iter().enumerate().map(describe).collect()
+        corners.into_par_iter().map(describe).collect()
     }
     #[cfg(not(feature = "rayon"))]
     {
-        corners.into_iter().enumerate().map(describe).collect()
+        corners.into_iter().map(describe).collect()
     }
-}
-
-fn full_disk_top_response_mask(corners: &[Corner], method: OrientationMethod) -> Option<Vec<bool>> {
-    if !matches!(method, OrientationMethod::DiskFit)
-        || corners.len() <= FULL_DISK_MAX_FULL_IMAGE_CORNERS
-    {
-        return None;
-    }
-
-    let mut indices: Vec<usize> = (0..corners.len()).collect();
-    indices.sort_by(|&a, &b| {
-        corners[b]
-            .strength
-            .total_cmp(&corners[a].strength)
-            .then_with(|| a.cmp(&b))
-    });
-
-    let mut mask = vec![false; corners.len()];
-    for &idx in indices.iter().take(FULL_DISK_MAX_FULL_IMAGE_CORNERS) {
-        mask[idx] = true;
-    }
-    Some(mask)
 }
 
 /// Sample the 16-point ChESS ring around `(x, y)` using bilinear interpolation.
@@ -191,24 +153,6 @@ pub(crate) fn ring_angles(ring: &[(i32, i32); 16]) -> [f32; 16] {
         out[i] = (dy as f32).atan2(dx as f32);
     }
     out
-}
-
-#[inline]
-fn fit_two_axes_with_method(
-    samples: &[f32; 16],
-    ring_phi: &[f32; 16],
-    view: ImageView<'_>,
-    cx: f32,
-    cy: f32,
-    radius: u32,
-    method: OrientationMethod,
-) -> TwoAxisFit {
-    match method {
-        OrientationMethod::RingFit => ring_fit_for_image(view, cx, cy, radius, samples, ring_phi),
-        OrientationMethod::DiskFit => {
-            disk_fit_for_descriptor(view, cx, cy, radius, samples, ring_phi)
-        }
-    }
 }
 
 fn sample_bilinear(img: &[u8], w: usize, h: usize, x: f32, y: f32) -> f32 {
@@ -241,18 +185,13 @@ fn sample_bilinear(img: &[u8], w: usize, h: usize, x: f32, y: f32) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{ring_fit_canonicalize_for_test, ring_fit_for_descriptor};
+    use super::super::ring_fit::{canonicalize, fit_ring, TwoAxisFit};
     use super::*;
     use core::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI};
 
     #[inline]
     fn fit_two_axes(samples: &[f32; 16], ring_phi: &[f32; 16]) -> TwoAxisFit {
-        ring_fit_for_descriptor(samples, ring_phi)
-    }
-
-    #[inline]
-    fn canonicalize(theta1: f32, theta2: f32, amp: f32) -> (f32, f32, f32) {
-        ring_fit_canonicalize_for_test(theta1, theta2, amp)
+        fit_ring(samples, ring_phi)
     }
 
     /// Evaluate the intensity model at angle φ for given parameters.
@@ -358,7 +297,7 @@ mod tests {
             (0.1, 0.1 - FRAC_PI_4, 5.0),
         ];
         for (t1, t2, a) in cases {
-            let (c1, c2, ca) = canonicalize(t1, t2, a);
+            let (c1, c2, ca, _) = canonicalize(t1, t2, a);
             assert!((0.0..PI + 1e-6).contains(&c1), "theta1 {c1}");
             assert!(c2 > c1 && c2 < c1 + PI + 1e-6, "theta2 {c2} vs {c1}");
             assert!(ca >= 0.0, "amp {ca}");

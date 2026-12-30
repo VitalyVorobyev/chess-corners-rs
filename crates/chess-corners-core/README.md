@@ -18,13 +18,12 @@ The crate exposes three orthogonal components via its crate root:
   detection) and the saddle-point image refiner for either detector
   (`refine_corners_on_image`, `Refiner`, `RefinerKind`).
 - **Orientation** — two-axis orientation fit at each detected corner:
-  ring-fit (parametric tanh model with robust seeding) and
-  disk-sector full-disk crossing-line estimator (`describe_corners`,
+  ring fit (16 samples) and disk fit (every pixel around the corner) (`describe_corners`,
   `OrientationMethod`).
 
 Rich corner descriptors carry both local grid axes, each with
 `fit_std_error`: the residual-based least-squares standard error of the
-axis fit, `√([(JᵀJ)⁻¹]θθ · SSR / (N − 4))` over the fit's samples, in
+axis fit, `√([(JᵀJ)⁻¹]θθ · SSR / (N − P))` over the fit's samples, in
 radians (a fit-quality score, not a calibrated 1σ). `fit_axes_at_point`
 also returns the fitted bright/dark amplitude and the RMS fit residual.
 

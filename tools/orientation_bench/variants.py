@@ -37,7 +37,7 @@ def _build_ring_fit():
 
 
 def _build_disk_fit():
-    """Disk-fit: full-disk crossing-line estimator with ring-fit fallback."""
+    """Disk-fit: fits every pixel in a disk around the corner."""
     import chess_corners
 
     cfg = _build_permissive_cfg()

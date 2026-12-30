@@ -408,8 +408,8 @@ typedef struct cc_result {
 #define CC_ORIENTATION_RING_FIT 0
 
 /**
- * Full-disk crossing-line estimator with a ring-fit fallback. It covers the
- * 80 corners of an image with the highest response; the others get the ring fit.
+ * Fit to every pixel within 5.5 or 8 px of the corner: more accurate than the
+ * ring fit on overexposed or skewed corners, at several times the cost.
  */
 #define CC_ORIENTATION_DISK_FIT 1
 

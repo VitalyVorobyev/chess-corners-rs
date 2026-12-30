@@ -107,7 +107,7 @@ export function Inspector(p: InspectorProps) {
               </Field>
               <Field
                 label="Orientation"
-                annotation={<InfoHint>RingFit fits a 16-sample ring; DiskFit is a full-disk crossing-line estimator for strongly warped corners.</InfoHint>}
+                annotation={<InfoHint>RingFit fits a 16-sample ring; DiskFit fits every pixel around the corner: slower, more accurate on overexposed or warped boards.</InfoHint>}
               >
                 <Select
                   value={s.orientation}
