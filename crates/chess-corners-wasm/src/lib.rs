@@ -45,7 +45,7 @@ pub mod config;
 mod diagnostics;
 
 use chess_corners::{
-    diagnostics::ResponseMap, Detector as RsDetector, DetectorConfig as RsDetectorConfig,
+    diagnostics::ResponseMap, Detector as RsDetector, DetectorConfig as RsDetectorConfig, Roi,
 };
 use wasm_bindgen::prelude::*;
 
@@ -148,6 +148,16 @@ fn rgba_to_gray(rgba: &[u8], width: u32, height: u32) -> Result<Vec<u8>, String>
         (0.299 * r + 0.587 * g + 0.114 * b) as u8
     });
     Ok(gray.collect())
+}
+
+/// The ROI `[x0, y0, x1, y1]`, or an error message when it is empty or
+/// starts at a negative position.
+fn roi(bounds: [i32; 4]) -> Result<Roi, String> {
+    // A negative end is an empty ROI, so clamping it to 0 keeps the error.
+    let [x0, y0, x1, y1] = bounds.map(|v| v.max(0) as usize);
+    Roi::new(x0, y0, x1, y1)
+        .filter(|_| bounds[0] >= 0 && bounds[1] >= 0)
+        .ok_or_else(|| format!("ROI must satisfy 0 <= x0 < x1 and 0 <= y0 < y1, got {bounds:?}"))
 }
 
 /// Stateful ChESS / Radon corner detector for use from JavaScript.
@@ -274,22 +284,40 @@ impl ChessDetector {
     ///
     /// Throws a JS error string if the pixel buffer length does not match
     /// `width * height`.
-    #[allow(deprecated)]
     pub fn detect(
         &mut self,
         pixels: &[u8],
         width: u32,
         height: u32,
     ) -> Result<js_sys::Float32Array, JsValue> {
-        // Cleared first, so a failed detection leaves no stale covariances.
+        self.detect_in(pixels, width, height, None)
+    }
+
+    /// Detect corners inside a rectangle of the image only.
+    ///
+    /// Returns, like `detect` and in full-image coordinates, the corners with
+    /// `x0 <= x < x1` and `y0 <= y < y1` that the whole image gives. With Radon
+    /// a few can differ; the section on regions of interest in the book lists
+    /// the limits. The bounds are non-negative integers; the part beyond the
+    /// right and bottom border is ignored.
+    ///
+    /// Throws a JS error string as `detect` does, and unless `0 <= x0 < x1` and
+    /// `0 <= y0 < y1`.
+    #[wasm_bindgen(js_name = detectRoi)]
+    #[allow(clippy::too_many_arguments)]
+    pub fn detect_roi(
+        &mut self,
+        pixels: &[u8],
+        width: u32,
+        height: u32,
+        x0: i32,
+        y0: i32,
+        x1: i32,
+        y1: i32,
+    ) -> Result<js_sys::Float32Array, JsValue> {
         self.clear_uncertainty();
-        let corners = self
-            .inner
-            .detect_u8(pixels, width, height)
-            .map_err(|e| JsValue::from_str(&e.to_string()))?;
-        flatten_covariances(&corners, &mut self.last_position_covariance);
-        self.last_noise_sigma = self.inner.last_noise_sigma();
-        Ok(corners_to_f32_array(&corners))
+        let roi = roi([x0, y0, x1, y1]).map_err(JsValue::from)?;
+        self.detect_in(pixels, width, height, Some(roi))
     }
 
     /// Position covariance of the corners returned by the most recent
@@ -351,6 +379,25 @@ impl ChessDetector {
         height: u32,
     ) -> Result<js_sys::Float32Array, JsValue> {
         self.detect_rgba(pixels, width, height)
+    }
+
+    /// `detectRoi` on RGBA pixels, converted to grayscale as `detectRgba`
+    /// does. Throws if the buffer length does not match `4 * width * height`.
+    #[wasm_bindgen(js_name = detectRgbaRoi)]
+    #[allow(clippy::too_many_arguments)]
+    pub fn detect_rgba_roi(
+        &mut self,
+        pixels: &[u8],
+        width: u32,
+        height: u32,
+        x0: i32,
+        y0: i32,
+        x1: i32,
+        y1: i32,
+    ) -> Result<js_sys::Float32Array, JsValue> {
+        self.clear_uncertainty();
+        let gray = rgba_to_gray(pixels, width, height).map_err(JsValue::from)?;
+        self.detect_roi(&gray, width, height, x0, y0, x1, y1)
     }
 
     // ---- Diagnostics ----
@@ -635,6 +682,27 @@ impl ChessDetector {
 }
 
 impl ChessDetector {
+    /// Detect in `roi`, or in the whole image.
+    #[allow(deprecated)]
+    fn detect_in(
+        &mut self,
+        pixels: &[u8],
+        width: u32,
+        height: u32,
+        roi: Option<Roi>,
+    ) -> Result<js_sys::Float32Array, JsValue> {
+        // Cleared first, so a failed detection leaves no stale covariances.
+        self.clear_uncertainty();
+        let corners = match roi {
+            Some(roi) => self.inner.detect_u8_roi(pixels, width, height, roi),
+            None => self.inner.detect_u8(pixels, width, height),
+        }
+        .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        flatten_covariances(&corners, &mut self.last_position_covariance);
+        self.last_noise_sigma = self.inner.last_noise_sigma();
+        Ok(corners_to_f32_array(&corners))
+    }
+
     /// Forget the position covariances and noise σ of the last detection.
     fn clear_uncertainty(&mut self) {
         self.last_position_covariance.clear();

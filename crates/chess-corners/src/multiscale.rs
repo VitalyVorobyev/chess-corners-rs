@@ -24,6 +24,7 @@
 #![allow(deprecated)]
 
 use crate::diagnostics::{DetectionReport, SearchReport, SearchedResponse};
+use crate::roi::RoiCrop;
 use crate::{
     DetectionStrategy, DetectorConfig, ImageRefiner, NoiseLevel, OnRefinerReject, Uncertainty,
 };
@@ -31,7 +32,7 @@ use box_image_pyramid::{build_pyramid, PyramidBuffers, PyramidParams};
 use chess_corners_core::{describe_corners, estimate_noise_sigma_u8, merge_corners_simple, Corner};
 use chess_corners_core::{
     CenterOfMassConfig, CenterOfMassRefiner, CornerRefiner, FrameMap, ImageView, OrientationMethod,
-    RadonBuffers, RadonDetector, Refiner, RefinerKind, Roi,
+    RadonBuffers, RadonDetector, Refiner, RefinerKind,
 };
 use chess_corners_core::{ChessBuffers, ChessDetector, CornerDescriptor, DenseDetector};
 
@@ -79,6 +80,9 @@ pub(crate) struct FrameImages<'a> {
     input: ImageView<'a>,
     detection: ImageView<'a>,
     upscale: u32,
+    /// Set when `input` is the crop of an ROI: only the corners inside the
+    /// ROI are described and returned.
+    roi: Option<&'a RoiCrop>,
 }
 
 impl<'a> FrameImages<'a> {
@@ -88,6 +92,7 @@ impl<'a> FrameImages<'a> {
             input,
             detection: input,
             upscale: 1,
+            roi: None,
         }
     }
 
@@ -97,7 +102,13 @@ impl<'a> FrameImages<'a> {
             input,
             detection,
             upscale,
+            roi: None,
         }
+    }
+
+    /// The same images, `input` being the crop of `roi` when it is set.
+    pub(crate) fn with_roi(self, roi: Option<&'a RoiCrop>) -> Self {
+        Self { roi, ..self }
     }
 
     /// The map between the input (coarse) and the detection image (fine).
@@ -194,7 +205,7 @@ type RoiBounds = (i32, i32, i32, i32);
 /// ROI still finds peaks: more than one pixel of a half-resolution level. On
 /// noisy, low-contrast boards a distance of 2 loses corners single-scale
 /// detection finds; one above 2.5 gains none and finds more texture.
-const MIN_SEARCH: f32 = 2.5;
+pub(crate) const MIN_SEARCH: f32 = 2.5;
 
 /// Carves the base-image ROI around each coarse seed.
 struct RoiCarver {
@@ -295,24 +306,18 @@ impl<D: DenseDetector> DetectionPass<'_, D> {
         (corners, report)
     }
 
-    /// Corners of the tile `roi` of the detection image whose detected peak
-    /// lies in `keep`: response → peaks → localization. Positions are in the
-    /// input frame.
+    /// Corners of the tile `roi` of the detection image: response → peaks →
+    /// localization. Positions are in the input frame.
     fn tile(
         &self,
         buffers: &mut D::Buffers,
         refiner: Option<&mut FinalRefiner>,
         roi: RoiBounds,
-        keep: RoiBounds,
     ) -> Found {
         let (detector, params) = (self.detector, self.params);
         let origin = [roi.0, roi.1];
         let resp = detector.compute_response_patch(self.images.detection, roi, params, buffers);
-        let (mut peaks, report) = self.peaks(&resp, self.refine_border);
-        peaks.retain(|c| {
-            let [x, y] = [c.x + origin[0] as f32, c.y + origin[1] as f32];
-            x >= keep.0 as f32 && x < keep.2 as f32 && y >= keep.1 as f32 && y < keep.3 as f32
-        });
+        let (peaks, report) = self.peaks(&resp, self.refine_border);
         let corners = localize(detector, peaks, &resp, &self.images, origin, refiner);
         (corners, report)
     }
@@ -396,22 +401,6 @@ where
         seeds
     }
 
-    /// Corners of the ROI `roi` of the detection image, detected on a tile
-    /// that extends past it by the detection margin: `roi` keeps every
-    /// corner the whole image has there.
-    fn detect_in(&mut self, roi: RoiBounds) -> Vec<Corner> {
-        let border = self.roi_border();
-        let image = self.pass.images.detection;
-        let tile = (
-            (roi.0 - border).max(0),
-            (roi.1 - border).max(0),
-            (roi.2 + border).min(image.width() as i32),
-            (roi.3 + border).min(image.height() as i32),
-        );
-        let refiner = self.refiner.as_mut();
-        self.pass.tile(self.buffers, refiner, tile, roi).0
-    }
-
     /// Corners of every tile of `rois`, in ROI order, that the frame's
     /// acceptance test keeps.
     fn detect_rois(&mut self, rois: &[RoiBounds]) -> Vec<Corner> {
@@ -426,7 +415,7 @@ where
             rois.par_iter()
                 .map_init(
                     || (D::Buffers::default(), shape.refiner()),
-                    |(buffers, refiner), &roi| pass.tile(buffers, refiner.as_mut(), roi, roi),
+                    |(buffers, refiner), &roi| pass.tile(buffers, refiner.as_mut(), roi),
                 )
                 .collect()
         };
@@ -434,7 +423,7 @@ where
         let per_roi = {
             let (buffers, refiner) = (&mut *self.buffers, &mut self.refiner);
             rois.iter()
-                .map(|&roi| pass.tile(buffers, refiner.as_mut(), roi, roi))
+                .map(|&roi| pass.tile(buffers, refiner.as_mut(), roi))
         };
         let mut corners = Vec::new();
         let mut windows: Option<SearchReport> = None;
@@ -474,6 +463,9 @@ where
         if let Some(report) = self.report {
             report.merged_duplicates = found - merged.len();
             report.corners = merged.len();
+        }
+        if let Some(roi) = images.roi {
+            merged.retain(|c| roi.keeps([c.x, c.y]));
         }
         // The detector's own peak-fit covariance (Radon) for the corners the
         // image refiner left at their peak. Like every noise covariance it
@@ -734,7 +726,7 @@ where
 
 /// A detection pipeline that runs over whichever [`DenseDetector`] the
 /// active [`DetectionStrategy`] selects. Implemented once per entry
-/// point (full-frame multiscale, single-scale ROI); the strategy →
+/// point (detection, response map); the strategy →
 /// detector/params/[`DetectorShape`] lowering lives solely in
 /// [`dispatch_strategy`], so the two entry points cannot drift on how a
 /// strategy is configured.
@@ -860,30 +852,6 @@ impl StrategyPipeline for ResponseMapRun<'_> {
     }
 }
 
-/// [`StrategyPipeline`] for the single-scale ROI detector.
-struct RoiRun {
-    roi: Roi,
-}
-
-impl StrategyPipeline for RoiRun {
-    type Output = Frame;
-
-    fn run<D>(
-        self,
-        images: FrameImages<'_>,
-        detector: &D,
-        params: &D::Params,
-        buffers: &mut D::Buffers,
-        shape: &DetectorShape,
-    ) -> Frame
-    where
-        D: DenseDetector + Sync,
-        D::Params: Sync,
-    {
-        detect_roi_generic(images, self.roi, detector, params, buffers, shape)
-    }
-}
-
 /// Detect corners through the generic orchestrator. The `cfg.strategy`
 /// selects between [`ChessDetector`] and [`RadonDetector`]; both
 /// flow through the same control flow. `report` receives what each stage
@@ -922,62 +890,6 @@ pub(crate) fn searched_response(images: FrameImages<'_>, cfg: &DetectorConfig) -
             multiscale: cfg.coarse_to_fine_params(),
         },
     )
-}
-
-/// Detect corners inside `roi` of `base` at full resolution. The
-/// `cfg.strategy` selects between [`ChessDetector`] and [`RadonDetector`];
-/// both flow through [`detect_roi_generic`]. This is single-scale local
-/// detection: the config's multiscale/upscale sections do not participate.
-pub(crate) fn detect_roi_with_buffers(
-    base: ImageView<'_>,
-    roi: Roi,
-    cfg: &DetectorConfig,
-    chess_buffers: &mut ChessBuffers,
-    radon_buffers: &mut RadonBuffers,
-) -> Frame {
-    dispatch_strategy(
-        FrameImages::unscaled(base),
-        cfg,
-        chess_buffers,
-        radon_buffers,
-        RoiRun { roi },
-    )
-}
-
-/// Single-scale ROI corner detection.
-///
-/// Detects on a tile that extends past the ROI by the detection margin (see
-/// [`FrameStages::detect_in`]), keeps the corners whose detected peak lies
-/// inside `roi`, clamped to the image, and produces descriptors through the
-/// shared merge + describe stage. The noise level is estimated over the
-/// whole image, so covariances match a full-frame run.
-///
-/// A fully out-of-range or degenerate post-clamp ROI yields no corners.
-fn detect_roi_generic<D>(
-    images: FrameImages<'_>,
-    roi: Roi,
-    detector: &D,
-    params: &D::Params,
-    detector_buffers: &mut D::Buffers,
-    shape: &DetectorShape,
-) -> Frame
-where
-    D: DenseDetector + Sync,
-    D::Params: Sync,
-{
-    // The clamp comes before the cast: a bound may exceed `i32::MAX`.
-    let base = images.detection;
-    let clamp_x = |x: usize| x.min(base.width()) as i32;
-    let clamp_y = |y: usize| y.min(base.height()) as i32;
-    let (x0, x1) = (clamp_x(roi.x0()), clamp_x(roi.x1()));
-    let (y0, y1) = (clamp_y(roi.y0()), clamp_y(roi.y1()));
-    if x1 <= x0 || y1 <= y0 {
-        return Frame::default();
-    }
-
-    let mut stages = FrameStages::new(images, detector, params, detector_buffers, shape, None);
-    let corners = stages.detect_in((x0, y0, x1, y1));
-    stages.finish(corners)
 }
 
 #[cfg(test)]

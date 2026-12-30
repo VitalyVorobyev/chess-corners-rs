@@ -69,6 +69,11 @@ A complete, buildable version of this example (self-contained, no
 image-decode dependency) lives at
 [`examples/cpp/detect.cpp`](examples/cpp/detect.cpp).
 
+For video, padded rows or a region of interest, create a
+`chess_corners::Detector` once and call its `detect` for each image
+(`cc_detector_create` and `cc_detector_detect_u8` in C). It keeps its buffers
+between images.
+
 See [book Part X: C++ bindings](../../book/src/part-10-cpp-bindings.md)
 for the full guide — ownership rules, presets, error handling, and the
 ABI-version safety check.

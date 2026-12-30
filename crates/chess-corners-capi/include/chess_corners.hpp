@@ -13,6 +13,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -335,9 +336,34 @@ private:
     cc_result result_;
 };
 
+/// Copy the corners out of `result`.
+inline std::vector<Corner> to_corners(const cc_result& result) {
+    std::vector<Corner> corners;
+    corners.reserve(result.len);
+    for (std::size_t i = 0; i < result.len; ++i) {
+        const cc_corner& src = result.corners[i];
+        Corner dst;
+        dst.x = src.x;
+        dst.y = src.y;
+        dst.response = src.response;
+        dst.axes[0] = Axis{src.axes[0].angle, src.axes[0].fit_std_error};
+        dst.axes[1] = Axis{src.axes[1].angle, src.axes[1].fit_std_error};
+        dst.has_orientation = src.has_orientation != 0;
+        if (src.has_position_covariance != 0) {
+            dst.position_covariance = Covariance{src.position_covariance.xx,
+                                                 src.position_covariance.xy,
+                                                 src.position_covariance.yy};
+        }
+        corners.push_back(dst);
+    }
+    return corners;
+}
+
 }  // namespace detail
 
-/// Detect corners in an 8-bit, row-major grayscale image.
+/// Detect corners in an 8-bit, row-major grayscale image without padding
+/// between the rows. For a sequence of images, or padded rows, use a
+/// `Detector`.
 ///
 /// `pixels` must point to at least `width * height` readable bytes. When
 /// `noise_sigma` is non-null it receives the image noise sigma, in gray
@@ -362,24 +388,7 @@ inline std::vector<Corner> detect(const std::uint8_t* pixels,
     }
 
     const cc_result& result = guard.get();
-    std::vector<Corner> corners;
-    corners.reserve(result.len);
-    for (std::size_t i = 0; i < result.len; ++i) {
-        const cc_corner& src = result.corners[i];
-        Corner dst;
-        dst.x = src.x;
-        dst.y = src.y;
-        dst.response = src.response;
-        dst.axes[0] = Axis{src.axes[0].angle, src.axes[0].fit_std_error};
-        dst.axes[1] = Axis{src.axes[1].angle, src.axes[1].fit_std_error};
-        dst.has_orientation = src.has_orientation != 0;
-        if (src.has_position_covariance != 0) {
-            dst.position_covariance = Covariance{src.position_covariance.xx,
-                                                 src.position_covariance.xy,
-                                                 src.position_covariance.yy};
-        }
-        corners.push_back(dst);
-    }
+    std::vector<Corner> corners = detail::to_corners(result);
     if (noise_sigma != nullptr) {
         *noise_sigma = result.has_noise_sigma != 0 ? std::optional<float>(result.noise_sigma)
                                                    : std::nullopt;
@@ -438,6 +447,78 @@ inline std::vector<Corner> detect(const std::vector<std::uint8_t>& pixels,
     }
     return detect(pixels.data(), width, height, config, noise_sigma);
 }
+
+/// A rectangle of the image in pixels: `x0 <= x < x1` and `y0 <= y < y1`.
+struct Roi {
+    std::uint32_t x0;
+    std::uint32_t y0;
+    std::uint32_t x1;
+    std::uint32_t y1;
+};
+
+/// A detector that keeps its buffers between images (`cc_detector`).
+///
+/// Images may differ in size from call to call. It can be moved, not copied.
+/// Use it in one thread at a time; different detectors may run in parallel.
+class Detector {
+public:
+    /// Throws `chess_corners::Error` if `config` is invalid, or
+    /// `std::runtime_error` on an ABI-version mismatch.
+    explicit Detector(const Config& config = Config()) {
+        check_abi();
+        const cc_config c = config.to_c();
+        cc_detector* handle = nullptr;
+        const cc_status status = cc_detector_create(&c, &handle);
+        if (status != CC_OK) {
+            throw Error(status);
+        }
+        handle_.reset(handle);
+    }
+
+    /// Detect corners in an 8-bit, row-major grayscale image.
+    ///
+    /// `pixels` must point to `height` rows of `width` readable bytes,
+    /// `stride` bytes apart; `0` stands for `width`. Throws
+    /// `chess_corners::Error` if the C ABI returns a non-`CC_OK` status.
+    std::vector<Corner> detect(const std::uint8_t* pixels,
+                               std::uint32_t width,
+                               std::uint32_t height,
+                               std::size_t stride = 0) {
+        detail::ResultGuard guard;
+        const cc_status status =
+            cc_detector_detect_u8(handle_.get(), pixels, width, height, stride, guard.ptr());
+        return corners(status, guard);
+    }
+
+    /// Detect corners inside `roi` only: those the whole image gives there, in
+    /// full-image coordinates (see `cc_detector_detect_u8_roi`). Throws
+    /// `CC_ERR_INVALID_ROI` when `roi` is empty.
+    std::vector<Corner> detect(const std::uint8_t* pixels,
+                               std::uint32_t width,
+                               std::uint32_t height,
+                               const Roi& roi,
+                               std::size_t stride = 0) {
+        detail::ResultGuard guard;
+        const cc_status status =
+            cc_detector_detect_u8_roi(handle_.get(), pixels, width, height, stride, roi.x0,
+                                      roi.y0, roi.x1, roi.y1, guard.ptr());
+        return corners(status, guard);
+    }
+
+private:
+    struct Destroy {
+        void operator()(cc_detector* handle) const noexcept { cc_detector_destroy(handle); }
+    };
+
+    static std::vector<Corner> corners(cc_status status, const detail::ResultGuard& result) {
+        if (status != CC_OK) {
+            throw Error(status);
+        }
+        return detail::to_corners(result.get());
+    }
+
+    std::unique_ptr<cc_detector, Destroy> handle_;
+};
 
 }  // namespace chess_corners
 

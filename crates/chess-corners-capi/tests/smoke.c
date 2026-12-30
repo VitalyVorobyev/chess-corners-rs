@@ -275,6 +275,49 @@ int main(void) {
         return 15;
     }
 
+    /* A handle gives the corners of the one-shot call, frame after frame, for
+     * padded rows (the lower right quarter of the image) and in an ROI. */
+    const cc_config handle_cfg = cc_config_default();
+    cc_detector *detector = NULL;
+    if (cc_detector_create(&handle_cfg, &detector) != CC_OK || detector == NULL) {
+        fprintf(stderr, "cc_detector_create failed\n");
+        free(img);
+        return 16;
+    }
+    int handle_ok = 1;
+    for (int frame = 0; frame < 3; ++frame) {
+        cc_result whole = {NULL, 0, 0, 0.0f}, part = whole, roi = whole;
+        handle_ok = handle_ok &&
+                    cc_detector_detect_u8(detector, img, w, h, 0, &whole) == CC_OK &&
+                    whole.len == 49 &&
+                    cc_detector_detect_u8(detector, img + 64 * w + 64, 64, 64, w, &part) == CC_OK &&
+                    part.len == 9 &&
+                    cc_detector_detect_u8_roi(detector, img, w, h, 0, 60, 60, 128, 128, &roi) ==
+                        CC_OK &&
+                    roi.len == 16;
+        for (size_t i = 0; handle_ok && i < roi.len; ++i) {
+            handle_ok = roi.corners[i].x >= 60.0f && roi.corners[i].y >= 60.0f;
+        }
+        cc_result_free(&whole);
+        cc_result_free(&part);
+        cc_result_free(&roi);
+    }
+    cc_result untouched = {NULL, 0, 0, 0.0f};
+    handle_ok = handle_ok &&
+                cc_detector_detect_u8(NULL, img, w, h, 0, &untouched) == CC_ERR_NULL_POINTER &&
+                cc_detector_detect_u8(detector, img, w, h, w - 1, &untouched) ==
+                    CC_ERR_DIMENSION_MISMATCH &&
+                cc_detector_detect_u8_roi(detector, img, w, h, 0, 9, 9, 9, 20, &untouched) ==
+                    CC_ERR_INVALID_ROI &&
+                untouched.corners == NULL;
+    cc_detector_destroy(detector);
+    cc_detector_destroy(NULL);
+    if (!handle_ok) {
+        fprintf(stderr, "the detector handle failed\n");
+        free(img);
+        return 17;
+    }
+
     free(img);
     printf("smoke OK\n");
     return 0;

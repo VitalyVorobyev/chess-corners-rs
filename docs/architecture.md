@@ -69,7 +69,10 @@ What the code does not make obvious:
   separately, so `retain_frame_peaks` applies it again over all of them.
 - DiskFit solves twice, on a disk of 5.5 px and on one of 8 px. It keeps the second result
   unless the residual shows that the larger disk reaches other corners.
-- `detect_u8_roi` ignores `multiscale` and `upscale`.
+- `detect_u8_roi` runs all stages on a crop with a margin that covers what they read
+  (`roi.rs`), so it returns the corners of the whole image. The crop starts on a multiple of
+  the coarsest pyramid pixel and keeps the whole image's number of levels. A stage that
+  reads farther has to widen the margin; `tests/roi.rs` compares the two.
 
 ## Coordinate frames
 

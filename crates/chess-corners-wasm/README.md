@@ -256,6 +256,8 @@ no `exports` map, so any deep import path works.
 | `detector.applyConfig(cfg)` | Replace the configuration with the given `DetectorConfig` |
 | `detect(pixels, w, h)` | Detect corners from grayscale `Uint8Array` |
 | `detectRgba(pixels, w, h)` | Detect corners from RGBA `Uint8Array` |
+| `detectRoi(pixels, w, h, x0, y0, x1, y1)` | Search only the rectangle `x0 <= x < x1`, `y0 <= y < y1` of a grayscale image; coordinates stay those of the full image |
+| `detectRgbaRoi(pixels, w, h, x0, y0, x1, y1)` | The same for an RGBA image |
 
 #### Diagnostics
 
@@ -273,7 +275,7 @@ A map position `p` is the input position `origin + p / scale`, in x and in y.
 
 ### Output format
 
-**Corners** (`detect` / `detectRgba`): `Float32Array` with stride 7 per corner:
+**Corners** (all four `detect` methods): `Float32Array` with stride 7 per corner:
 
 | Offset | Field | Description |
 |--------|-------|-------------|

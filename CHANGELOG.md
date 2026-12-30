@@ -18,6 +18,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `--report` in the CLI. The book reads two reports line by line (Part II).
 - The response map that the active configuration searches, with its scale:
   `diagnostics().response_map_u8(..)`, `response_map(..)`, `diagnosticsResponseMap(..)`.
+- **Detection in a region of interest from Python, JavaScript, C and C++.** It
+  returns the corners the whole image gives there, in full-image coordinates.
+  - Python: `Detector.detect(image, roi=(x0, y0, x1, y1))`.
+  - JavaScript: `detectRoi(pixels, width, height, x0, y0, x1, y1)`, and
+    `detectRgbaRoi` for RGBA pixels.
+  - C: `cc_detector_detect_u8_roi`. C++: `Detector::detect` with a `Roi`. An empty
+    ROI is the new status `CC_ERR_INVALID_ROI`.
+- **A detector for C and C++ that keeps its buffers between images** and accepts
+  padded rows (a row stride in bytes): `cc_detector_create`,
+  `cc_detector_detect_u8` and `cc_detector_destroy` in C, the move-only
+  `chess_corners::Detector` in C++. `cc_abi_version` stays `10`.
 
 ### Changed
 
@@ -64,6 +75,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   at about 3° for `DiskFit` and 15° for `RingFit`. 3° rejected none of 30,658
   correct corners in three real image sets, and 4.8% on a hard synthetic set.
   `RingFit`, the default, is unchanged in angles and errors.
+
+### Fixed
+
+- **Detection in a region of interest follows the whole config.**
+  `Detector::detect_u8_roi` and `detect_roi` ignored `multiscale` and `upscale`,
+  so `thorough()` lost its double resolution there and `fast()` its pyramid. They
+  now return the corners that whole-image detection returns inside the ROI, those
+  next to its edge included. With Radon a few can differ; the section on regions of
+  interest in Part II of the book lists the limits.
+  - Every config costs more on a small ROI, because the detector also reads the
+    pixels around it: `balanced()` 18 to 30% at 32 px and 6 to 10% at 100 to
+    300 px (2 to 40 µs), `fast()` up to 2 times, `radon()` 1.1 to 1.8 times.
+    `thorough()` takes about 5 to 10 times longer, because it now searches at
+    double resolution.
+  - To search an ROI at the input resolution as before, set
+    `MultiscaleConfig::SingleScale` and `UpscaleConfig::Disabled`.
 
 ### Deprecated
 

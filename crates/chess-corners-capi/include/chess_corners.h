@@ -39,8 +39,8 @@ typedef enum cc_status {
    */
   CC_ERR_NULL_POINTER,
   /**
-   * The image dimensions were invalid (zero, or `width * height`
-   * overflows `size_t`).
+   * The image dimensions were invalid (zero, a size in bytes that
+   * overflows `size_t`, or a row stride smaller than the width).
    */
   CC_ERR_DIMENSION_MISMATCH,
   /**
@@ -57,7 +57,20 @@ typedef enum cc_status {
    * A panic was trapped at the FFI boundary.
    */
   CC_ERR_PANIC,
+  /**
+   * The region of interest was empty (`x0 >= x1` or `y0 >= y1`).
+   */
+  CC_ERR_INVALID_ROI,
 } cc_status;
+
+/**
+ * A detector that keeps its buffers between images.
+ *
+ * Create it with `cc_detector_create` and release it with
+ * `cc_detector_destroy`. Images may differ in size from call to call. Use a
+ * handle in one thread at a time; different handles may run in parallel.
+ */
+typedef struct cc_detector cc_detector;
 
 /**
  * Detector strategy tag stored in `cc_config::strategy`.
@@ -346,7 +359,7 @@ typedef struct cc_corner {
 } cc_corner;
 
 /**
- * Owned array of detected corners returned by `cc_detect_u8`, with the
+ * Owned array of detected corners returned by a detect function, with the
  * image noise level behind their position covariances.
  *
  * The library allocates `corners`; release it with `cc_result_free`.
@@ -528,7 +541,9 @@ struct cc_config cc_config_radon(void);
 struct cc_config cc_config_radon_multiscale(void);
 
 /**
- * Detect corners in an 8-bit, row-major grayscale image.
+ * Detect corners in an 8-bit, row-major grayscale image without padding
+ * between the rows. For a sequence of images, or padded rows, use a
+ * `cc_detector`.
  *
  * On `CC_OK`, `*out` owns a heap-allocated corner array that the caller
  * must release with `cc_result_free`. On any error status `*out` is left
@@ -547,15 +562,88 @@ enum cc_status cc_detect_u8(const uint8_t *pixels,
                             struct cc_result *out);
 
 /**
- * Release a `cc_result` previously written by `cc_detect_u8`.
+ * Create a detector from `cfg`, which is copied.
+ *
+ * On `CC_OK`, `*out` is a handle that the caller must release with
+ * `cc_detector_destroy`. On any error status `*out` is left untouched.
+ *
+ * # Safety
+ *
+ * - `cfg` must point to a readable `cc_config`.
+ * - `out` must point to a writable pointer.
+ */
+enum cc_status cc_detector_create(const struct cc_config *cfg, struct cc_detector **out);
+
+/**
+ * Detect corners in an 8-bit, row-major grayscale image.
+ *
+ * `stride` is the distance in bytes between the starts of two rows. `0`
+ * stands for `width`: no padding. With padding, the rows are first copied
+ * into a buffer of the handle.
+ *
+ * On `CC_OK`, `*out` owns a heap-allocated corner array that the caller
+ * must release with `cc_result_free`; it stays valid after the next call and
+ * after `cc_detector_destroy`. On any error status `*out` is left untouched.
+ * After `CC_ERR_PANIC`, destroy the handle.
+ *
+ * # Safety
+ *
+ * - `detector` must be a live handle that no other thread uses during the call.
+ * - `pixels` must point to `height` rows of `width` readable bytes, `stride`
+ *   bytes apart.
+ * - `out` must point to a writable `cc_result`.
+ */
+enum cc_status cc_detector_detect_u8(struct cc_detector *detector,
+                                     const uint8_t *pixels,
+                                     uint32_t width,
+                                     uint32_t height,
+                                     size_t stride,
+                                     struct cc_result *out);
+
+/**
+ * `cc_detector_detect_u8` inside a rectangle of the image only.
+ *
+ * Returns the corners with `x0 <= x < x1` and `y0 <= y < y1` that the whole
+ * image gives, in full-image coordinates. With Radon a few can differ; the
+ * section on regions of interest in the book lists the limits. The part of
+ * the rectangle outside the image is ignored. An empty one (`x0 >= x1` or
+ * `y0 >= y1`) is `CC_ERR_INVALID_ROI`.
+ *
+ * # Safety
+ *
+ * Same as `cc_detector_detect_u8`: the whole image must be readable.
+ */
+enum cc_status cc_detector_detect_u8_roi(struct cc_detector *detector,
+                                         const uint8_t *pixels,
+                                         uint32_t width,
+                                         uint32_t height,
+                                         size_t stride,
+                                         uint32_t x0,
+                                         uint32_t y0,
+                                         uint32_t x1,
+                                         uint32_t y1,
+                                         struct cc_result *out);
+
+/**
+ * Release a detector. Null-safe. Results it returned stay valid.
+ *
+ * # Safety
+ *
+ * `detector` must be null, or a handle from `cc_detector_create` that is not
+ * yet destroyed and that no thread uses.
+ */
+void cc_detector_destroy(struct cc_detector *detector);
+
+/**
+ * Release a `cc_result` previously written by a detect function.
  *
  * Null-safe and idempotent: after the call `r->corners` is null and
  * `r->len`, `r->has_noise_sigma` and `r->noise_sigma` are zero.
  *
  * # Safety
  *
- * `r` must be null, or point to a `cc_result` previously written by
- * `cc_detect_u8` and not yet freed.
+ * `r` must be null, or point to a `cc_result` previously written by a
+ * detect function and not yet freed.
  */
 void cc_result_free(struct cc_result *r);
 

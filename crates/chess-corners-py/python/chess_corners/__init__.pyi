@@ -436,7 +436,19 @@ class Detections:
 
 class Detector:
     def __init__(self, cfg: DetectorConfig | None = ...) -> None: ...
-    def detect(self, image: np.ndarray) -> Detections: ...
+    def detect(
+        self, image: np.ndarray, roi: tuple[int, int, int, int] | None = ...
+    ) -> Detections:
+        """Detect the corners of a C-contiguous ``(H, W)`` ``uint8`` image.
+
+        ``roi=(x0, y0, x1, y1)`` searches only that part of the image: the
+        result has the corners with ``x0 <= x < x1`` and ``y0 <= y < y1`` that
+        the whole image gives, in full-image coordinates. With Radon a few can
+        differ; the section on regions of interest in the book lists the limits.
+        The part of the ROI outside the image is ignored. Raises ``ValueError``
+        unless ``0 <= x0 < x1`` and ``0 <= y0 < y1``.
+        """
+        ...
     def config(self) -> DetectorConfig: ...
     def apply_config(self, cfg: DetectorConfig | None) -> None: ...
     def detection_report(self, image: np.ndarray) -> DetectionReport:

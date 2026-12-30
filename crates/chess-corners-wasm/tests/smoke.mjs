@@ -330,6 +330,35 @@ assert.throws(() => estimateNoiseSigma(board, size + 1, size));
   assert.deepEqual([blank.corners, blank.search.candidates, blank.windowSearch], [0, 0, undefined]);
 }
 
+// An ROI gives the corners of the whole image inside it, for gray and RGBA
+// pixels and every level.
+for (const name of ["fast", "balanced", "thorough"]) {
+  const det = ChessDetector.withConfig(DetectorConfig[name]());
+  const [x0, y0, x1, y1] = [size / 4, size / 8, size - 8, size - 20];
+  const points = (corners) => {
+    const xy = [];
+    for (let i = 0; i < corners.length; i += 7) xy.push([corners[i], corners[i + 1]]);
+    return xy;
+  };
+  const whole = points(det.detect(board, size, size));
+  const inside = whole.filter(([x, y]) => x >= x0 && x < x1 && y >= y0 && y < y1);
+  const close = ([ax, ay], [bx, by]) => Math.hypot(ax - bx, ay - by) < 1e-3;
+  const found = points(det.detectRoi(board, size, size, x0, y0, x1, y1));
+  assert.ok(found.length > 0 && found.length < whole.length, name);
+  assert.equal(found.length, inside.length, name);
+  assert.ok(inside.every((c) => found.some((f) => close(f, c))), name);
+  assert.deepEqual(
+    points(det.detectRgbaRoi(rgba, size, size, 0, 0, 9999, 9999)),
+    points(det.detectRgba(rgba, size, size)),
+    name,
+  );
+  assert.equal(det.detectRoi(board, size, size, size, 0, size + 9, 9).length, 0);
+  assert.throws(() => det.detectRoi(board, size, size, 9, 0, 9, 9), (e) => String(e).includes("ROI must"));
+  assert.throws(() => det.detectRoi(board, size, size, -5, 0, 9, 9), (e) => String(e).includes("[-5, 0, 9, 9]"));
+  assert.throws(() => det.detectRoi(board, size + 1, size, 0, 0, 9, 9), (e) => String(e).includes("length mismatch"));
+  assert.throws(() => det.detectRgbaRoi(board, size, size, 0, 0, 9, 9), (e) => String(e).includes("RGBA buffer holds"));
+}
+
 // An invalid config throws at construction and by `applyConfig`, which then
 // keeps the current one.
 for (const [json, needle] of [
