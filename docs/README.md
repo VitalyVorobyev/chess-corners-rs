@@ -13,7 +13,6 @@ the rustdoc, the README and the CHANGELOG. The rules for changes are in
 | How do I measure speed, and what is already known? | [`performance.md`](performance.md) |
 | How do I release, or change the site or the vcpkg port? | [`releasing.md`](releasing.md) |
 | What are the measurements behind a decision? | [`reference/`](reference/) |
-| How do we work with subagents and review a release? | [`process/`](process/) |
 
 A closed task leaves `BACKLOG.md`. If its result binds future work, write it to
 `DECISIONS.md`. Git history keeps the rest, including the former design documents,

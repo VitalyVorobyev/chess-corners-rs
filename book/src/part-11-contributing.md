@@ -21,7 +21,7 @@ points in the design space. The detector and refiner traits
 orientation method is added inside `chess-corners-core`, as a pull request.
 Compare it with the shipped ones using
 `crates/chess-corners/examples/bench_sweep.rs` (refiners) or `levels_report.rs`
-(whole detectors), and describe larger proposals in `docs/design/` first.
+(whole detectors), and open an issue before a larger change.
 
 Pre-PR quality gates (also enforced in CI):
 

@@ -22,6 +22,7 @@ Open tasks. [`ROADMAP.md`](ROADMAP.md) says which of them are next.
 | UQ-11 | P3 | Re-centring is worse than the single fit on 5 px squares with 40–60° shear and blur ≥ 1.5 (0.29 against 0.19 px RMS). No test on one patch separates these corners. | A cell-size cue picks radius 1, or the book states the limit. |
 | UQ-32 | P3 | No noise estimate for demosaiced or JPEG images. Waits for a user who cannot supply `NoiseLevel::Known`. | An estimate within 25% on real images of both kinds. |
 | UQ-48 | P3 | Under ±15% local shading, SaddlePoint's σ̂₀² is 2.2–6.6 at radius 3 and 1.1–2.2 at radius 2. | σ̂₀² ≤ 2 at both, without ranking real corners worse. |
+| UQ-14 | P3 | On 5 px squares without blur, center of mass can return the whole-pixel peak as an accepted corner, because one pixel holds all the positive response. Rare: `min_cluster_size` rejects most of them. | Such a corner is rejected, or the refiner's docs state the limit. |
 
 ## Detection
 
