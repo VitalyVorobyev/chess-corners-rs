@@ -60,6 +60,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   correct corners in three real image sets, and 4.8% on a hard synthetic set.
   `RingFit`, the default, is unchanged in angles and errors.
 
+### Fixed
+
+- **Detection in a region of interest follows the whole config.**
+  `Detector::detect_u8_roi` and `detect_roi` ignored `multiscale` and `upscale`,
+  so `thorough()` lost its double resolution there and `fast()` its pyramid. They
+  now return the corners that whole-image detection returns inside the ROI, those
+  next to its edge included. With Radon, whose threshold is a fraction of the
+  strongest response, an ROI without the strongest corner can still add weaker ones.
+  - `thorough()` takes 5 to 7 times longer in an ROI than before, because it now
+    searches at double resolution.
+
 ### Deprecated
 
 - `box-image-pyramid`: the feature `simd` has no effect and will be removed in 3.0.

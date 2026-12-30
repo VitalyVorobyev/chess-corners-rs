@@ -200,6 +200,7 @@ mod error;
 mod multiscale;
 mod noise;
 mod radon;
+mod roi;
 mod upscale;
 
 // The crate root surfaces the stable facade: the detector, its
