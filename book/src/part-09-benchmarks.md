@@ -195,17 +195,33 @@ times as long as `balanced()`, and `radon()` 3 to 6 times as long as
 <!-- level-timings:begin -->
 | Preset | small.png (720×540) | mid.png (1024×576) | large.png (2048×1536) |
 |--------|---:|---:|---:|
-| `fast()` | 0.21 ms, 5 corners | 0.51 ms, 77 corners | 4.22 ms, 548 corners |
-| `balanced()` | 1.34 ms, 204 corners | 0.73 ms, 80 corners | 4.86 ms, 584 corners |
-| `thorough()` | 3.89 ms, 193 corners | 4.93 ms, 85 corners | 28.39 ms, 588 corners |
-| `radon()` | 13.52 ms, 72 corners | 29.47 ms, 77 corners | 153.86 ms, 279 corners |
-| `radon_multiscale()` | 4.74 ms, 61 corners | 10.85 ms, 77 corners | 44.50 ms, 279 corners |
+| `fast()` | 0.16 ms, 3 corners | 0.48 ms, 77 corners | 3.85 ms, 548 corners |
+| `balanced()` | 0.97 ms, 163 corners | 0.67 ms, 77 corners | 4.49 ms, 584 corners |
+| `thorough()` | 3.75 ms, 193 corners | 4.85 ms, 85 corners | 27.56 ms, 588 corners |
+| `radon()` | 13.77 ms, 72 corners | 29.92 ms, 77 corners | 156.11 ms, 279 corners |
+| `radon_multiscale()` | 4.92 ms, 61 corners | 10.97 ms, 77 corners | 44.77 ms, 279 corners |
 
-Time of one `Detector::detect_u8` call, orientation fit included: median of 54 calls in a release build of 2.2.0 on Apple M4 Pro, 1 thread, crate features: `image`. A configuration that finds fewer corners also does less work on them.
+Time of one `Detector::detect_u8` call, orientation fit included: median of 14 calls in a release build of 2.2.1 on Apple M4 Pro, 1 thread, crate features: `image`. A configuration that finds fewer corners also does less work on them.
 <!-- level-timings:end -->
 
 `small.png` is a ChArUco board with squares of about 41 px. That is below the
 80 px `fast()` needs on such boards, so it finds almost nothing there.
+
+What those corners are, compared with the reference corners of each board:
+
+| Preset | small.png, 120 corners | mid.png, 77 corners | large.png, 373 corners |
+|--------|---:|---:|---:|
+| `fast()` | 0 found, 0 false | 77 found, 0 false | 370 found, 0 false |
+| `balanced()` | 110 found, 1 false | 77 found, 0 false | 372 found, 1 false |
+| `thorough()` | 109 found, 6 false | 77 found, 8 false | 371 found, 3 false |
+
+The rest lie inside the ArUco markers of the two ChArUco boards. Another 28
+corners of `small.png` and 4 of `large.png` are too blurred, too faint or too
+close to the border to place by eye and are not scored. Seven of the eight false corners of `thorough()` on
+`mid.png` are letters of the printed caption, the eighth is on the edge of the
+sheet. At a `threshold` of `30`, `balanced()` returns 3 false corners on
+`mid.png`. On `small.png` it then finds 117 of the 120 corners instead of 110,
+and 12 of the 28 unscored ones instead of 5.
 
 The presets take turns here. Calling `fast()` or `balanced()` repeatedly on the
 same image takes 20 to 35% less time. The stage times on the performance page
@@ -254,7 +270,8 @@ thousands of candidates.
 The test `crates/chess-corners/tests/level_contract.rs` bounds recall,
 RMS subpixel error and false corners on boards with exactly known
 corners, for ChESS at half, full and double resolution and for the
-Radon presets, so a change that costs accuracy fails at `cargo test`.
+Radon presets, and checks the three test images against their reference
+corners, so a change that costs accuracy fails at `cargo test`.
 
 ## 9.9 Comparison with OpenCV
 

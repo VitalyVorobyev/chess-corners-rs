@@ -15,8 +15,8 @@ squares may be in the image:
 
 | Level | Looks for corners at | Smallest chessboard square | Smallest ChArUco square | Run time | False corners |
 |-------|----------------------|---------------------------:|------------------------:|----------|--------------:|
-| `fast()` | half resolution | 14 px | 80 px | 10–30% less than `balanced()` | 190 |
-| `balanced()` (default) | full resolution | 7 px | 40 px | the reference | 2100 |
+| `fast()` | half resolution | 14 px | 80 px | 10–30% less than `balanced()` | 90 |
+| `balanced()` (default) | full resolution | 7 px | 40 px | the reference | 1200 |
 | `thorough()` | double resolution | 5 px | 20 px | 3–7 times `balanced()` | 5200 |
 
 Every level then refines the position of each corner on the image itself.
@@ -101,15 +101,20 @@ If `thorough()` still misses corners:
   above 2 loses blurred corners.
 - **The squares are large but blurred.** Try `balanced()`: at 87 px in the
   table above it finds more than `thorough()`. Then improve the focus.
-- **The contrast is below about 40 gray levels.** Lower `threshold` (default
-  `30`).
+- **The contrast is below about 40 gray levels.** Lower `threshold`: to `30`
+  for `balanced()` and `fast()`, which start at `60`, and below `30` for
+  `thorough()`, which starts there. At a contrast of 20 gray levels and noise
+  σ 5, `balanced()` finds 73% of the corners at `60` and 93% at `30`. Blur makes
+  it worse: at a contrast of 40 and a blur of σ 2.5 px it finds 54% and 76%.
 
 If false corners matter, use the fastest level your squares allow and raise
 `threshold`. At `100` the counts in the table fall to 16, 320 and 54. On boards
 of normal contrast this costs nothing, except 3% of the corners on blurred 5 px
 squares; on the dim board above, `thorough()` loses one corner in nine. No
 setting removes every false corner, so match the corners to the board's grid
-before you use them. The corners inside ChArUco markers are real corners and
+before you use them. `thorough()` keeps a `threshold` of `30` to find small and
+faint corners, and with it reports the letters of a printed caption. The corners
+inside ChArUco markers are real corners and
 are reported too.
 
 ## 2.2 Configuration shape
@@ -121,7 +126,7 @@ active strategy variant.
 | Top-level field       | Type                                                                                                                                              |
 |-----------------------|---------------------------------------------------------------------------------------------------------------------------------------------------|
 | `strategy`            | `DetectionStrategy::Chess(ChessConfig)` or `DetectionStrategy::Radon(RadonConfig)` — selects the detector and carries its tuning.                  |
-| `threshold`           | A single `f32`. ChESS reads it as an absolute floor on the raw response (default `30`); Radon reads it as a fraction in `[0, 1]` of the per-frame maximum (default `0.28`). See [Part III §3.3.1](part-03-chess-detector.md#331-thresholding-and-nms) and [Part IV §4.4](part-04-radon-detector.md#44-peak-fit-pipeline). |
+| `threshold`           | A single `f32`. ChESS reads it as an absolute floor on the raw response (default `60`; `30` in `thorough()` and `chess()`); Radon reads it as a fraction in `[0, 1]` of the per-frame maximum (default `0.28`). See [Part III §3.3.1](part-03-chess-detector.md#331-thresholding-and-nms) and [Part IV §4.4](part-04-radon-detector.md#44-peak-fit-pipeline). |
 | `detection`           | `DetectionParams { nms_radius, min_cluster_size }` — shared NMS and cluster-filter knobs honoured by both detectors.                              |
 | `multiscale`          | `MultiscaleConfig::SingleScale` or `MultiscaleConfig::Pyramid { levels, min_size, refinement_radius }`. Honoured by both detectors.                |
 | `upscale`             | `UpscaleConfig::Disabled` or `UpscaleConfig::Fixed(factor)` (`factor ∈ {2, 3, 4}`). Pre-pipeline bilinear upscaling for low-resolution inputs.    |
@@ -268,7 +273,7 @@ use chess_corners::{Detector, DetectorConfig};
 
 fn detect(img: &[u8], width: u32, height: u32) -> Result<(), chess_corners::ChessError> {
     // ChESS reads `threshold` as an absolute floor on the raw response;
-    // the default is 30, raised here to suppress more textured-region noise.
+    // this preset's is 30, raised here to suppress more textured-region noise.
     let cfg = DetectorConfig::chess()
         .with_threshold(60.0);
 
@@ -348,7 +353,7 @@ import chess_corners
 img = np.zeros((128, 128), dtype=np.uint8)
 
 cfg = chess_corners.DetectorConfig.balanced()
-cfg.threshold = 60.0  # ChESS: absolute floor on the raw response (default 30)
+cfg.threshold = 100.0  # ChESS: absolute floor on the raw response (default 60)
 
 detector = chess_corners.Detector(cfg)
 det = detector.detect(img)
@@ -432,7 +437,7 @@ await init();
 
 // Build a typed configuration tree.
 const cfg = DetectorConfig.balanced();
-cfg.threshold = 60.0; // ChESS: absolute floor on the raw response (default 30)
+cfg.threshold = 100.0; // ChESS: absolute floor on the raw response (default 60)
 cfg.multiscale = MultiscaleConfig.pyramid(2, 128, 3); // levels, minSize, refinementRadius
 
 const chess = new ChessConfig();
@@ -527,7 +532,7 @@ the image size and the corners.
 
 In JSON, `threshold` is written as a bare number (ChESS: absolute
 response floor; Radon: fraction of the per-frame maximum; when omitted it
-is the ChESS default `30`, so a Radon config must set it), and
+is the ChESS default `60`, so a Radon config must set it), and
 `orientation_method` may be `null` to skip the orientation fit — in
 which case each corner record in the output JSON carries `axes: null`.
 

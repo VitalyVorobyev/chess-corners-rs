@@ -169,9 +169,10 @@ pub struct DetectorConfig {
     ///
     /// ChESS reads it as an absolute floor on the raw response
     /// `R = SR − DR − 16·MR`: a candidate is kept when `R` exceeds it.
-    /// Useful floors run roughly `30..=300` depending on image contrast;
-    /// the default is `30`, which suppresses texture noise while keeping
-    /// well-formed corners.
+    /// Useful floors run roughly `30..=300` depending on image contrast.
+    /// The default is `60`, which suppresses texture while keeping
+    /// well-formed corners; [`thorough`](Self::thorough) and
+    /// [`chess`](Self::chess) use `30`, which also keeps faint ones.
     /// Radon reads it as a fraction in `[0.0, 1.0]` of the per-frame
     /// maximum response, because Radon's `(max − min)²` score scales
     /// with image size and has no portable absolute scale. On the
@@ -263,8 +264,7 @@ impl DetectorConfig {
     pub fn fast() -> Self {
         Self {
             multiscale: MultiscaleConfig::pyramid(2, 128, 3),
-            refiner: Some(saddle_point(3)),
-            ..Self::chess()
+            ..Self::balanced()
         }
     }
 
@@ -274,10 +274,16 @@ impl DetectorConfig {
     /// Corners are found on the image as it is and refined by the saddle-point
     /// refiner (radius 3).
     ///
+    /// The [`threshold`](Self::threshold) of `60` keeps out about half of the
+    /// false corners that `30` gives on texture and on the edges of a board. On
+    /// dim or blurred images it also costs the faintest corners;
+    /// `.with_threshold(30.0)` brings them back.
+    ///
     /// [Choosing a level](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-choosing-a-level)
     /// compares it with [`Self::fast`] and [`Self::thorough`].
     pub fn balanced() -> Self {
         Self {
+            threshold: 60.0,
             refiner: Some(saddle_point(3)),
             ..Self::chess()
         }
@@ -292,6 +298,12 @@ impl DetectorConfig {
     /// center-of-mass position ([`OnRefinerReject::KeepCenterOfMass`]) and has
     /// no position covariance.
     ///
+    /// The [`threshold`](Self::threshold) is `30`, half that of
+    /// [`Self::balanced`], so that small and faint corners are found. It
+    /// then also reports small print, such as a caption on the board, and
+    /// points on the board's edge: raise the threshold, or match the corners
+    /// to the board's grid.
+    ///
     /// The detector processes 4× the pixels of [`Self::balanced`]. It finds
     /// smaller squares, not better positions; see
     /// [Choosing a level](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-choosing-a-level).
@@ -305,13 +317,12 @@ impl DetectorConfig {
     }
 
     /// The ChESS detector alone: full resolution, every corner at the center
-    /// of mass of the detector response, no image refiner. [`Self::balanced`]
-    /// is this preset plus the saddle-point refiner.
+    /// of mass of the detector response, no image refiner, and a
+    /// [`threshold`](Self::threshold) of `30`. [`Self::balanced`] is this
+    /// preset plus the saddle-point refiner, at a threshold of `60`.
     pub fn chess() -> Self {
         Self {
             strategy: DetectionStrategy::Chess(ChessConfig::default()),
-            // Absolute floor on the ChESS response: suppresses texture
-            // noise while keeping well-formed corners. See the field doc.
             threshold: 30.0,
             detection: DetectionParams::default(),
             multiscale: MultiscaleConfig::SingleScale,

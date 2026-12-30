@@ -1,7 +1,8 @@
 //! What each speed/accuracy level promises, checked on boards with exactly
 //! known corners: the smallest cell it handles, its localization error, how
 //! many false corners it reports, and that a slower level finds at least the
-//! corners of a faster one. Radon has its own, smaller guard.
+//! corners of a faster one. Radon has its own, smaller guard. The images in
+//! `testimages/` are checked against the reference corners of their boards.
 //!
 //! The bounds are this test's own measured values plus the margin stated at
 //! each constant, wide enough for numerically different but equivalent code
@@ -11,18 +12,21 @@
 
 use std::sync::OnceLock;
 
-use chess_corners::DetectorConfig;
+use chess_corners::{Detector, DetectorConfig};
 use rayon::prelude::*;
 
 #[path = "common/accuracy.rs"]
 mod accuracy;
 #[path = "common/levels.rs"]
 mod levels;
+#[path = "common/photos.rs"]
+mod photos;
 
 use accuracy::{
     detect, render_board, render_texture, Condition, Score, BLURRED, DEFOCUSED, LOW_CONTRAST,
     POSES, SHARP,
 };
+use photos::{Photo, PhotoScore, PHOTOS};
 
 /// Smallest image on which `fast` gets its two pyramid levels, px.
 const BOARD_SIZE: usize = 256;
@@ -238,14 +242,14 @@ fn detections_are_centred_on_the_truth() {
 }
 
 /// False corners on a texture without a board, per megapixel, within 25% of
-/// the measured 198, 2119 and 5693. The texture is busy and has full
+/// the measured 120, 1295 and 5693. The texture is busy and has full
 /// contrast, so these are high rates, for comparing the levels rather than
 /// for predicting a scene.
 #[test]
 fn levels_limit_false_corners_on_texture() {
     let seeds = [1, 2];
     let megapixels = (seeds.len() * TEXTURE_SIZE * TEXTURE_SIZE) as f64 / 1e6;
-    let max = [250.0, 2650.0, 7100.0];
+    let max = [150.0, 1620.0, 7100.0];
     for ((name, config), max) in levels::levels().into_iter().zip(max) {
         let config = config.without_orientation();
         let count: usize = seeds
@@ -286,5 +290,96 @@ fn radon_presets_keep_their_accuracy() {
     ];
     for (i, (name, bounds)) in contracts.into_iter().enumerate() {
         check(name, &cases, i, 8, &bounds);
+    }
+}
+
+fn score_photo(photo: &Photo, config: DetectorConfig, gray: &[u8]) -> (usize, PhotoScore) {
+    let corners = Detector::new(config.without_orientation())
+        .expect("valid config")
+        .detect_u8(gray, photo.image.width(), photo.image.height())
+        .expect("image matches its size");
+    (corners.len(), photo.score(&corners))
+}
+
+/// Recall, false corners and median error of every level on the images in
+/// `testimages/`.
+///
+/// The counts are deterministic on one machine; the small margins on them,
+/// and 25% on the error, are for equivalent code on another. `fast` finds
+/// nothing on `small`, whose squares are half the size it needs on a ChArUco
+/// board. The eight false corners of `thorough` on `mid` are seven letters of
+/// the printed caption and one point on the sheet's edge.
+#[test]
+fn levels_on_the_test_images() {
+    // Per level: corners found at least, false corners at most, detections in
+    // markers at most, median error at most.
+    let small = [
+        (0, 0, 5, None),
+        (108, 3, 52, Some(0.24)),
+        (107, 8, 80, Some(0.19)),
+    ];
+    let mid = [
+        (77, 0, 0, Some(0.15)),
+        (77, 0, 0, Some(0.15)),
+        (77, 10, 0, Some(0.12)),
+    ];
+    let large = [
+        (368, 2, 182, Some(0.072)),
+        (370, 3, 215, Some(0.072)),
+        (369, 5, 215, Some(0.076)),
+    ];
+    for (photo, bounds) in PHOTOS.map(Photo::load).iter().zip([small, mid, large]) {
+        let gray = photo.image.to_luma8();
+        for ((level, config), (min_found, max_false, max_in_markers, max_median)) in
+            levels::levels().into_iter().zip(bounds)
+        {
+            let (count, PhotoScore { board, in_markers }) = score_photo(photo, config, &gray);
+            let (found, median) = (board.errors.len(), board.median());
+            let label = format!(
+                "{}, {level}: {count} corners, {found} of {} on the board, {in_markers} in \
+                 markers, {} false, median error {median:.3?} px",
+                photo.name, board.truth, board.false_corners
+            );
+            eprintln!("{label}");
+            assert!(found >= min_found, "{label}");
+            assert!(board.false_corners <= max_false, "{label}");
+            assert!(in_markers <= max_in_markers, "{label}");
+            assert!(
+                max_median.is_none_or(|max| median.is_some_and(|m| m <= max)),
+                "{label}"
+            );
+        }
+    }
+}
+
+/// `mid` shows a plain chessboard with 77 inner corners, and `fast` and
+/// `balanced` return those and nothing else, however the colour image is
+/// turned into gray.
+#[test]
+fn mid_has_exactly_its_77_corners_under_every_gray_conversion() {
+    let photo = Photo::load("mid");
+    let rgb = photo.image.to_rgb8();
+    let conversions = [
+        ("Rec.601", [0.299, 0.587, 0.114]),
+        ("Rec.709", [0.2126, 0.7152, 0.0722]),
+        ("average", [1.0 / 3.0; 3]),
+        ("green", [0.0, 1.0, 0.0]),
+    ];
+    for (conversion, weights) in conversions {
+        let gray: Vec<u8> = rgb
+            .pixels()
+            .map(|p| {
+                let sum: f64 = (0..3).map(|c| weights[c] * f64::from(p[c])).sum();
+                sum.round() as u8
+            })
+            .collect();
+        for (level, config) in &levels::levels()[..2] {
+            let (count, score) = score_photo(&photo, *config, &gray);
+            assert_eq!(
+                (count, score.board.errors.len()),
+                (77, 77),
+                "{level}, {conversion}: corners returned, corners of the board"
+            );
+        }
     }
 }

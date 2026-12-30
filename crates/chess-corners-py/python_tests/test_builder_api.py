@@ -46,7 +46,7 @@ def _saddle_config(radius: int) -> chess_corners.SaddlePointConfig:
     return cfg
 
 
-BALANCED = {**CHESS, "refiner": _saddle_point(3)}
+BALANCED = {**CHESS, "threshold": 60.0, "refiner": _saddle_point(3)}
 LEVELS = {
     "fast": {**BALANCED, "multiscale": _pyramid(2)},
     "balanced": BALANCED,

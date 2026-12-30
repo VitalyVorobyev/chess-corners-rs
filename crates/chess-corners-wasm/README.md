@@ -170,7 +170,7 @@ await init();
 const cfg = DetectorConfig.balanced();
 
 // Top-level fields are simple getters / setters:
-cfg.threshold = 60.0; // ChESS: absolute floor on the raw response (default 30)
+cfg.threshold = 100.0; // ChESS: absolute floor on the raw response (default 60)
 cfg.multiscale = MultiscaleConfig.pyramid(2, 64, 3); // levels, minSize, refinementRadius
 cfg.upscale = UpscaleConfig.fixed(2);
 cfg.orientationMethod = OrientationMethod.DiskFit;
@@ -251,7 +251,7 @@ const roundTrip = JSON.parse(cfg.toJson());
 ```
 
 Every key is optional; omitted fields take their defaults, so `'{}'` is
-`DetectorConfig.balanced()` (with its ChESS `threshold` of 30, so set one for Radon).
+`DetectorConfig.balanced()` (with its ChESS `threshold` of 60, so set one for Radon).
 An unknown key at any level throws an `Error` that names it
 (``unknown field `noise_sigma`, ...``). In a bundler the schema file can be imported from
 `@vitavision/chess-corners/schemas/detector_config.json`; the package has

@@ -150,8 +150,7 @@ impl Score {
             if inside(x, y) {
                 score.truth += 1;
                 if let Some(d) = detection.map(|i| &detections[i]) {
-                    let error = [f64::from(d.x) - f64::from(x), f64::from(d.y) - f64::from(y)];
-                    score.errors.push(error);
+                    score.push_error((x, y), d);
                 }
             }
         }
@@ -161,6 +160,14 @@ impl Score {
             .filter(|(d, &used)| !used && inside(d.x, d.y))
             .count();
         score
+    }
+
+    /// Record that `detection` is the true corner `(x, y)`.
+    pub fn push_error(&mut self, (x, y): (f32, f32), detection: &CornerDescriptor) {
+        self.errors.push([
+            f64::from(detection.x) - f64::from(x),
+            f64::from(detection.y) - f64::from(y),
+        ]);
     }
 
     pub fn merge(&mut self, other: &Self) {
@@ -192,11 +199,20 @@ impl Score {
         Some([x, y])
     }
 
+    /// Median error distance, px.
+    pub fn median(&self) -> Option<f64> {
+        self.percentile(0.5)
+    }
+
     /// 95th percentile of the error distance, px.
     pub fn p95(&self) -> Option<f64> {
+        self.percentile(0.95)
+    }
+
+    fn percentile(&self, fraction: f64) -> Option<f64> {
         let mut distances: Vec<f64> = self.errors.iter().map(|e| e[0].hypot(e[1])).collect();
         distances.sort_by(f64::total_cmp);
-        let rank = (0.95 * distances.len() as f64).ceil() as usize;
+        let rank = (fraction * distances.len() as f64).ceil() as usize;
         distances.get(rank.checked_sub(1)?).copied()
     }
 
@@ -205,15 +221,15 @@ impl Score {
     }
 }
 
-struct Assignment {
+pub struct Assignment {
     /// Per true corner, the index of its detection.
-    of_corner: Vec<Option<usize>>,
-    detection_used: Vec<bool>,
+    pub of_corner: Vec<Option<usize>>,
+    pub detection_used: Vec<bool>,
 }
 
 /// Pair corners and detections within [`MATCH_RADIUS`], closest pairs first,
 /// each used at most once.
-fn match_one_to_one(corners: &[(f32, f32)], detections: &[CornerDescriptor]) -> Assignment {
+pub fn match_one_to_one(corners: &[(f32, f32)], detections: &[CornerDescriptor]) -> Assignment {
     let mut by_y: Vec<usize> = (0..corners.len()).collect();
     by_y.sort_by(|&a, &b| corners[a].1.total_cmp(&corners[b].1));
     let mut pairs = Vec::new();

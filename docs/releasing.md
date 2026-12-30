@@ -13,6 +13,13 @@ with the last version on crates.io.
      index in `CHANGELOG.md`.
    - Run `python3 tools/check_doc_versions.py --fix`. It updates `chess-corners = "X.Y"` in
      the READMEs, the book and `docs/`.
+   - After the version bump, regenerate the timing tables in `README.md`, book Part IX and the
+     performance page. They name the version, so run this on an idle machine and review the diff:
+
+     ```sh
+     cargo run --release -p chess-corners --example levels_report -- --timing-only --seconds 60 --out levels.json
+     python3 tools/render_level_timings.py levels.json
+     ```
    - Update the status in [`ROADMAP.md`](ROADMAP.md).
    - If `cc_config` or a result struct changed since the last release, check that
      `cc_abi_version` was bumped (below).

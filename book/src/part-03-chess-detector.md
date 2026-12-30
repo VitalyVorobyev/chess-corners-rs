@@ -205,9 +205,10 @@ The main stages are:
    guards against. Every textured patch — paper grain, fabric weave,
    JPEG ringing — produces small positive `R`, so a floor near `0`
    accepts thousands of those weak peaks and blankets a textured image
-   in spurious corners. The default `threshold = 30` sits above that
+   in spurious corners. The default `threshold = 60` sits above that
    noise floor while staying well below the response of a well-formed
-   X-junction, which is far larger. Useful values run roughly
+   X-junction, which is far larger. (`thorough()` and `chess()` use `30`.)
+   Useful values run roughly
    `30`–`300`, scaling with image contrast: raise it on high-contrast
    boards, lower it toward `30` on faint or low-light captures. (Radon
    reads the same field differently — as a fraction of the per-frame

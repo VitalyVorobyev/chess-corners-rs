@@ -38,7 +38,7 @@ const throwsWith = (fn, needle) => {
 // Default JSON: parseable, snake_case, f32 values print shortest.
 const defaults = JSON.parse(default_detector_config_json());
 assert.equal(default_detector_config_json(), defaultDetectorConfigJson());
-assert.equal(defaults.threshold, 30);
+assert.equal(defaults.threshold, 60);
 assert.equal(defaults.merge_radius, 3);
 assert.deepEqual(defaults.strategy, { chess: { ring: "canonical", center_of_mass: { radius: 2 } } });
 assert.deepEqual(defaults.refiner, {
@@ -69,13 +69,14 @@ for (const cfg of [new DetectorConfig(), DetectorConfig.balanced(), new ChessDet
   assert.equal(cfg.toJson(), default_detector_config_json());
 }
 const chessJson = JSON.parse(DetectorConfig.chess().toJson());
-assert.deepEqual(chessJson, { ...defaults, refiner: null });
+assert.deepEqual(chessJson, { ...defaults, threshold: 30, refiner: null });
 assert.deepEqual(JSON.parse(DetectorConfig.fast().toJson()), {
   ...defaults,
   multiscale: { pyramid: { levels: 2, min_size: 128, refinement_radius: 3 } },
 });
 assert.deepEqual(JSON.parse(DetectorConfig.thorough().toJson()), {
   ...defaults,
+  threshold: 30,
   strategy: { chess: { ...defaults.strategy.chess, on_refiner_reject: "keep_center_of_mass" } },
   upscale: { fixed: 2 },
   refiner: { saddle_point: { ...defaults.refiner.saddle_point, radius: 2 } },
