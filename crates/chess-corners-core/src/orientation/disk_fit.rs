@@ -63,6 +63,9 @@ const BLUR_RANGE: (f32, f32) = (0.28, 3.5);
 const OFFSET_PRIOR_SD: f32 = 0.5;
 /// Variance floor used to weigh the priors on noise-free images.
 const VARIANCE_FLOOR: f32 = 0.3;
+/// With fewer gray pixels than this in the disk (weighted), clipped pixels
+/// count as gray: an image of pure black and white has no other evidence.
+const MIN_GRAY_PIXELS: f32 = 2.0 * PARAMS as f32;
 /// Bound on `|cos(θ₁ − θ₂)|`: the axes stay at least 14° apart.
 const MAX_CORRELATION: f32 = 0.97;
 
@@ -162,7 +165,7 @@ impl Disk {
             let hi = ((c + half).floor().max(0.0) as usize).min(n - 1);
             lo..(hi + 1).max(lo)
         };
-        let mut n = 0;
+        let (mut n, mut gray) = (0, 0.0);
         for y in span(cy, rim, h) {
             let dy = y as f32 - cy;
             let columns = span(cx, (rim * rim - dy * dy).max(0.0).sqrt(), w);
@@ -178,8 +181,14 @@ impl Disk {
                 disk.value[k][i] = f32::from(v);
                 disk.weight[k][i] = (rim - (dx * dx + dy * dy).sqrt()).clamp(0.0, 1.0).sqrt();
                 disk.clip[k][i] = f32::from(u8::from(v == 255)) - f32::from(u8::from(v == 0));
+                if disk.clip[k][i] == 0.0 {
+                    gray += disk.weight[k][i] * disk.weight[k][i];
+                }
                 n += 1;
             }
+        }
+        if gray < MIN_GRAY_PIXELS {
+            disk.clip = zero;
         }
         disk.lanes = n.div_ceil(LANE);
         Some(disk)

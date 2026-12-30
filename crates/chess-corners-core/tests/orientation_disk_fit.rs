@@ -98,6 +98,29 @@ fn disk_fit_handles_small_squares() {
     }
 }
 
+/// An image of pure black and white has no gray pixel to fit. Hard edges
+/// hide up to half a pixel, which bounds the accuracy of any method.
+#[test]
+fn disk_fit_handles_black_and_white_images() {
+    for cell in [12.0, 16.0, 30.0] {
+        for rotation in [0.0f32, 3.0, 45.0] {
+            let lattice = board(cell, rotation, 90.0);
+            let mut img = optical_chessboard(SIZE, &lattice, 0.0, 0, 255);
+            for v in &mut img {
+                *v = if *v > 127 { 255 } else { 0 };
+            }
+            let view = ImageView::from_u8_slice(SIZE, SIZE, &img).unwrap();
+            for (x, y) in lattice.corners_within(SIZE, 10.0) {
+                let fit = fit_axes_at_point(view, x, y, 5, OrientationMethod::DiskFit);
+                let se = fit.fit_std_error_theta1.max(fit.fit_std_error_theta2);
+                assert!(se < 0.1, "{cell} px, {rotation}°: standard error {se}");
+            }
+            let err = worst_error(&img, &lattice, 10.0, OrientationMethod::DiskFit);
+            assert!(err < 8.0, "{cell} px, {rotation}°: {err:.2}°");
+        }
+    }
+}
+
 #[test]
 fn disk_fit_handles_noise_and_low_contrast() {
     let lattice = board(24.0, 17.0, 75.0);
