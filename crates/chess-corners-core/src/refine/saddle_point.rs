@@ -140,8 +140,8 @@ impl Default for SaddlePointConfig {
 /// marker starts 1/8 of a square from the corner (for markers 3/4 as wide as
 /// the squares). On 11 px squares it lies inside the radius-2 patch: the fitted
 /// saddle flattens, the marker's bits pull it, and the refiner still accepts
-/// positions 0.27 px off (RMS per axis). A radius of 1 brings sharp images to
-/// 0.05 px or better, but doubles the error of blurred plain corners.
+/// positions 0.27 px off (RMS per axis). A radius of 1 brings sharp images to about
+/// 0.05 px, but doubles the error of blurred plain corners.
 ///
 /// On ~5 px cells with strong shear and blur the window also covers
 /// neighbouring corners, and the converged position can be worse than the
