@@ -13,8 +13,8 @@ The script:
 2. For each of the three test images, writes a temporary CLI config JSON
    that sets ``threshold = absolute`` with the chosen threshold value and
    invokes the CLI's ``run`` subcommand.
-3. Renders each detection JSON with ``tools/plot_output.py`` and saves
-   the overlay under ``book/src/img/``.
+3. Draws each corner with its two axes over the image and saves the
+   overlay under ``book/src/img/``.
 
 Single-scale only (``multiscale = single_scale``) — matches the paper's
 contract and avoids the coarse-to-fine seed loss observed on low-
@@ -24,16 +24,22 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import subprocess
 import sys
 from pathlib import Path
+
+import cv2
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt  # noqa: E402
+import numpy as np  # noqa: E402
 
 WORKSPACE = Path(__file__).resolve().parents[1]
 TESTIMAGES = WORKSPACE / "testimages"
 BOOK_IMG = WORKSPACE / "book" / "src" / "img"
 CLI = WORKSPACE / "target" / "release" / "chess-corners"
-PLOT = WORKSPACE / "tools" / "plot_output.py"
+AXIS_COLORS = ("#17a2b8", "#ff8c42")  # teal, orange
 
 IMAGES = [
     ("small", "small_chess.png"),
@@ -85,6 +91,54 @@ def detection_config(image_path: Path, threshold: float, output_json: Path) -> d
     }
 
 
+def arrow_length(xy: np.ndarray) -> float:
+    """Just under half the median spacing keeps neighbouring arrows apart."""
+    nearest = np.empty(len(xy))
+    for i, p in enumerate(xy):
+        d = np.hypot(*(xy - p).T)
+        d[i] = np.inf
+        nearest[i] = d.min()
+    return max(6.0, 0.45 * float(np.median(nearest)))
+
+
+def draw(image_path: Path, corners: list[dict], out: Path) -> None:
+    xy = np.array([(c["x"], c["y"]) for c in corners])
+    response = np.array([c["response"] for c in corners])
+    length = arrow_length(xy)
+
+    fig, ax = plt.subplots(figsize=(8, 6))
+    ax.imshow(cv2.imread(str(image_path), cv2.IMREAD_GRAYSCALE), cmap="gray")
+    for k, label in enumerate(("axis 0 (line ∈ [0,π))", "axis 1 (dark-CCW)")):
+        angle = np.array([c["axes"][k]["angle"] for c in corners])
+        ax.quiver(
+            *xy.T,
+            np.cos(angle) * length,
+            np.sin(angle) * length,
+            angles="xy",
+            scale_units="xy",
+            scale=1,
+            color=AXIS_COLORS[k],
+            width=0.002,
+            label=label,
+        )
+    ax.scatter(
+        *xy.T,
+        s=18,
+        facecolors="none",
+        edgecolors=plt.get_cmap("viridis")(
+            (response - response.min()) / np.ptp(response)
+        ),
+        linewidths=0.7,
+        label="chess-corners",
+    )
+    ax.set_title(f"ChESS corners: {len(corners)} detected (two-axis)")
+    ax.set_axis_off()
+    ax.legend(loc="lower right", framealpha=0.8, fontsize=8)
+    fig.tight_layout()
+    fig.savefig(out, dpi=180, bbox_inches="tight", pad_inches=0.05)
+    plt.close(fig)
+
+
 def run_one(stem: str, overlay_name: str, threshold: float, tmp_dir: Path) -> int:
     image_path = TESTIMAGES / f"{stem}.png"
     if not image_path.exists():
@@ -100,25 +154,9 @@ def run_one(stem: str, overlay_name: str, threshold: float, tmp_dir: Path) -> in
 
     subprocess.run([str(CLI), "run", str(cfg_path)], cwd=WORKSPACE, check=True)
 
-    count = len(json.loads(det_path.read_text()).get("corners", []))
-
-    python = os.environ.get("PYTHON", sys.executable)
-    subprocess.run(
-        [
-            python,
-            str(PLOT),
-            str(det_path),
-            "--image",
-            str(image_path),
-            "--out",
-            str(overlay_path),
-            "--no-show",
-        ],
-        cwd=WORKSPACE,
-        check=True,
-    )
-
-    return count
+    corners = json.loads(det_path.read_text())["corners"]
+    draw(image_path, corners, overlay_path)
+    return len(corners)
 
 
 def main() -> int:

@@ -1,140 +1,90 @@
-# Detector Comparison: ChESS vs Radon
+# Detector evidence
 
-This document explains the practical difference between the two detector
-families exposed by `DetectorConfig`:
+Measurements behind the thresholds of ChESS and Radon and the detectors that were not
+adopted. The decisions are in [`DECISIONS.md`](../DECISIONS.md);
+[the book](../../book/src/part-02-using-the-detector.md#21-which-config-do-i-need) says which
+detector to use.
 
-- `DetectionStrategy::Chess(ChessConfig)` computes the ChESS 16-sample
-  ring response.
-- `DetectionStrategy::Radon(RadonConfig)` computes a localized
-  Duda-Frese-style ray-sum response from summed-area tables.
+## ChESS threshold
 
-Both paths return `CornerDescriptor` values in input-image coordinates,
-so downstream code can usually switch strategies without changing its
-output handling.
+Threshold 60 instead of 30, `balanced()`:
 
-[Which config do I need?](../../book/src/part-02-using-the-detector.md#21-which-config-do-i-need)
-in the book says which detector and preset to use.
+| Data | At 30 | At 60 |
+|---|---|---|
+| `mid.png`, 77 corners | 80 returned; the three extras have a response of at most 56 | 77 returned, under four gray conversions; true corners start at 434 |
+| `small.png`, 120 scored corners | 117 found | 110 found |
+| `small.png`, 28 corners too blurred to score | 12 returned | 5 returned |
+| Texture | | 45% fewer corners |
+| Recall, noise σ 5, contrast 30 / 20 gray levels | 99% / 93% | 98% / 73% |
+| Recall, contrast 40, blur σ 1.5 / 2.5 px | 97.6% / 76% | 96.0% / 54% |
+| Recall, contrast 40, blur σ 1.5 px, 7 px squares | 94% | 89% |
+| Recall, full contrast, blur σ 2.5 px, 8 px squares | 88.2% | 86.6% |
+| Real stereo ChArUco set | | recall changes by at most 0.1 points |
 
-## Why Both Exist
+`thorough()` at 60 would lose 4% of the corners of the real set at 87 px squares, and 27 of 109
+on `small.png`. At 30 it returns 85 corners on `mid.png`; seven extras are caption letters with
+responses up to 180, which no safe threshold removes.
 
-ChESS samples a fixed ring around every candidate pixel. It is cheap and
-selective when the ring lands on a well-resolved chessboard corner. The
-same fixed support can become a poor match when:
+Repeat with `levels_on_the_test_images` in `tests/level_contract.rs` and `levels_report`.
 
-- the cells are smaller than about 7 px,
-- a ChArUco marker's border falls inside the ring,
-- blur flattens the alternating bright/dark pattern around the ring.
+## Noise peaks kept by `KeepCenterOfMass`
 
-Radon uses four ray sums through each candidate:
+calib-targets-rs runs at threshold 15 and gives some noise peaks a grid label. On 384 simulated
+boards (blur up to 3 px, noise σ up to 10) every labelled corner more than 3 px off was such a
+peak, never a misplaced true corner. Their number:
 
-```text
-R(x, y) = (max_alpha S_alpha - min_alpha S_alpha)^2
-```
+| | 2.1 | 2.2 | no-saddle peaks dropped | threshold 60 |
+|---|---|---|---|---|
+| no refiner | 86 | 86 | 86 | 7 |
+| SaddlePoint | 61 | 77 | 46 | 7 |
+| `upscale` 2 | 232 | 233 | 233 | 32 |
+| `upscale` 2, SaddlePoint | 241 | 228 | 245 | 32 |
 
-Those sums are computed from four summed-area tables, so the ray length
-does not add a per-pixel loop. The tradeoff is memory and setup cost:
-Radon builds SAT buffers and a dense response map before peak detection.
+Most noise converges under `upscale`, so dropping the peaks without a saddle does not help
+there; a mark on fallback corners would miss 63%. Threshold 60 loses no true corner without
+`upscale`. With it, 0.7% are lost, all at blur σ above 2 px, yet the grids label 98% of the
+corners instead of 81%.
 
-## Evidence In The Repository
+## Radon threshold
 
-The relevant tests are:
+The rays reach 2 input px, so the response falls to 0.31 of a sharp corner's at blur σ 1 px,
+0.11 at σ 1.5 and 0.03 at σ 2.5, and with the square of the contrast. One sharp corner in the
+frame removes everything below 0.28. On the real ChArUco set at 87 px squares 41% of the corners
+are lost this way; 55% of them have no response peak within 1 px either, so no threshold returns
+those. At 22 and 11 px the real recall is 98 and 99%.
 
-- [`crates/chess-corners-core/tests/radon_vs_chess.rs`](../../crates/chess-corners-core/tests/radon_vs_chess.rs)
-  — compares raw ChESS/Radon response paths on a synthetic
-  low-contrast, blurred board.
-- [`crates/chess-corners/tests/radon_pipeline.rs`](../../crates/chess-corners/tests/radon_pipeline.rs)
-  — verifies the public `Detector` facade routes the Radon strategy
-  end-to-end and returns descriptors in base-image coordinates.
+Alternatives, on 320 synthetic conditions (ChArUco 10–20 px, chessboards 4–8 px; blur σ 0–2.5,
+noise σ 0–10, uneven light, uneven blur, texture beside the board). The rule asked for 5 points
+more recall where it is below 90%, no condition with more false corners, and no other loss above
+0.5 points:
 
-The hostile fixture is intentionally narrow:
+| Alternative | Gain in recall | Why rejected |
+|---|---|---|
+| Strongest response of a neighbourhood as reference | +16 to +18 points | more false corners in 230 or more conditions, up to 5 per board corner beside texture |
+| The same, with tests for point symmetry and for the residual of the quadratic fit | +7.4 points, 36% fewer false corners overall | 16 conditions get more false corners, 6 of the 68 good ones lose more than 0.5 points (up to 7.7), the real set at 11 px loses 0.8 |
+| Its strictest variant | 3.7 points | below 5 points |
+| `ray_radius` 8 | real recall at 87 px from 59 to 75% | falls from 99 to 44% at 11 px |
 
-```text
-129x129 image, cell = 10 px,
-contrast = 108..138,
-Gaussian blur sigma = 2.5 px
-```
+## X-corner response, evaluated, not adopted
 
-The contract is relative: Radon must recover substantially more corners
-than the default ChESS path on that fixture, and it must recover at
-least 60% of the expected interior grid intersections. On a clean
-high-contrast fixture, both paths must recover most corners.
+A 3×3 blur, a 16-sample circular X score at a radius of about half a square, a 2×2 average,
+suppression and mean shift. Chessboards with squares of 3–8 px, lens blur σ 0.5–1.5, noise σ 0–5,
+match within 1 px:
 
-## X-Corner Response (Evaluated, Not Adopted)
+| Squares | X-corner | ChESS + SaddlePoint |
+|---|---|---|
+| 3–4 px | recall 49–95%, 4–33 false per frame, 0.33–0.62 px RMS | upscaled 2×: 88–100%, under 0.5 false, 0.06–0.09 px, same time |
+| 5 px | no false corners on the board outline | upscaled 2×: 2–7 false per frame there; `threshold` ≈ 150 or 3× upscaling avoids them |
+| 6–8 px | same recall | 0.03 px RMS, about a quarter of the time |
 
-A third low-resolution detector was evaluated (`ALGO-02`): a 3×3 blur, a
-16-sample circular X score at a fractional radius (≈ cell / 2), a 2×2
-average of the response to break pixel symmetry, NMS with a cluster
-filter, and mean-shift on the positive response.
+Real ChArUco frames reduced to squares of 4–6 px:
 
-On synthetic optical chessboards (cells 3–8 px, lens blur σ 0.5–1.5,
-noise σ 0–5, 1 px match tolerance, interior corners), it never beat the
-shipped configurations:
+| | X-corner | default Radon | Radon, `upscale` 2 |
+|---|---|---|---|
+| Found within 1 px | 81–88% | 64–73% | |
+| Found within 0.5 px | 67–76% | | 71–92% |
+| Time against default Radon | 0.7× | 1 | about 3.7× |
 
-- **Cells 3–4 px:** ChESS + `upscale: Fixed(2)` + SaddlePoint reached
-  88–100% recall, under 0.5 false positives per frame and 0.06–0.09 px
-  RMS. X-corner reached 49–95% recall, 4–33 false positives and
-  0.33–0.62 px RMS, at the same cost (about 1.1 ms on 160×160 px). These
-  ChESS runs refined and merged on the upscaled image. `merge_radius` now
-  counts input pixels, so 3 px cells need `merge_radius: 1.5`.
-- **Cells 6–8 px:** plain ChESS + SaddlePoint matched its recall at
-  0.03 px RMS and about a quarter of the time.
-- **Cells 5 px:** its only edge was zero false positives on the board
-  outline. ChESS + upscale×2 needs `threshold ≈ 150` (2–7 per frame, all
-  at half-cell offsets along the outer edge) or upscale×3 to match it.
-
-On real ChArUco frames box-downsampled to 4–6 px cells, it found more
-corners within 1 px than default Radon (81–88% vs 64–73%) at 0.7× the
-time, but at 1.6–1.9× Radon's RMS (0.33–0.37 px). SaddlePoint does not
-repair its mean-shift bias there. Within 0.5 px, Radon +
-`upscale: Fixed(2)` recovers more corners (71–92% vs 67–76%) at about
-3.7× the time.
-
-The response also needs its radius matched to the cell size: the default
-r = 3 gets 15% recall at 3 px cells. That is the same prior knowledge an
-upscale factor needs. It is a cheap loose-recall point, not a more
-accurate detector, so it was not adopted.
-
-## Configuration
-
-Switching strategies is explicit:
-
-```rust
-use chess_corners::{Detector, DetectorConfig};
-
-let cfg = DetectorConfig::radon();
-let mut detector = Detector::new(cfg)?;
-let corners = detector.detect(&img)?;
-```
-
-`DetectorConfig::radon_multiscale()` combines the Radon response with
-the same coarse-to-fine pyramid machinery as `DetectorConfig::fast()`.
-
-The two Radon fields most callers tune first are:
-
-- `image_upsample`: `1` uses the input grid; `2` bilinearly upsamples
-  before building SATs. Values above `2` are clamped by the core.
-- `ray_radius`: half-length of each ray in working-resolution pixels.
-
-`threshold` is an absolute response floor for ChESS and a fraction of the
-frame's maximum for Radon, because the squared ray-range response has no
-portable scale.
-
-## Core API
-
-The low-level Radon API lives in `chess_corners_core::detect::radon`:
-
-```rust
-use chess_corners_core::{
-    detect_peaks_from_radon, radon_response_u8,
-    RadonBuffers, RadonDetectorParams,
-};
-
-let mut buffers = RadonBuffers::new();
-let params = RadonDetectorParams::default();
-let response = radon_response_u8(&img_u8, width, height, &params, &mut buffers);
-let peaks = detect_peaks_from_radon(&response, &params);
-```
-
-Most applications should use the facade `Detector` API instead. The
-core functions are useful when you need response maps, custom filtering,
-or test fixtures around the detector internals.
+Its RMS there is 1.6–1.9× Radon's (0.33–0.37 px). The radius has to match the square size: the
+default of 3 has 15% recall on 3 px squares. To repeat the ChESS runs on 3 px squares, set
+`merge_radius: 1.5`. The X-corner code is not in the repository.

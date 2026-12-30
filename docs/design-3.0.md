@@ -82,7 +82,7 @@ So is everything deprecated in 2.x. [API-17]
 ## Order of work
 
 1. The checks in the table, on 2.x, in one experiment with the rule of each row.
-2. The covariance, about 7,500 lines. It touches the most files, so it goes first.
+2. The covariance, about 6,700 lines. It touches the most files, so it goes first.
 3. The config, in core, facade and bindings together, with the JSON schema and a new
    `cc_abi_version`.
 4. A migration page: old field, new field, one line each. An old JSON config must fail

@@ -12,6 +12,7 @@ Produces two figures:
 """
 from __future__ import annotations
 
+import argparse
 import math
 from pathlib import Path
 
@@ -148,6 +149,7 @@ def make_mode_comparison(out_path: Path) -> None:
 
 
 def main() -> None:
+    argparse.ArgumentParser(description=__doc__.splitlines()[0]).parse_args()
     out_dir = Path("book/src/img/bench")
     out_dir.mkdir(parents=True, exist_ok=True)
     make_fixture_grid(out_dir / "synth_grid.png")

@@ -1,58 +1,37 @@
 # Tools
 
-Helper scripts for regenerating the book/README figures, benchmarking, and
-research harnesses. None of them is required to use the Rust crates.
+Scripts that regenerate published figures and tables, check a release, measure speed, or repeat the
+evidence in [`docs/reference/`](../docs/reference/). None is needed to use the crates. From the
+repository root:
 
-Most Python scripts assume Python 3.10+ with NumPy, Matplotlib and OpenCV
-(`pip install -r tools/requirements.txt`); scripts that call the detector
-directly need the Python bindings
-(`(cd crates/chess-corners-py && maturin develop --release)`), and scripts
-that drive the CLI need it built first (`cargo build -p chess-corners --release`).
+```bash
+uv venv .venv && source .venv/bin/activate
+uv pip install -r tools/requirements.txt maturin
+maturin develop --release -m crates/chess-corners-py/Cargo.toml   # scripts that call the detector
+```
+
+Every script has `--help`; its docstring says what it reads and writes.
 
 | Path | Purpose |
 |------|---------|
-| `book/` | Part IX benchmark plots and fixture panels (`opencv_subpix_sweep.py`, `synth_examples.py`, `plot_benchmark.py`); see the book's §9.11. |
-| `render_book_overlays.py` (+ `plot_output.py`) | `book/src/img/{small,mid,large}_chess.png` detector overlays. |
-| `render_orientation_overlays.py` | Part VI orientation figures. |
-| `render_radon_saddle_overlay.py` | Part IV Radon figure. |
-| `render_uncertainty_overlays.py` | Part VIII uncertainty figures. |
-| `render_level_overlays.py` | Part II figure of what each level finds. |
-| `render_level_timings.py` | Writes a `levels_report` JSON to the run-time tables of the README, Part IX and the performance page. |
-| `render_readme_warp_overlays.py` | README warp overlay. |
-| `synthimages.py` | Synthetic chessboard dataset with ground truth (below). |
-| `detect.py` | Single-image overlay of the CLI's corners, optionally next to OpenCV Harris / `findChessboardCornersSB` (below). |
-| `perf/` | Criterion bench-regression gate and committed baseline; see `perf/README.md`. |
-| `profile.sh` | `cargo-flamegraph` / `samply` wrapper for hot-path profiling. |
-| `check_doc_versions.py` | Checks install-snippet versions in the docs against the workspace version (CI; `--fix` rewrites). |
-| `orientation_bench/` | Orientation-fit benchmark; see its README. |
-| `refiner_robustness/` | Uncertainty research: the `real_validation/` harness, the `synth.py` generator, its export for the core's evaluation tests (`export_uq24.py`) and the systematic-model fit (`fit_systematic.py`); results in `docs/reference/`. |
-| `detection/`, `plotting/` | Internal modules used by `detect.py` and `plot_output.py`. |
-
-## Synthetic dataset generation
-
-`synthimages.py` writes `dataset.json` (metadata + per-image ground truth
-`gt_corners_uv`) and rendered grayscale `images/000000.png`, …:
-
-```bash
-python3 tools/synthimages.py \
-  --out testdata/synthetic_sigma_3 \
-  --num 200 --seed 1 \
-  --inner 9 6 --square_size 0.03 --pps 90 \
-  --img_size 1280 960 --fx 1100 --fy 1100 \
-  --yaw 35 --pitch 30 --roll 15 \
-  --z_range 0.7 1.6 \
-  --noise_sigma 3.0 --blur_sigma 0.8 \
-  --gamma_range 0.9 1.2 --contrast_range 0.9 1.1 --brightness_range -10 10 \
-  --vignetting 0.15
-```
-
-## Single-image visualization
-
-```bash
-python3 tools/detect.py testdata/synthetic_sigma_3/images/000000.png \
-  --config config/chess_cli_config_example.json \
-  --harris --chessboard --pattern-size 9 6 \
-  --out /tmp/overlay.png
-```
-
-For details, check each script's docstring and `--help`.
+| `check_doc_versions.py` | Install-snippet versions in the docs against the workspace version (CI; `--fix` rewrites). |
+| `profile.sh` | `cargo-flamegraph` / `samply` wrapper for the hot paths. |
+| `perf/` | Criterion regression gate of `bench-gate.yml`; see its [README](perf/README.md). |
+| `render_level_timings.py` | Writes a `levels_report` JSON to the run-time tables of the README, book Part IX and the performance page. |
+| `render_book_overlays.py` | `{small,mid,large}_chess.png`: detector overlays of the test images. |
+| `render_level_overlays.py` | Part II: what each level finds. |
+| `render_radon_saddle_overlay.py` | Part IV: the saddle test of the Radon detector. |
+| `render_orientation_overlays.py` | Part VI: the orientation methods. |
+| `render_uncertainty_overlays.py` | Part VIII figures; its board renderer is used by the two scripts for Parts II and IV. |
+| `render_readme_warp_overlays.py` | The warp overlay of the README. |
+| `book/opencv_subpix_sweep.py` | Part IX: `cv2.cornerSubPix` on the fixture of the `bench_sweep` example. |
+| `book/synth_examples.py` | Part IX: samples of that fixture. |
+| `book/plot_benchmark.py` | Part IX: the accuracy and throughput plots. |
+| `refiner_robustness/synth.py` | Module: independent board generator with any lens blur, illumination and distortion. |
+| `refiner_robustness/export_uq24.py` | Exports its boards for the tests in `uncertainty_eval.rs`. |
+| `refiner_robustness/fit_systematic.py` | Fits the gain and spread tables of the position covariance. |
+| `refiner_robustness/real_validation/common.py` | Module: data layout and helpers of the scripts below, which need a private data set. |
+| `refiner_robustness/real_validation/{detect,calibrate,analyze}.py` | The three stages of the [real-data validation](../docs/reference/real-data-validation.md). |
+| `refiner_robustness/real_validation/levels.py` | Recall and run time of the presets on real images. |
+| `refiner_robustness/real_validation/fit_floor.py` | Fits the floor of the position covariance. |
+| `refiner_robustness/real_validation/ablation.py` | Scores simpler covariance models on the records of `uncertainty_eval.rs`. |

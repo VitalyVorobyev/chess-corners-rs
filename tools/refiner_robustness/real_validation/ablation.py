@@ -1,7 +1,6 @@
 """Systematic-model ablation (UQ-36), held-out floor (UQ-37) and the weighted
-calibration's sigma0 (UQ-38). Pre-registered criteria and results:
-docs/reference/uncertainty-model.md, "Systematic-model ablation and held-out
-floor".
+calibration's sigma0 (UQ-38). The outcome is in docs/DECISIONS.md, "The position
+covariance goes in 3.0".
 
 Inputs (all local, never committed):
 

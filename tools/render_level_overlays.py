@@ -16,6 +16,8 @@ Deterministic: fixed seed.
 """
 from __future__ import annotations
 
+import argparse
+
 import numpy as np
 from render_uncertainty_overlays import AQUA, BOOK_IMG, INK2, ORANGE, Board, lattice, plt, quantize
 
@@ -60,6 +62,7 @@ def is_found(corners: np.ndarray, detections: np.ndarray) -> np.ndarray:
 
 
 def main() -> None:
+    argparse.ArgumentParser(description=__doc__.splitlines()[0]).parse_args()
     scenes = [scene(square) for square in SQUARES_PX]
     fig, axes = plt.subplots(3, 3, figsize=(7.6, 8.3), layout="constrained")
     for row, (name, preset) in zip(axes, LEVELS):
