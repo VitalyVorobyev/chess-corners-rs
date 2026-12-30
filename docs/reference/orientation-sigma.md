@@ -37,7 +37,7 @@ constants fitted on `optical_chessboard` only and judged on `synth.py`):
 
 ## Method
 
-Harness: `crates/chess-corners/examples/orientation_sigma_study.rs`. For each
+For each
 true corner the default ChESS detector finds within 1 px (12 px from the
 border), it runs `fit_axes_at_point` for both methods **at the detected
 position** (no top-80 DiskFit cap) and records the undirected angle error
@@ -169,8 +169,8 @@ on the ring fallbacks) and therefore anti-ranks (Spearman −0.13); `b` puts bot
 
 ### Cost
 
-Per corner, release, one thread, noisy optical boards (`orientation_sigma_study
-cost`; the machine was loaded, so ±30%): RingFit 1.2–2.0 µs; DiskFit 1.2 µs
+Per corner, release, one thread, noisy optical boards (the machine was loaded,
+so ±30%): RingFit 1.2–2.0 µs; DiskFit 1.2 µs
 when the lazy gate skips the disk, 135–215 µs when it runs. `b` adds nothing
 to RingFit (the solver already holds \\((J^\top J)^{-1}\\) and the residual;
 it drops the table lookup). For DiskFit it is one Jacobian pass over the
@@ -203,9 +203,7 @@ note, no deprecation in 1.x):
 - Values stay radians, `π` stays the no-information value, and the field is
   still computed whenever orientation is on, independent of `Uncertainty`.
 
-Shipped in 2.0 as above. Since then the harness's `cur` column (CSV
-`fit_std_error`) reads the shipped value, which equals `b`; the tables
-here were measured on the 1.x values. The ring fit used to keep each
+Shipped in 2.0 as above; the tables here were measured on the 1.x values. The ring fit used to keep each
 standard error on its pre-canonicalisation axis, so on the 1–5% of
 corners where canonicalisation swaps the axes the two values were
 exchanged; 2.0 fixes that.
@@ -237,17 +235,3 @@ there.
 On the real set RingFit's axes are off by 2.9° median (p90 5.2°), DiskFit's
 own fit by 0.68°, and DiskFit's lazy gate returns the RingFit result for 61%
 of the corners. Separate accuracy task (`UQ-47`), not a σ question.
-
-## Reproduce
-
-```bash
-cargo run --release -p chess-corners --example orientation_sigma_study -- optical OUT/optical.csv
-python tools/orientation_sigma/gen_synth.py OUT/synth
-cargo run --release -p chess-corners --example orientation_sigma_study -- files OUT/synth/list.tsv OUT/synth.csv
-python tools/orientation_sigma/real.py <stereo_charuco root> OUT/real      # private data, aggregates only
-cargo run --release -p chess-corners --example orientation_sigma_study -- files OUT/real/list.tsv OUT/real.csv
-python tools/orientation_sigma/analyze.py OUT/optical.csv OUT/synth.csv OUT/real.csv --breakdown
-cargo run --release -p chess-corners --example orientation_sigma_study -- cost
-```
-
-`OUT` must be outside the repository or gitignored.

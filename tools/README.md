@@ -25,8 +25,7 @@ that drive the CLI need it built first (`cargo build -p chess-corners --release`
 | `profile.sh` | `cargo-flamegraph` / `samply` wrapper for hot-path profiling. |
 | `check_doc_versions.py` | Checks install-snippet versions in the docs against the workspace version (CI; `--fix` rewrites). |
 | `orientation_bench/` | Orientation-fit benchmark; see its README. |
-| `refiner_robustness/` | Refiner-robustness and uncertainty research harnesses; results in `docs/reference/`. |
-| `orientation_sigma/` | Orientation-σ study: `synth.py` grid and real-data truth for the `orientation_sigma_study` example, and the z / Spearman analysis; results in `docs/reference/orientation-sigma.md`. |
+| `refiner_robustness/` | Uncertainty research: the `real_validation/` harness, the `synth.py` generator, its export for the core's evaluation tests (`export_uq24.py`) and the systematic-model fit (`fit_systematic.py`); results in `docs/reference/`. |
 | `detection/`, `plotting/` | Internal modules used by `detect.py` and `plot_output.py`. |
 
 ## Synthetic dataset generation

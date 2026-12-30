@@ -8,9 +8,8 @@ re-centres its window is unbiased at its fixed point. This audit re-tests the
 ranking on an independent generator that breaks the symmetry, and on real
 calibration data.
 
-Scripts: `tools/refiner_robustness/` (`synth.py` generator, `estimators.py`,
-`run_synth.py`). Raw tables are written to `tools/refiner_robustness/out/`
-(gitignored). The real-data runner `run_real.py` and the one-off checks
+Generator: `tools/refiner_robustness/synth.py`. The estimator and sweep scripts
+are no longer in the tree (backlog archive, `SOLID-08`). The real-data runner `run_real.py` and the one-off checks
 `sanity.py` / `diag_forstner.py` were removed; recover them from git history
 at commit `1609850b6`.
 

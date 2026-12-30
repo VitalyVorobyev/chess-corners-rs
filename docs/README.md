@@ -45,7 +45,6 @@ docs/
     refiner-robustness.md    refiners beyond one synthetic generator
     real-data-validation.md  localizers on a real calibration set
     uncertainty-model.md     evidence for the shipped position covariance
-    asymmetry-term.md        an error term that was tested and not shipped
     orientation-sigma.md     what the per-axis orientation σ can be (UQ-06)
   process/           ← how we work
     review-workflow.md       release review pipeline
