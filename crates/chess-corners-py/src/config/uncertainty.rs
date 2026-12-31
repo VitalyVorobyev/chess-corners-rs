@@ -2,10 +2,10 @@
 #![allow(deprecated)]
 
 use chess_corners::{NoiseLevel as RsNoiseLevel, Uncertainty as RsUncertainty};
-use pyo3::exceptions::PyDeprecationWarning;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyType};
 
+use super::deprecated::warn;
 use super::parse::{
     accept_dict_or_bare_string, config_error, extract_float, reject_unknown_keys, require_dict,
     unknown_variant,
@@ -14,13 +14,11 @@ use super::parse::{
 /// Raise the `DeprecationWarning` of the position covariance and the noise
 /// estimate behind it, at the caller's line.
 pub(crate) fn warn_deprecated(py: Python<'_>) -> PyResult<()> {
-    PyErr::warn(
+    warn(
         py,
-        &py.get_type::<PyDeprecationWarning>(),
-        c"the position covariance and the noise estimate behind it are deprecated: they do not \
-          tell accurate corners from inaccurate ones; use one constant: the localization error \
-          of the saddle-point refiner is about 0.05 px per axis on real images",
-        1,
+        "the position covariance and the noise estimate behind it are deprecated: they do not \
+         tell accurate corners from inaccurate ones; use one constant: the localization error \
+         of the saddle-point refiner is about 0.05 px per axis on real images",
     )
 }
 

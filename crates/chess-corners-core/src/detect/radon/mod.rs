@@ -16,6 +16,9 @@
 //!   response map, including the response-map 3-point Gaussian
 //!   subpixel fit).
 
+// The whole detector is deprecated.
+#![allow(deprecated)]
+
 pub mod detect;
 pub(crate) mod primitives;
 pub mod response;

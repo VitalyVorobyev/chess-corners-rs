@@ -48,7 +48,6 @@ const COVARIANCE_GAPS =
 
 export function Inspector(p: InspectorProps) {
   const s = p.settings;
-  const chess = s.preset !== "radon";
   const propagated = s.uncertainty === "propagated";
   const noiseDeclined = propagated && s.noiseSigma === null && p.noiseEstimate === null;
 
@@ -90,7 +89,7 @@ export function Inspector(p: InspectorProps) {
                 annotation={
                   <InfoHint>
                     By the size of the squares in the image. Chessboard: Fast 14 px, Balanced 7 px, Thorough 5 px and more. ChArUco: 80, 40 and
-                    20 px and more; Radon for 10 to 20 px.
+                    20 px and more.
                   </InfoHint>
                 }
               >
@@ -101,7 +100,6 @@ export function Inspector(p: InspectorProps) {
                     { value: "fast", label: "Fast" },
                     { value: "balanced", label: "Balanced (default)" },
                     { value: "thorough", label: "Thorough" },
-                    { value: "radon", label: "Radon" },
                   ]}
                 />
               </Field>
@@ -119,12 +117,10 @@ export function Inspector(p: InspectorProps) {
                 />
               </Field>
               <Field
-                label={chess ? "Threshold" : "Relative threshold"}
+                label="Threshold"
                 annotation={
                   <InfoHint>
-                    {chess
-                      ? "Absolute response floor: corners are kept when their raw ChESS response exceeds this value."
-                      : "Fraction of the per-frame maximum Radon response."}
+                    Absolute response floor: corners are kept when their raw ChESS response exceeds this value.
                   </InfoHint>
                 }
                 as="group"
@@ -133,9 +129,9 @@ export function Inspector(p: InspectorProps) {
                   aria-label="Threshold"
                   value={s.threshold}
                   min={0}
-                  max={chess ? 200 : 0.5}
-                  step={chess ? 1 : 0.01}
-                  readout={chess ? s.threshold.toFixed(0) : s.threshold.toFixed(2)}
+                  max={200}
+                  step={1}
+                  readout={s.threshold.toFixed(0)}
                   onValueChange={(v) => p.onSettings({ threshold: v })}
                 />
               </Field>

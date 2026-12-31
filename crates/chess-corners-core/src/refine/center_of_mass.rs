@@ -42,6 +42,10 @@ const SYSTEMATIC: SystematicModel = SystematicModel {
 /// Controls the size of the weighted-centroid window. The centroid is
 /// computed over a `(2·radius+1)²` patch on the ChESS response map
 /// centered at the rounded seed position.
+#[deprecated(
+    since = "2.4.0",
+    note = "3.0 fixes its radius at 2: on real images no other value did better"
+)]
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]

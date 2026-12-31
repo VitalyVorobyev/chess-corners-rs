@@ -163,11 +163,9 @@ CASES = [
 
 
 def detect(img: np.ndarray) -> cc.Detections:
-    cfg = cc.DetectorConfig.chess().with_multiscale(
-        cc.MultiscaleConfig.pyramid_default()
-    ).with_refiner(cc.ImageRefiner.saddle_point())
-    cfg.orientation_method = cc.OrientationMethod.DISK_FIT
-    detector = cc.Detector(cfg)
+    detector = cc.Detector(
+        cc.DetectorConfig.balanced().with_orientation_method(cc.OrientationMethod.DISK_FIT)
+    )
     return detector.detect(np.ascontiguousarray(img))
 
 

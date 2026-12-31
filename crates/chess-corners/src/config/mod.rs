@@ -8,10 +8,14 @@ mod uncertainty;
 #[cfg(test)]
 mod tests;
 
-pub use chess::{ChessConfig, ChessRing, OnRefinerReject};
-pub use detection::{DetectionParams, DetectionStrategy, DetectorConfig};
+pub use chess::{ChessConfig, OnRefinerReject};
+pub use detection::{DetectionStrategy, DetectorConfig};
 pub use multiscale::MultiscaleConfig;
-pub use radon::RadonConfig;
 pub use refiner::ImageRefiner;
 #[allow(deprecated)]
-pub use uncertainty::{NoiseLevel, Uncertainty};
+pub use {
+    chess::ChessRing,
+    detection::DetectionParams,
+    radon::RadonConfig,
+    uncertainty::{NoiseLevel, Uncertainty},
+};

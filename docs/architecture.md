@@ -92,6 +92,8 @@ a corner on a canvas whose origin is the edge of the first pixel, add 0.5.
 | ChESS ring and suppression radii, pyramid `min_size` and `refinement_radius` | working image or level |
 | Radon radii | working image or level, times `image_upsample` |
 
+The Radon detector is deprecated.
+
 Two consequences. `upscale` halves the ring's footprint on the board but not the refiner
 window's. And Radon has a second, internal upsampling, independent of `upscale`.
 

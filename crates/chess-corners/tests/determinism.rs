@@ -17,6 +17,8 @@
 //! path has no reordering to guard against. Run via
 //! `cargo test -p chess-corners --features rayon` (or `--all-features`).
 
+// It covers the deprecated Radon detector too.
+#![allow(deprecated)]
 #![cfg(feature = "rayon")]
 
 use chess_corners::{CornerDescriptor, Detector, DetectorConfig};

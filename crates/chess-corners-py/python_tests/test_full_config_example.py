@@ -6,7 +6,12 @@ import sys
 import tempfile
 from pathlib import Path
 
+import pytest
+
 import chess_corners
+
+# The deprecated settings and the Radon detector keep working until 3.0.
+pytestmark = pytest.mark.filterwarnings("ignore:.* (is|are) deprecated:DeprecationWarning")
 
 
 EXAMPLE_PATH = (

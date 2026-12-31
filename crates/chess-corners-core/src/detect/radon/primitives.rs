@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use rayon::prelude::*;
 
 /// Subpixel peak-fitting mode.
+#[deprecated(since = "2.4.0", note = "it serves only the deprecated Radon detector")]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]

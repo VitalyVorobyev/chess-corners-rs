@@ -34,8 +34,6 @@ PRESETS = {
     "fast()": "fast",
     "balanced()": "balanced",
     "thorough()": "thorough",
-    "radon()": "radon+saddle_point",
-    "radon_multiscale()": "radon_multiscale+saddle_point",
 }
 
 

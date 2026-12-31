@@ -80,9 +80,8 @@ typedef uint32_t cc_strategy_t;
 /**
  * Image-refiner tag stored in `cc_config::refiner`.
  *
- * Each detector places its corners with its own subpixel localizer (the
- * ChESS center of mass, the Radon peak fit); an image refiner refines them
- * further on the input image, for either strategy. `cc_config::refiner_radius`
+ * The detector places its corners at the center of mass of its response; an
+ * image refiner refines them on the input image. `cc_config::refiner_radius`
  * sets its window; the rest of its tuning keeps the library defaults.
  */
 typedef uint32_t cc_image_refiner_t;
@@ -95,8 +94,8 @@ typedef uint32_t cc_orientation_method_t;
 /**
  * ChESS sampling-ring tag stored in `cc_config::chess_ring`.
  *
- * Applies to the ChESS strategy only; ignored when `strategy` is
- * `CC_STRATEGY_RADON`.
+ * Deprecated: 3.0 keeps the canonical ring only. For blurred boards lower the
+ * threshold instead.
  */
 typedef uint32_t cc_chess_ring_t;
 
@@ -104,7 +103,7 @@ typedef uint32_t cc_chess_ring_t;
  * Radon subpixel peak-fit tag stored in `cc_config::peak_fit`.
  *
  * Applies to the Radon strategy only; ignored when `strategy` is
- * `CC_STRATEGY_CHESS`.
+ * `CC_STRATEGY_CHESS`. Deprecated with it, see `CC_STRATEGY_RADON`.
  */
 typedef uint32_t cc_peak_fit_t;
 
@@ -137,12 +136,10 @@ typedef uint32_t cc_on_refiner_reject_t;
  * representable here except some that keep their library defaults: the
  * localizers' tuning, the saddle-point refiner's acceptance limits, and the
  * pyramid's minimum level size and refinement radius. A zero-initialised
- * `refiner` (`CC_IMAGE_REFINER_NONE`) keeps each detector's own localizer.
+ * `refiner` is `CC_IMAGE_REFINER_NONE`.
  *
- * Fields are grouped by applicability: `chess_ring` applies to the
- * ChESS strategy only, while `ray_radius` / `image_upsample` /
- * `response_blur_radius` / `peak_fit` apply to the Radon strategy only.
- * Fields that do not apply to the active `strategy` are ignored.
+ * Fields that do not apply to the active `strategy` are ignored. A field
+ * marked deprecated goes in 3.0; leave it at the value of the preset.
  */
 typedef struct cc_config {
   /**
@@ -157,16 +154,17 @@ typedef struct cc_config {
   float threshold;
   /**
    * Non-maximum-suppression half-radius in working-resolution pixels.
+   * Deprecated: 3.0 fixes it at 2.
    */
   uint32_t nms_radius;
   /**
    * Minimum positive-response neighbours required to accept a candidate:
    * at most the `(2·nms_radius + 1)² − 1` the window holds.
+   * Deprecated: 3.0 fixes it at 2.
    */
   uint32_t min_cluster_size;
   /**
-   * One of the `CC_IMAGE_REFINER_*` constants. Applies to either
-   * strategy.
+   * One of the `CC_IMAGE_REFINER_*` constants.
    */
   cc_image_refiner_t refiner;
   /**
@@ -176,13 +174,14 @@ typedef struct cc_config {
   /**
    * `0` runs single-scale detection; any non-zero value enables
    * coarse-to-fine detection on a pyramid of `pyramid_levels` levels.
+   * Start from `cc_config_fast()`, which has it on with two levels.
    */
   uint32_t multiscale;
   /**
    * Cross-level duplicate-suppression radius in base-image pixels.
    * After coarse-level seeds are refined into the base image, refined
    * positions within this radius are merged into one output corner.
-   * Finite and `>= 0`; `0` turns merging off.
+   * Finite and `>= 0`; `0` turns merging off. Deprecated: 3.0 fixes it at 3 px.
    */
   float merge_radius;
   /**
@@ -195,29 +194,32 @@ typedef struct cc_config {
   uint32_t upscale_factor;
   /**
    * One of the `CC_CHESS_RING_*` constants. Applies to the ChESS
-   * strategy only; ignored for Radon.
+   * strategy only. Deprecated, see `cc_chess_ring_t`.
    */
   cc_chess_ring_t chess_ring;
   /**
    * Radon ray half-length in working-resolution pixels (ray has
    * `2·ray_radius + 1` samples). Applies to the Radon strategy only;
    * ignored for ChESS. Clamped to at least `1` by the core detector.
+   * Deprecated, see `CC_STRATEGY_RADON`.
    */
   uint32_t ray_radius;
   /**
    * Radon image-level supersampling factor applied before ray
    * integration (`1` or `2`). Applies to the Radon strategy only;
-   * ignored for ChESS. Values `≥ 3` are clamped to `2`.
+   * ignored for ChESS. Values `≥ 3` are clamped to `2`. Deprecated, see
+   * `CC_STRATEGY_RADON`.
    */
   uint32_t image_upsample;
   /**
    * Half-size of the box blur applied to the Radon response map (`0`
    * disables it). Applies to the Radon strategy only; ignored for ChESS.
+   * Deprecated, see `CC_STRATEGY_RADON`.
    */
   uint32_t response_blur_radius;
   /**
    * One of the `CC_PEAK_FIT_*` constants. Applies to the Radon strategy
-   * only; ignored for ChESS.
+   * only; ignored for ChESS. Deprecated, see `CC_STRATEGY_RADON`.
    */
   cc_peak_fit_t peak_fit;
   /**
@@ -257,7 +259,7 @@ typedef struct cc_config {
    * preset (three for ChESS, two for Radon). Each level halves the
    * resolution, and detection starts on the smallest; levels whose shorter
    * side would fall below 128 px are left out. `1` and values above `255`
-   * are `CC_ERR_INVALID_CONFIG`.
+   * are `CC_ERR_INVALID_CONFIG`. Deprecated: 3.0 fixes it at 2.
    */
   uint32_t pyramid_levels;
   /**
@@ -396,21 +398,22 @@ typedef struct cc_result {
 #define CC_STRATEGY_CHESS 0
 
 /**
- * Whole-image Radon detector.
+ * Whole-image Radon detector. Deprecated: use `cc_config_thorough()`;
+ * <https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#213-replacing-the-radon-detector>
+ * says what to set for small squares.
  */
 #define CC_STRATEGY_RADON 1
 
 /**
- * No image refiner (the zero-initialised value): each detector keeps its own
- * localizer.
+ * No image refiner (the zero-initialised value).
  */
 #define CC_IMAGE_REFINER_NONE 0
 
 /**
- * Saddle-point refiner. Under ChESS it replaces the center of mass, starts
+ * Saddle-point refiner. It replaces the center of mass, starts
  * from the integer peak and drops a corner it rejects (unless
- * `cc_config::on_refiner_reject` keeps it); under Radon it
- * starts from the peak fit, and a corner whose refinement does not
+ * `cc_config::on_refiner_reject` keeps it). Under the deprecated
+ * `CC_STRATEGY_RADON` it starts from the peak fit, and a corner whose refinement does not
  * converge keeps its peak-fit position and covariance.
  */
 #define CC_IMAGE_REFINER_SADDLE_POINT 1
@@ -456,7 +459,7 @@ typedef struct cc_result {
 
 /**
  * Radius-10 ring: a larger support window that samples farther from
- * the candidate centre.
+ * the candidate centre. Deprecated, see `cc_chess_ring_t`.
  */
 #define CC_CHESS_RING_BROAD 1
 
@@ -495,8 +498,8 @@ extern "C" {
 struct cc_config cc_config_default(void);
 
 /**
- * ChESS seeded at half resolution: the fastest level, for chessboard squares
- * of 14 px and more, ChArUco squares of 80 px and more. See
+ * ChESS seeded at half resolution: the fastest level on large images, for
+ * chessboard squares of 14 px and more, ChArUco squares of 80 px and more. See
  * <https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-which-config-do-i-need>
  */
 struct cc_config cc_config_fast(void);
@@ -523,21 +526,24 @@ struct cc_config cc_config_chess(void);
  * Three-level coarse-to-fine ChESS preset without an image refiner.
  *
  * Deprecated: use `cc_config_balanced()`, or `cc_config_fast()` for
- * chessboards with squares of 14 px or more. To keep this exact configuration,
- * set `multiscale = 1` in `cc_config_chess()`.
+ * chessboards with squares of 14 px or more.
  */
 struct cc_config cc_config_chess_multiscale(void);
 
 /**
- * Radon detector, for ChArUco squares of 10 to 20 px and for small, badly
- * blurred chessboard squares. Slow.
+ * Radon detector.
+ *
+ * Deprecated: use `cc_config_thorough()`, see `CC_STRATEGY_RADON`.
  */
+CC_DEPRECATED("use cc_config_thorough(); see CC_STRATEGY_RADON")
 struct cc_config cc_config_radon(void);
 
 /**
- * Radon seeded at half resolution: faster than `cc_config_radon()`, for
- * chessboard squares of 8 px and more.
+ * Radon seeded at half resolution.
+ *
+ * Deprecated: use `cc_config_thorough()`, see `CC_STRATEGY_RADON`.
  */
+CC_DEPRECATED("use cc_config_thorough(); see CC_STRATEGY_RADON")
 struct cc_config cc_config_radon_multiscale(void);
 
 /**

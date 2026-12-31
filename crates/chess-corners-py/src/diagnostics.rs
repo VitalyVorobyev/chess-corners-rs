@@ -4,6 +4,15 @@ use chess_corners::diagnostics as rs;
 use numpy::{ndarray::Array2, IntoPyArray, PyArray2};
 use pyo3::prelude::*;
 
+use crate::config::deprecated::warn;
+
+fn warn_radon_count(py: Python<'_>, name: &str) -> PyResult<()> {
+    warn(
+        py,
+        &format!("{name} is deprecated: only the deprecated Radon detector counts it"),
+    )
+}
+
 /// What one detection did, stage by stage. `print()` it.
 #[pyclass(module = "chess_corners", frozen)]
 pub struct DetectionReport(pub(crate) rs::DetectionReport);
@@ -83,9 +92,13 @@ impl SearchReport {
         self.0.removed_isolated
     }
 
+    /// Deprecated: only the Radon detector counts it. Reading it raises a
+    /// `DeprecationWarning`.
     #[getter]
-    fn removed_not_saddle(&self) -> usize {
-        self.0.removed_not_saddle
+    #[allow(deprecated)]
+    fn removed_not_saddle(&self, py: Python<'_>) -> PyResult<usize> {
+        warn_radon_count(py, "removed_not_saddle")?;
+        Ok(self.0.removed_not_saddle)
     }
 
     #[getter]
@@ -93,9 +106,13 @@ impl SearchReport {
         self.0.removed_by_refiner
     }
 
+    /// Deprecated: only the Radon detector counts it. Reading it raises a
+    /// `DeprecationWarning`.
     #[getter]
-    fn removed_below_frame_threshold(&self) -> usize {
-        self.0.removed_below_frame_threshold
+    #[allow(deprecated)]
+    fn removed_below_frame_threshold(&self, py: Python<'_>) -> PyResult<usize> {
+        warn_radon_count(py, "removed_below_frame_threshold")?;
+        Ok(self.0.removed_below_frame_threshold)
     }
 
     #[getter]

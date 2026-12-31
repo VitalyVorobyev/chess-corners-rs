@@ -14,6 +14,9 @@
 //! `detect_peaks_from_response_with_refine_radius` is a stage-level entry
 //! point re-exported from the `chess-corners-core` crate root.
 
+// It varies the deprecated `nms_radius`: the search has to stay fast for the Radon detector's 4.
+#![allow(deprecated)]
+
 use chess_corners_core::{
     chess_response_u8, detect_peaks_from_response_with_refine_radius, ChessParams,
 };

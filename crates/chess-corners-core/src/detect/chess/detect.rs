@@ -1,4 +1,7 @@
 //! Corner detection utilities built on top of the dense ChESS response map.
+// The settings that become constants keep working until 3.0.
+#![allow(deprecated)]
+
 use super::response::chess_response_u8;
 use crate::detect::{count_positive_neighbors, is_local_max, Corner, CornerDescriptor, RejectSink};
 use crate::imageview::ImageView;
@@ -483,7 +486,6 @@ mod tests {
 
     /// Covariance-reporting refiners for the non-convergence tests: the
     /// saddle-point image refiner and the center-of-mass fallback.
-    #[allow(deprecated)]
     fn reporting_refiners() -> (Refiner, Refiner) {
         use crate::refine::RefinerKind;
         let saddle = Refiner::from_kind(RefinerKind::SaddlePoint(Default::default()));

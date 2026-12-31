@@ -1,10 +1,12 @@
 //! Inputs at the edge of the supported range: images too small for a
 //! pyramid or for one detector support, and ROIs far outside the image.
 
+// It covers the deprecated Radon detector and settings too.
+#![allow(deprecated)]
+
 use std::path::PathBuf;
 
 use chess_corners::diagnostics::chess_response_u8;
-#[allow(deprecated)]
 use chess_corners::{
     CornerDescriptor, Detector, DetectorConfig, ImageRefiner, MultiscaleConfig, Roi, Uncertainty,
     UpscaleConfig,
@@ -61,7 +63,6 @@ fn multiscale_on_a_short_image_equals_single_scale() {
 /// An image smaller than the detector's support has no corners; it is not
 /// an error.
 #[test]
-#[allow(deprecated)]
 fn tiny_images_have_no_corners() {
     for (name, preset) in presets() {
         for cfg in [

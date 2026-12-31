@@ -1,6 +1,8 @@
 //! `#[wasm_bindgen]` wrapper for the top-level `DetectorConfig`.
 
-#[allow(deprecated)]
+// The bindings offer the Radon detector and the deprecated settings until 3.0.
+#![allow(deprecated)]
+
 use chess_corners::Uncertainty as RsUncertainty;
 use chess_corners::{
     DetectorConfig as RsDetectorConfig, ImageRefiner as RsImageRefiner,
@@ -26,8 +28,7 @@ use super::{cell, Cell, ChessRing, OrientationMethod, PeakFitMode};
 /// Build one with a preset and tweak only the fields you need:
 /// `DetectorConfig.fast()`, `.balanced()` (the default) and `.thorough()` are
 /// the ChESS detector at three speed/accuracy levels, `.chess()` is that
-/// detector without an image refiner, and `.radon()` / `.radonMultiscale()`
-/// are the Radon detector.
+/// detector without an image refiner.
 #[non_exhaustive]
 #[wasm_bindgen]
 #[derive(Clone, Debug)]
@@ -39,7 +40,6 @@ pub struct DetectorConfig {
     upscale: UpscaleConfig,
     orientation_method: Cell<Option<RsOrientationMethod>>,
     merge_radius: Cell<f32>,
-    #[allow(deprecated)]
     uncertainty: Cell<RsUncertainty>,
     refiner: Cell<Option<RsImageRefiner>>,
 }
@@ -49,7 +49,6 @@ impl DetectorConfig {
         Self::from_value(value)
     }
 
-    #[allow(deprecated)]
     fn from_value(value: RsDetectorConfig) -> Self {
         Self {
             strategy: DetectionStrategy::from_value(value.strategy),
@@ -88,7 +87,6 @@ impl DetectorConfig {
 
     /// Snapshot the current state into the Rust facade
     /// [`RsDetectorConfig`] for hand-off to the detector.
-    #[allow(deprecated)]
     pub(crate) fn snapshot(&self) -> RsDetectorConfig {
         let mut cfg = RsDetectorConfig::default();
         cfg.strategy = self.strategy.snapshot();
@@ -113,8 +111,8 @@ impl DetectorConfig {
         Self::from_value(RsDetectorConfig::default())
     }
 
-    /// ChESS seeded at half resolution: the fastest level, for chessboard
-    /// squares of 14 px and more, ChArUco squares of 80 px and more. See
+    /// ChESS seeded at half resolution: the fastest level on large images, for
+    /// chessboard squares of 14 px and more, ChArUco squares of 80 px and more. See
     /// <https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-which-config-do-i-need>.
     /// JS: `DetectorConfig.fast()`.
     pub fn fast() -> Self {
@@ -146,23 +144,28 @@ impl DetectorConfig {
     /// JS: `DetectorConfig.chessMultiscale()`.
     ///
     /// @deprecated Use `DetectorConfig.balanced()`, or `DetectorConfig.fast()`
-    /// for chessboards with squares of 14 px or more. To keep this exact config, use
-    /// `DetectorConfig.chess().withMultiscale(MultiscaleConfig.pyramidDefault())`.
+    /// for chessboards with squares of 14 px or more.
     #[wasm_bindgen(js_name = chessMultiscale)]
     pub fn chess_multiscale() -> Self {
         Self::chess().with_multiscale(&MultiscaleConfig::pyramid_default())
     }
 
-    /// Radon detector, for ChArUco squares of 10 to 20 px and for small, badly
-    /// blurred chessboard squares. Slow. Its `threshold` is a fraction of the
-    /// frame's maximum response.
+    /// Radon detector. Its `threshold` is a fraction of the frame's maximum
+    /// response.
     /// JS: `DetectorConfig.radon()`.
+    ///
+    /// @deprecated Use `DetectorConfig.thorough()`.
+    /// <https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#213-replacing-the-radon-detector>
+    /// says what to set for small squares.
     pub fn radon() -> Self {
         Self::from_value(RsDetectorConfig::radon())
     }
 
-    /// Radon seeded at half resolution: faster than `radon()`, for chessboard
-    /// squares of 8 px and more. JS: `DetectorConfig.radonMultiscale()`.
+    /// Radon seeded at half resolution. JS: `DetectorConfig.radonMultiscale()`.
+    ///
+    /// @deprecated Use `DetectorConfig.thorough()`.
+    /// <https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#213-replacing-the-radon-detector>
+    /// says what to set for small squares.
     #[wasm_bindgen(js_name = radonMultiscale)]
     pub fn radon_multiscale() -> Self {
         Self::from_value(RsDetectorConfig::radon_multiscale())
@@ -205,7 +208,7 @@ impl DetectorConfig {
     // ---- Chainable builder methods ----
 
     /// Return a copy of this config with the threshold replaced.
-    /// JS: `cfg.withThreshold(0.15)`.
+    /// JS: `cfg.withThreshold(100)`.
     #[wasm_bindgen(js_name = withThreshold)]
     pub fn with_threshold(&self, threshold: f32) -> Self {
         let mut out = self.deep_clone();
@@ -214,7 +217,7 @@ impl DetectorConfig {
     }
 
     /// Return a copy of this config with the multiscale setting replaced.
-    /// JS: `cfg.withMultiscale(MultiscaleConfig.pyramidDefault())`.
+    /// JS: `cfg.withMultiscale(MultiscaleConfig.singleScale())`.
     #[wasm_bindgen(js_name = withMultiscale)]
     pub fn with_multiscale(&self, multiscale: &MultiscaleConfig) -> Self {
         let mut out = self.deep_clone();
@@ -252,6 +255,8 @@ impl DetectorConfig {
 
     /// Return a copy of this config with the merge radius replaced.
     /// JS: `cfg.withMergeRadius(5.0)`.
+    ///
+    /// @deprecated 3.0 fixes it at 3 px: on real images no other value did better.
     #[wasm_bindgen(js_name = withMergeRadius)]
     pub fn with_merge_radius(&self, radius: f32) -> Self {
         let mut out = self.deep_clone();
@@ -275,9 +280,7 @@ impl DetectorConfig {
         out
     }
 
-    /// Return a copy of this config with the image refiner replaced. The
-    /// refiner is independent of the detection strategy and survives
-    /// strategy switches.
+    /// Return a copy of this config with the image refiner replaced.
     /// JS: `cfg.withRefiner(ImageRefiner.saddlePoint())`.
     #[wasm_bindgen(js_name = withRefiner)]
     pub fn with_refiner(&self, refiner: &ImageRefiner) -> Self {
@@ -286,8 +289,8 @@ impl DetectorConfig {
         out
     }
 
-    /// Return a copy of this config with no image refiner: each detector
-    /// keeps its own subpixel localizer. JS: `cfg.withoutRefiner()`.
+    /// Return a copy of this config with no image refiner: corners stay
+    /// at the center of mass of the detector response. JS: `cfg.withoutRefiner()`.
     #[wasm_bindgen(js_name = withoutRefiner)]
     pub fn without_refiner(&self) -> Self {
         let out = self.deep_clone();
@@ -301,12 +304,11 @@ impl DetectorConfig {
     /// Accepted keys (all optional):
     /// - `ring`: `ChessRing`
     ///
-    /// The center-of-mass radius is set through
-    /// `cfg.strategy.chess.centerOfMass.radius`; the shared NMS / clustering
-    /// knobs through [`Self::with_detection`].
-    ///
     /// Unknown keys throw `Error("unexpected option: '<key>'")`.
     /// JS: `cfg.withChess({ ring: ChessRing.Broad })`.
+    ///
+    /// @deprecated Its one option, `ring`, goes: 3.0 keeps the canonical ring only.
+    /// Set `cfg.strategy.chess.onRefinerReject` directly.
     #[wasm_bindgen(js_name = withChess)]
     pub fn with_chess(&self, opts: &js_sys::Object) -> Result<DetectorConfig, JsValue> {
         let mut out = self.deep_clone();
@@ -353,6 +355,10 @@ impl DetectorConfig {
     ///
     /// Unknown keys throw `Error("unexpected option: '<key>'")`.
     /// JS: `cfg.withRadon({ rayRadius: 6, imageUpsample: 2, responseBlurRadius: 1, peakFit: PeakFitMode.Gaussian })`.
+    ///
+    /// @deprecated Use `DetectorConfig.thorough()`.
+    /// <https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#213-replacing-the-radon-detector>
+    /// says what to set for small squares.
     #[wasm_bindgen(js_name = withRadon)]
     pub fn with_radon(&self, opts: &js_sys::Object) -> Result<DetectorConfig, JsValue> {
         let mut out = self.deep_clone();
@@ -416,6 +422,9 @@ impl DetectorConfig {
     ///
     /// Unknown keys throw `Error("unexpected option: '<key>'")`.
     /// JS: `cfg.withDetection({ nmsRadius: 4, minClusterSize: 2 })`.
+    ///
+    /// @deprecated 3.0 fixes `nmsRadius` and `minClusterSize` at 2: on real images no
+    /// other values did better.
     #[wasm_bindgen(js_name = withDetection)]
     pub fn with_detection(&self, opts: &js_sys::Object) -> Result<DetectorConfig, JsValue> {
         let out = self.deep_clone();
@@ -469,7 +478,10 @@ impl DetectorConfig {
 
     /// Shared NMS / clustering thresholds. Returns a wrapper backed by
     /// the same cells as the parent; edits propagate without a
-    /// round-trip. Honoured by both ChESS and Radon strategies.
+    /// round-trip.
+    ///
+    /// @deprecated 3.0 fixes `nmsRadius` and `minClusterSize` at 2: on real images no
+    /// other values did better.
     #[wasm_bindgen(getter)]
     pub fn detection(&self) -> DetectionParams {
         self.detection.clone()
@@ -481,8 +493,7 @@ impl DetectorConfig {
 
     /// Coarse-to-fine multiscale configuration. Returns a wrapper
     /// backed by the same cells as the parent; edits propagate
-    /// without a round-trip. Honoured by both ChESS and Radon
-    /// strategies.
+    /// without a round-trip.
     #[wasm_bindgen(getter)]
     pub fn multiscale(&self) -> MultiscaleConfig {
         self.multiscale.clone()
@@ -511,6 +522,9 @@ impl DetectorConfig {
         *self.orientation_method.borrow_mut() = v.map(Into::into);
     }
 
+    /// Duplicate-suppression radius in pixels.
+    ///
+    /// @deprecated 3.0 fixes it at 3 px: on real images no other value did better.
     #[wasm_bindgen(getter, js_name = mergeRadius)]
     pub fn merge_radius(&self) -> f32 {
         *self.merge_radius.borrow()
@@ -539,9 +553,8 @@ impl DetectorConfig {
         *self.uncertainty.borrow_mut() = v.snapshot();
     }
 
-    /// Optional image refiner, or `undefined` when each detector keeps its
-    /// own subpixel localizer (the default). Independent of the detection
-    /// strategy. JSON: `"refiner": null` or `{"saddle_point": {...}}`. Set
+    /// Optional image refiner, or `undefined` when corners stay at the
+    /// center of mass of the detector response. JSON: `"refiner": null` or `{"saddle_point": {...}}`. Set
     /// it with `withRefiner` / `withoutRefiner`.
     #[wasm_bindgen(getter)]
     pub fn refiner(&self) -> Result<Option<ImageRefiner>, JsError> {

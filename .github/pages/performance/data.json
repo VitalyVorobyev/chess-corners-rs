@@ -523,34 +523,6 @@
           "median_ms": 25.962,
           "corners": 588
         }
-      },
-      "radon()": {
-        "small.png": {
-          "median_ms": 10.4991,
-          "corners": 72
-        },
-        "mid.png": {
-          "median_ms": 17.2733,
-          "corners": 77
-        },
-        "large.png": {
-          "median_ms": 87.018,
-          "corners": 279
-        }
-      },
-      "radon_multiscale()": {
-        "small.png": {
-          "median_ms": 4.109,
-          "corners": 61
-        },
-        "mid.png": {
-          "median_ms": 7.9289,
-          "corners": 77
-        },
-        "large.png": {
-          "median_ms": 27.674,
-          "corners": 279
-        }
       }
     }
   }

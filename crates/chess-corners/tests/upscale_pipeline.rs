@@ -1,5 +1,8 @@
 //! Integration tests for the optional pre-pipeline upscaling stage.
 
+// It covers the deprecated Radon detector and settings too.
+#![allow(deprecated)]
+
 use chess_corners::{
     ChessError, CornerDescriptor, Detector, DetectorConfig, ImageRefiner, MultiscaleConfig,
     OnRefinerReject, SaddlePointConfig, UpscaleConfig,

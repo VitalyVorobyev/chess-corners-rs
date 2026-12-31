@@ -18,6 +18,9 @@
 //!                [--iters N]
 //! ```
 
+// It profiles the deprecated Radon detector and three-level pyramid.
+#![allow(deprecated)]
+
 use chess_corners::{Detector, DetectorConfig, ImageRefiner, MultiscaleConfig};
 use image::ImageReader;
 use std::env;

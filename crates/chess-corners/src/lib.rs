@@ -1,25 +1,18 @@
 #![warn(missing_docs)]
-//! Ergonomic ChESS / Radon corner-detector facade over
-//! `chess-corners-core`.
+//! Ergonomic chessboard-corner detector over `chess-corners-core`.
 //!
 //! # Overview
 //!
-//! This crate is the high-level entry point for two chessboard-corner
-//! detectors that share the same output surface:
-//!
-//! - **ChESS** (Chess-board Extraction by Subtraction and Summation)
-//!   — a dense ring-difference response with NMS and a center-of-mass
-//!   subpixel localizer. This is the default path and the faster detector.
-//! - **Radon** — a whole-image Duda-Frese accumulator that scores
-//!   corners by summing ray intensities through each pixel. It finds
-//!   corners on squares too small for the ChESS ring, at a much higher
-//!   cost. Its peaks are placed by a 3-point fit of the response map.
+//! This crate is the high-level entry point. It finds corners with **ChESS**
+//! (Chess-board Extraction by Subtraction and Summation), a dense
+//! ring-difference response with non-maximum suppression and a
+//! center-of-mass subpixel localizer.
 //!
 //! An optional image refiner ([`ImageRefiner`], set on
-//! [`DetectorConfig::refiner`]) refines the corners of either detector on
-//! the input image. Every preset but [`DetectorConfig::chess`] sets it.
+//! [`DetectorConfig::refiner`]) then places each corner on the input image.
+//! Every preset but [`DetectorConfig::chess`] sets it.
 //!
-//! The [`Detector`] struct ties together the active strategy, the
+//! The [`Detector`] struct ties together the detector, the
 //! orientation fit, and the multiscale / upscale scratch buffers
 //! behind a single `detect` call. It returns subpixel
 //! [`CornerDescriptor`] values in full-resolution input coordinates.
@@ -28,8 +21,11 @@
 //! [`DetectorConfig::thorough`], optionally tweak its fields, build a
 //! [`Detector`], and call [`Detector::detect`]. [Which config do I
 //! need?](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-which-config-do-i-need)
-//! lists the common cases. [`DetectorConfig::radon`] and
-//! [`DetectorConfig::radon_multiscale`] select the Radon detector.
+//! lists the common cases.
+//!
+//! A second detector, Radon, is deprecated; [Replacing the Radon
+//! detector](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#213-replacing-the-radon-detector)
+//! says what to use instead.
 //!
 //! Building a [`Detector`] once and calling [`Detector::detect`] in a
 //! loop reuses the pyramid, response, and upscale scratch buffers
@@ -92,29 +88,6 @@
 //! # Ok::<(), chess_corners::ChessError>(())
 //! ```
 //!
-//! ## Radon strategy
-//!
-//! The strategy lives inside [`DetectorConfig::strategy`]; pick a Radon
-//! preset to get sensible defaults:
-//!
-//! ```
-//! use chess_corners::{Detector, DetectorConfig};
-//!
-//! let mut img = vec![0u8; 128 * 128];
-//! for y in 0..128 {
-//!     for x in 0..128 {
-//!         if ((x / 16) + (y / 16)) % 2 == 0 {
-//!             img[y * 128 + x] = 255;
-//!         }
-//!     }
-//! }
-//!
-//! let mut detector = Detector::new(DetectorConfig::radon())?;
-//! let corners = detector.detect_u8(&img, 128, 128)?;
-//! assert!(!corners.is_empty());
-//! # Ok::<(), chess_corners::ChessError>(())
-//! ```
-//!
 //! ## Python and JavaScript bindings
 //!
 //! The workspace also ships bindings that wrap this facade:
@@ -133,21 +106,14 @@
 //!
 //! # Configuration
 //!
-//! [`DetectorConfig`] is strategy-typed: the [`DetectorConfig::strategy`]
-//! field is a [`DetectionStrategy`] enum carrying either a
-//! [`ChessConfig`] (detector ring, center-of-mass localizer) or a
-//! [`RadonConfig`] (whole-image Duda-Frese parameters, peak fit). The
-//! optional image refiner ([`DetectorConfig::refiner`]) applies to either
-//! strategy. Acceptance is a single
-//! [`threshold`](DetectorConfig::threshold) number — read as an absolute
-//! response floor by ChESS and as a fraction of the per-frame maximum by
-//! Radon. [`MultiscaleConfig`] and [`UpscaleConfig`] live at the top level
-//! and apply to both strategies. The detector translates this into
-//! lower-level parameter structs internally. To drive those stages
-//! yourself, lower a config with [`DetectorConfig::chess_params`] or
-//! [`DetectorConfig::radon_detector_params`] and call the stage
-//! functions of the `chess-corners-core` crate, which you add as a
-//! dependency of your own.
+//! Start from a preset and change what your images need: the acceptance
+//! [`threshold`](DetectorConfig::threshold), the factor of
+//! [`upscale`](DetectorConfig::upscale), the
+//! [`refiner`](DetectorConfig::refiner) and its radius, and the
+//! [`orientation_method`](DetectorConfig::orientation_method). To drive the
+//! stages yourself, lower a config with [`DetectorConfig::chess_params`] and
+//! call the stage functions of the `chess-corners-core` crate, which you add
+//! as a dependency of your own.
 //!
 //! When corners are missing or there are too many,
 //! [`Detector::diagnostics`] reports what each stage of a detection
@@ -207,16 +173,14 @@ mod upscale;
 // configuration and result types, and errors. Diagnostic outputs are reachable via [`diagnostics`];
 // the pipeline stages and deeper internals via a direct `chess-corners-core` dependency.
 pub use crate::config::{
-    ChessConfig, ChessRing, DetectionParams, DetectionStrategy, DetectorConfig, ImageRefiner,
-    MultiscaleConfig, OnRefinerReject, RadonConfig,
+    ChessConfig, DetectionStrategy, DetectorConfig, ImageRefiner, MultiscaleConfig, OnRefinerReject,
 };
 pub use crate::error::ChessError;
 
 // Optional pre-pipeline integer upscaling, applied by [`Detector`].
 pub use crate::upscale::{UpscaleConfig, UpscaleError};
 pub use chess_corners_core::{
-    AxisEstimate, CenterOfMassConfig, CornerDescriptor, OrientationMethod, PeakFitMode, Roi,
-    SaddlePointConfig,
+    AxisEstimate, CornerDescriptor, OrientationMethod, Roi, SaddlePointConfig,
 };
 
 // Primary detector entry point.
@@ -225,9 +189,9 @@ pub use crate::detector::Detector;
 // Re-exporting a deprecated item counts as using it.
 #[allow(deprecated)]
 pub use crate::{
-    config::{NoiseLevel, Uncertainty},
+    config::{ChessRing, DetectionParams, NoiseLevel, RadonConfig, Uncertainty},
     deprecated::{rescale_descriptors_to_input, upscale_bilinear_u8, UpscaleBuffers},
     noise::estimate_noise_sigma_u8,
 };
 #[allow(deprecated)]
-pub use chess_corners_core::PositionCovariance;
+pub use chess_corners_core::{CenterOfMassConfig, PeakFitMode, PositionCovariance};

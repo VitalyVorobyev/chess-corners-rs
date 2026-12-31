@@ -91,8 +91,8 @@ import init, { ChessDetector, DetectorConfig } from '@vitavision/chess-corners';
 
 await init();
 
-// The fastest level, for chessboard squares of 14 px and more (ChArUco: 80 px),
-// without the axes. Drop withoutOrientation() if you use them.
+// Seeded at half resolution, which saves time on large frames, for chessboard
+// squares of 14 px and more (ChArUco: 80 px), and without the axes. Drop withoutOrientation() if you use them.
 const cfg = DetectorConfig.fast().withoutOrientation();
 const detector = ChessDetector.withConfig(cfg);
 
@@ -147,15 +147,15 @@ The book [reads two reports line by line](https://vitalyvorobyev.github.io/chess
 Every detector knob is reachable through a typed `DetectorConfig` tree.
 Construct one with a preset and tweak only the fields you need:
 
-| Preset | Detector | Chessboard squares | ChArUco squares |
+| Preset | Searches | Chessboard squares | ChArUco squares |
 |--------|----------|-------------------:|----------------:|
-| `fast()` | ChESS at half resolution | 14 px and more | 80 px and more |
-| `balanced()` (the default) | ChESS at full resolution | 7 px and more | 40 px and more |
-| `thorough()` | ChESS at double resolution | 5 px and more | 20 px and more |
-| `radon()` | Radon | small and badly blurred | 10 to 20 px |
+| `fast()` | half resolution first | 14 px and more | 80 px and more |
+| `balanced()` (the default) | full resolution | 7 px and more | 40 px and more |
+| `thorough()` | double resolution | 5 px and more | 20 px and more |
 
-`radonMultiscale()` is a faster Radon for chessboard squares of 8 px and more,
-and `chess()` is ChESS with its own subpixel localizer and no image refiner.
+`chess()` has the detector's own subpixel localizer and no image refiner.
+`fast()` saves time on large images; on small ones with many corners it can be
+slower than `balanced()`.
 
 ```ts
 import init, {
@@ -180,22 +180,19 @@ const defocused = DetectorConfig.balanced().withRefiner(ImageRefiner.saddlePoint
 const detector = ChessDetector.withConfig(cfg);
 ```
 
-Start Radon from `DetectorConfig.radon()`: it needs another `threshold` (a
-fraction of the frame's maximum response) and `nmsRadius` than ChESS. The
-[configuration reference](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#22-configuration-reference)
+The [configuration reference](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#22-configuration-reference)
 gives the unit of every field and says which ones to leave alone.
 
 `ImageRefiner` is an immutable value: `ImageRefiner.saddlePoint()` (default
 tuning, radius 2, while `fast()` and `balanced()` use 3) or `ImageRefiner.saddlePointWith(cfg)` (a copy of a
 `SaddlePointConfig`). Its `kind` is `"saddle_point"`; `saddlePointConfig`
 returns a copy of the payload. `cfg.refiner` is the current refiner or
-`undefined`. On ChESS the refiner replaces the center of mass, starts from the
-integer response peak and drops the corners it rejects (unless
+`undefined`. The refiner replaces the center of mass of the detector response,
+starts from the integer response peak and drops the corners it rejects, unless
 `cfg.strategy.chess.onRefinerReject = OnRefinerReject.KeepCenterOfMass` gives
-them, and the corners it does not converge on, their center-of-mass position); on Radon it starts from
-the peak fit and keeps the peak fit where it does not converge. JSON:
-`"refiner"` is `null` for none, or `{"saddle_point": {...}}`; an absent key is
-the default, a saddle-point refiner with radius 3.
+them, and the corners it does not converge on, their center-of-mass position.
+JSON: `"refiner"` is `null` for none, or `{"saddle_point": {...}}`; an absent key
+is the default, a saddle-point refiner with radius 3.
 
 ### Nested edits propagate
 
@@ -204,7 +201,7 @@ mutation works without a round-trip:
 
 ```ts
 cfg.strategy.chess.onRefinerReject = OnRefinerReject.KeepCenterOfMass;
-cfg.detection.minClusterSize = 3;
+cfg.multiscale = MultiscaleConfig.singleScale();
 ```
 
 `getConfig()` returns an independent snapshot whose cells are detached
@@ -237,7 +234,7 @@ const roundTrip = JSON.parse(cfg.toJson());
 ```
 
 Every key is optional; omitted fields take their defaults, so `'{}'` is
-`DetectorConfig.balanced()`. For Radon, start from `DetectorConfig.radon().toJson()`.
+`DetectorConfig.balanced()`.
 An unknown key at any level throws an `Error` that names it
 (``unknown field `noise_sigma`, ...``). In a bundler the schema file can be imported from
 `@vitavision/chess-corners/schemas/detector_config.json`; the package has
@@ -270,8 +267,21 @@ no `exports` map, so any deep import path works.
 
 A map position `p` is the input position `origin + p / scale`, in x and in y.
 
-`diagnosticsResponse*` and `diagnosticsRadonHeatmap*` are deprecated: use
-`diagnosticsResponseMap`.
+### Deprecated
+
+These work until 3.0; the type declarations name the replacement of each:
+
+- the Radon detector: `radon()`, `radonMultiscale()`, `withRadon()`,
+  `RadonConfig`. Use `thorough()`; [Replacing the Radon
+  detector](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#213-replacing-the-radon-detector)
+  says what to set for small squares.
+- settings that become constants: `mergeRadius`, `detection`, the numbers of the
+  pyramid, `strategy.chess.ring` and `strategy.chess.centerOfMass`, and
+  `detMargin`, `maxOffset` and `minAbsDet` of `SaddlePointConfig`.
+- the position covariance: `Uncertainty`, `withUncertainty()`,
+  `estimateNoiseSigma()`.
+- the other response maps: `diagnosticsResponse`, `diagnosticsResponseRgba` and
+  `diagnosticsRadonHeatmap*`. Use `diagnosticsResponseMap`.
 
 ### Output format
 

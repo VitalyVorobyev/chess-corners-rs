@@ -13,6 +13,9 @@
 //! corners under hostile conditions, proving the code path earns its
 //! keep.
 
+// It compares ChESS with the deprecated Radon detector.
+#![allow(deprecated)]
+
 use chess_corners_core::{
     chess_response_u8, detect_corners_from_response, detect_peaks_from_radon, radon_response_u8,
     ChessParams, RadonBuffers, RadonDetectorParams,

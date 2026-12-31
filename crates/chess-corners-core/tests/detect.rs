@@ -100,6 +100,7 @@ fn patch_response_matches_full_map_slice() {
 /// and no slope at the ROI edge passes for a maximum. Along the image border
 /// the ROI keeps the full-frame margin.
 #[test]
+#[allow(deprecated)]
 fn patch_peaks_are_the_full_frame_peaks_inside_it() {
     let (w, h) = (96usize, 80usize);
     let refine_radius = 2;

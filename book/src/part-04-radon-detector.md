@@ -1,5 +1,10 @@
 # Part IV: The Radon response detector
 
+> **Deprecated.** The Radon detector and its settings work unchanged until 3.0, which
+> removes them. [Replacing the Radon detector](part-02-using-the-detector.md#213-replacing-the-radon-detector)
+> says what to use for which board, and where nothing is equal. This part explains the
+> detector to those who still run it.
+
 The ChESS detector of Part III samples a ring of 16 pixels around each
 candidate and computes a single response value per pixel. It assumes
 enough image support to fill the ring cleanly. When the cells are
@@ -208,10 +213,11 @@ peak at the corner. What to do depends on the squares:
 - Chessboard squares of 5 px or more, and ChArUco squares of 20 px or more: use the
   ChESS levels. Their threshold is absolute, so a sharp corner does not hide a
   blurred one.
-- ChArUco squares of 10 to 20 px in uneven light: use `radon()` with a `threshold`
-  of `0.14`. On sharp synthetic boards whose brightness falls to 35% across the
-  frame, recall rises from 50% to 76%, and false corners from 0.19 to 0.39 per board
-  corner.
+- Smaller ChArUco squares: see
+  [Replacing the Radon detector](part-02-using-the-detector.md#213-replacing-the-radon-detector).
+  With `radon()`, a `threshold` of `0.14` helps in uneven light. On sharp synthetic
+  boards whose brightness falls to 35% across the frame, recall rises from 50% to 76%,
+  and false corners from 0.19 to 0.39 per board corner.
 
 ### Why these defaults
 
@@ -228,8 +234,8 @@ peak at the corner. What to do depends on the squares:
 
 ## 4.5 ChESS and Radon compared
 
-[Which config do I need?](part-02-using-the-detector.md#21-which-config-do-i-need) says when to use
-which. The differences behind that advice:
+[Replacing the Radon detector](part-02-using-the-detector.md#213-replacing-the-radon-detector)
+says which ChESS config to use instead. How the two detectors differ:
 
 | Property                          | ChESS (Part III)                 | Radon (this chapter)                      |
 |-----------------------------------|-----------------------------------|-------------------------------------------|
@@ -330,6 +336,10 @@ let mut detector = Detector::new(cfg)?;
 let corners = detector.detect(&gray_image)?;
 // corners: Vec<CornerDescriptor>
 ```
+
+Start from the preset: `with_radon` on a ChESS config changes only the strategy, and
+Radon also needs a `threshold` of 0.28 and an `nms_radius` of 4. `Detector::new`
+rejects a Radon threshold above 1.
 
 The facade runs the Radon detector, refines its peaks with the image
 refiner when `DetectorConfig::refiner` sets one (§4.4), feeds them into

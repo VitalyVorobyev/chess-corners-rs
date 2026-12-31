@@ -30,6 +30,9 @@
 //! already pins nightly via `rust-toolchain.toml`, so the trait is
 //! always available here.
 
+// The trait serves the deprecated Radon detector too.
+#![allow(deprecated)]
+
 use super::{
     chess::{
         detect::{
@@ -436,6 +439,10 @@ fn corners_to_image(mut corners: Vec<Corner>, frame: FrameMap) -> Vec<Corner> {
 /// (threshold, NMS, 3-point Gaussian peak-fit on the working-resolution
 /// map). Output [`Corner`] positions are in the input-image frame: the
 /// Radon peak detector divides by `image_upsample` internally.
+#[deprecated(
+    since = "2.4.0",
+    note = "use the ChESS detector; section 2.1.3 of the book says what to set for small squares"
+)]
 #[derive(Debug, Default, Clone, Copy)]
 pub struct RadonDetector;
 
@@ -638,7 +645,6 @@ mod tests {
     /// covariance), every other corner — and every corner under a refiner
     /// that reports no covariance — keeps its peak-fit position.
     #[test]
-    #[allow(deprecated)]
     fn radon_refinement_keeps_peaks_without_a_covariance() {
         use crate::refine::{
             CenterOfMassConfig, CenterOfMassRefiner, Refiner, RefinerKind, SaddlePointConfig,
@@ -686,7 +692,6 @@ mod tests {
     /// The peak-fit covariance goes to every peak the image refiner left in
     /// place and to no corner it moved; ChESS peaks never get one.
     #[test]
-    #[allow(deprecated)]
     fn peak_covariance_attaches_to_unmoved_radon_peaks_only() {
         use crate::refine::{Refiner, RefinerKind, SaddlePointConfig};
         const SIZE: usize = 65;

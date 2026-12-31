@@ -7,6 +7,7 @@
 use pyo3::create_exception;
 use pyo3::exceptions::PyValueError;
 
+pub(crate) mod deprecated;
 pub(crate) mod detector;
 pub(crate) mod multiscale;
 pub(crate) mod parse;

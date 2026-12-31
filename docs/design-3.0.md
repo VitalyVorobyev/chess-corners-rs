@@ -1,33 +1,25 @@
 # Design of 3.0
 
-A proposal. Nothing here is implemented, and a point marked *check* depends on a
-measurement that is still to be made. 3.0 adds no features. It makes the library
+A proposal. What goes is deprecated in 2.x; the new shape is not implemented, and a point
+marked *check* depends on a measurement that is still to be made. 3.0 adds no features. It makes the library
 smaller and makes wrong configurations impossible to write.
 
 ## The config
 
-Today `DetectorConfig` has 24 settings. The [config guide](../book/src/part-02-using-the-detector.md#22-configuration-reference)
-tells users to leave 11 of them alone. The target is 11 in all:
+Today `DetectorConfig` has 24 settings, most of them deprecated. Six are left:
 
 ```rust
 pub struct DetectorConfig {
-    pub detector: DetectorKind,               // Chess(ChessConfig) | Radon(RadonConfig)
-    pub scale: SearchScale,                   // Pyramid { levels } | Full | Upscaled { factor }
-    pub refiner: Option<ImageRefiner>,        // SaddlePoint { radius, on_reject }
+    pub threshold: f32,
+    pub scale: SearchScale,                     // Half | Full | Upscaled { factor }, 2 to 4
+    pub refiner: Option<ImageRefiner>,          // SaddlePoint { radius, on_reject }
     pub orientation: Option<OrientationMethod>, // RingFit | DiskFit
-    pub merge_radius: f32,
 }
-pub struct ChessConfig { pub threshold: f32, pub min_cluster_size: u32, pub ring: ChessRing }
-pub struct RadonConfig { pub threshold: f32, pub ray_radius: u32 }
 ```
 
-The presets keep their names: `fast`, `balanced`, `thorough`, `radon`,
-`radon_multiscale`. `chess()` goes; it is `balanced()` with threshold 30 and no refiner.
-
-**Each detector has its own threshold.** One field means a response of 60 for ChESS and
-a fraction of 0.28 for Radon. A config that switches from ChESS to Radon and keeps the
-number is rejected; the other way round it lets almost everything through. With the
-threshold inside the detector's config there is nothing to keep. [API-16]
+There is one detector, so there is no strategy to choose, and `threshold` has one meaning.
+The presets `fast`, `balanced` and `thorough` keep their names. `chess()` goes; it is
+`balanced()` with threshold 30 and no refiner.
 
 **One setting for the search scale.** `multiscale` and `upscale` say at which resolution
 the detector searches: half, full or double. As two fields they can ask for an enlarged
@@ -43,18 +35,20 @@ calib-targets-rs and calibration-rs all keep such corners.
 
 ### What goes
 
-| Setting | Why it can go | Check before removal |
-|---|---|---|
-| `uncertainty`, its noise level | [Does not tell good corners from bad ones](DECISIONS.md#the-position-covariance-goes-in-30) | Done. [API-18] |
-| `refiner`: `max_offset`, `det_margin`, `min_abs_det` | Limits of the fit. calibration-rs offers them in a form, filled with the default values | No user sets another value |
-| `center_of_mass.radius` | Has no effect with a refiner, except for corners that keep their center of mass | Nobody sets another value; becomes a constant |
-| `multiscale`: `min_size`, `refinement_radius` | Follow from the image size and the ring | None: become constants |
-| `nms_radius` | 2 for ChESS and 4 for Radon in every preset. calib-targets-rs sets it to 2, the default | None: a constant per detector |
-| `min_cluster_size` for Radon | Set for ChESS only, by calib-targets-rs (1 instead of 2) | Radon keeps recall and false corners at 2 on small squares |
-| `peak_fit`, `response_blur_radius` | No downstream code sets them; the refiner replaces the peak fit's position | Positions of `radon()` do not change with either |
-| `image_upsample` | Doubles the image inside Radon, as `upscale` does outside | `radon()` with `Upscaled { factor: 2 }` and no doubling of its own finds the same corners, at the same cost. Otherwise it becomes a constant |
+The [benchmark on real images](reference/real-benchmark.md#verdicts) made the checks.
 
-A setting that fails its check stays, and the reason goes to `DECISIONS.md`.
+| Setting | Result | In 3.0 |
+|---|---|---|
+| `uncertainty`, its noise level | [Does not tell good corners from bad ones](DECISIONS.md#the-position-covariance-goes-in-30) | Removed [API-18] |
+| The Radon strategy with `ray_radius`, `image_upsample`, `response_blur_radius`, `peak_fit` | [Decided by the owner](DECISIONS.md#the-radon-detector-goes-in-30) | Removed |
+| `ring` | The broad ring brings more false corners than corners | Removed |
+| `nms_radius`, `min_cluster_size`, `merge_radius` | No other value wins | 2, 2, 3 px |
+| `multiscale`: `levels`, `min_size`, `refinement_radius` | No other value wins | 2, 128, 3 |
+| `refiner`: `max_offset`, `det_margin`, `min_abs_det` | No other value passes | 1.5 px, 0.001, 0.0001 |
+| `center_of_mass.radius` | No other value passes | 2 |
+
+`threshold`, `upscale` 3 and 4, `on_refiner_reject` and both orientation methods stay by
+judgement; [`DECISIONS.md`](DECISIONS.md) gives the reasons.
 
 ## The corner
 
@@ -81,8 +75,8 @@ So is everything deprecated in 2.x. [API-17]
 
 ## Order of work
 
-1. The checks in the table, on 2.x, in one experiment with the rule of each row.
-2. The covariance, about 6,700 lines. It touches the most files, so it goes first.
+1. The covariance, about 6,700 lines. It touches the most files, so it goes first.
+2. The Radon detector: core, facade, bindings, Part IV of the book, benches, demo.
 3. The config, in core, facade and bindings together, with the JSON schema and a new
    `cc_abi_version`.
 4. A migration page: old field, new field, one line each. An old JSON config must fail

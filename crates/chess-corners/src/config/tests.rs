@@ -1,3 +1,6 @@
+// Deprecated settings keep working until 3.0.
+#![allow(deprecated)]
+
 use chess_corners_core::{
     CenterOfMassConfig, OrientationMethod, PeakFitMode, RadonDetectorParams, SaddlePointConfig,
 };
@@ -5,7 +8,6 @@ use chess_corners_core::{
 use crate::upscale::UpscaleConfig;
 use crate::{ChessError, Detector};
 
-#[allow(deprecated)]
 use super::{
     ChessConfig, ChessRing, DetectionStrategy, DetectorConfig, ImageRefiner, MultiscaleConfig,
     NoiseLevel, OnRefinerReject, RadonConfig, Uncertainty,
@@ -88,8 +90,7 @@ fn default_is_balanced() {
 }
 
 #[test]
-#[allow(deprecated)]
-fn deprecated_chess_multiscale_is_the_config_its_note_names() {
+fn deprecated_chess_multiscale_is_chess_with_three_levels() {
     assert_eq!(
         DetectorConfig::chess_multiscale(),
         DetectorConfig::chess().with_multiscale(MultiscaleConfig::pyramid_default())
@@ -379,7 +380,6 @@ fn image_refiner_round_trips_each_variant() {
 }
 
 #[test]
-#[allow(deprecated)]
 fn uncertainty_json_shapes() {
     let shapes = [
         (Uncertainty::Off, r#""off""#),
@@ -418,7 +418,6 @@ fn uncertainty_json_shapes() {
 }
 
 #[test]
-#[allow(deprecated)]
 fn known_noise_level_is_validated() {
     let known = |sigma| {
         DetectorConfig::chess().with_uncertainty(Uncertainty::Propagated {

@@ -6,6 +6,9 @@
 //! lowers its `DetectorConfig` onto it, and callers driving the
 //! response and detection stages directly construct it themselves.
 
+// The settings that become constants keep working until 3.0.
+#![allow(deprecated)]
+
 use crate::detect::chess::ring::RingOffsets;
 use crate::orientation::OrientationMethod;
 use crate::refine::CenterOfMassConfig;
@@ -17,20 +20,36 @@ use serde::{Deserialize, Serialize};
 #[non_exhaustive]
 pub struct ChessParams {
     /// Use the larger r=10 ring instead of the canonical r=5.
+    #[deprecated(
+        since = "2.4.0",
+        note = "3.0 keeps the ring of radius 5 only; for blurred boards lower the threshold instead"
+    )]
     pub use_radius10: bool,
     /// Absolute response floor: a corner is kept when its raw ChESS
     /// response exceeds this value (strict `>`). `0.0` accepts every
     /// strictly-positive response — the paper's contract.
     pub threshold: f32,
     /// Non-maximum suppression radius (in pixels).
+    #[deprecated(
+        since = "2.4.0",
+        note = "3.0 fixes it at 2: on real images no other value did better"
+    )]
     pub nms_radius: u32,
     /// Minimum count of positive-response neighbors in NMS window
     /// to accept a corner (rejects isolated noise).
+    #[deprecated(
+        since = "2.4.0",
+        note = "3.0 fixes it at 2: on real images no other value did better"
+    )]
     pub min_cluster_size: u32,
     /// ChESS's subpixel localizer: the response-weighted center of mass
     /// of the response map around each peak. An image refiner, run as a
     /// separate stage ([`refine_corners_on_image`](crate::refine_corners_on_image)),
     /// replaces it.
+    #[deprecated(
+        since = "2.4.0",
+        note = "3.0 fixes its radius at 2: on real images no other value did better"
+    )]
     pub center_of_mass: CenterOfMassConfig,
     /// Orientation-fit method used to estimate the two grid axes at
     /// each detected corner, or `None` to skip the fit entirely (every

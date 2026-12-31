@@ -75,14 +75,20 @@ corners: at noise σ 5, recall falls from 99% to 98% at a contrast of 30 gray le
 to 73% at 20, and blur adds to the loss. On the real stereo ChArUco set recall changes by at most
 0.1 points. `thorough()` stays at 30 because it exists for small and faint corners; at 60 it loses
 4% of them on that set at 87 px squares. `chess()` stays at 30 as the 2.1 default.
+It stays a setting, by judgement: in the benchmark no other value passes the rule, because recall is
+bought with false corners, and only the user can weigh them.
 Reopens if users lose corners on dim images, or with a threshold that follows the image's
 noise or contrast.
-Evidence: [ChESS threshold](reference/detector-comparison.md#chess-threshold).
+Evidence: [ChESS threshold](reference/detector-comparison.md#chess-threshold),
+[real images](reference/real-benchmark.md#threshold).
 
 ### The detector may run on an upscaled copy; the refiner never does
 Fitting the input's own pixels lowered the error at 2× and blur σ 1.5 from 0.060 to
 0.035 px, and raised recall on low contrast from .943 to .999. Interpolated pixels have
 correlated noise, so a corner localized on the copy gets no covariance. [ALGO-03]
+Factors 3 and 4 stay by judgement, against the rule of the benchmark: they add 18.5 points of recall
+on ChArUco squares of 11 px, but lose 1.5 on the tuning images, which have no small squares.
+Evidence: [upscaling](reference/real-benchmark.md#upscaling).
 
 ### Pyramid seeds skip the image refiner
 A seed only places a search window. When the refiner rejected a seed, the corner was
@@ -97,29 +103,36 @@ non-converged peaks to the center of mass, where a grid accepts them as often as
 `upscale`; with it, 32 are left and 0.7% are lost.
 Rejected: dropping peaks without a saddle, and a mark on fallback corners. Under `upscale` most
 noise converges, so the first does not help and the second would miss 63%.
+`on_refiner_reject` stays a setting, by judgement: the corners it keeps are 0.3–0.8 px off, but
+without them `thorough()` loses 13 points of recall on ChArUco squares of 11 px, and downstream code uses it.
 Evidence: [noise peaks](reference/detector-comparison.md#noise-peaks-kept-by-keepcenterofmass). [#161]
 
-### A Radon peak must be a saddle in the image
-Without the test, sharp boards near 45° give peaks beside edges with a third of a real
-corner's response. A curvature ratio of 0.2 separates them (corners ≥ 0.66, edges
-≤ 0.14). The price is recall on sheared 4–6 px squares at blur σ ≥ 1.5: .63 → .09 in the
-worst case. False corners cost users more than missed ones. [UQ-20]
+### The Radon detector goes in 3.0
+Deprecated in 2.4 by the project owner, who knew the losses; the rule of the benchmark did not decide
+it. On images as photographed, ChESS matches or beats it in every class, on ChArUco squares of 11 px with
+`upscale` 4 and radius 1. Nothing equals it on evenly blurred ChArUco boards without white insets: there
+it finds 2–18 points more, at 11 px from an added blur of σ 0.5 px, at 15 px from σ 1 px.
+Reopens with photographs, not added blur, of boards that need it.
+Evidence: [Radon against ChESS](reference/real-benchmark.md#radon-against-chess). What users do instead:
+[book §2.1.3](../book/src/part-02-using-the-detector.md#213-replacing-the-radon-detector).
 
-### The Radon threshold is a fraction of the frame's strongest response
-It is the stage that drops blurred corners: one sharp corner in the frame removes everything below
-0.28 of its response, and a blur σ of 1.5 px leaves 0.11. On the real ChArUco set at 87 px squares
-41% of the corners are lost, but at 22 and 11 px the recall is 98 and 99%. Evenly blurred or dim
-frames are not affected.
-Rejected, because each adds false corners or loses good ones in some condition: the strongest
-response of a neighbourhood as reference, the same with tests for symmetry and fit residual, and
-`ray_radius` 8. ChESS finds the corners of larger squares faster.
-Reopens if users need Radon on small ChArUco squares in uneven light, where a threshold of 0.14 is
-the present answer.
-Evidence: [Radon threshold](reference/detector-comparison.md#radon-threshold). [UQ-33]
+Until then these choices hold:
+- A peak must be a saddle in the image. Otherwise sharp boards near 45° give peaks beside edges. The
+  price is recall on sheared 4–6 px squares with strong blur. [UQ-20]
+- The threshold is a fraction of the frame's strongest response, so one sharp corner can remove
+  the blurred ones. Every local reference that was tried adds false corners or loses good ones
+  ([evidence](reference/detector-comparison.md#radon-threshold)). [UQ-33]
+- `radon_multiscale` has two levels: with three, a peak can lie outside its search window. [UQ-21]
+- The response keeps its summed-area tables: summing each ray directly gains at most 9–11% of a
+  frame, below the 15% set in advance. [RADON-05]
 
-### `radon_multiscale` has two levels
-At quarter resolution a peak can lie farther from its corner than the search window
-reaches. Three levels matched 4 of 72 corners on `small.png`, two levels 61. [UQ-21]
+### Settings that never win become constants in 3.0
+Deprecated in 2.4: `nms_radius` 2, `merge_radius` 3, `min_cluster_size` 2, pyramid `levels` 2, `min_size` 128,
+`refinement_radius` 3, the saddle point's `max_offset`, `det_margin` and `min_abs_det`, and the radius of the center of
+mass. No other value passed. The broad ring goes too: it adds 1.3 points of recall on blurred ChArUco
+with 2 false corners per 100, and at strong blur threshold 30 finds more in two of three sets.
+Reopens per setting, with a class of images where another value wins without more false corners.
+Evidence: [verdicts](reference/real-benchmark.md#verdicts).
 
 ### `fit_std_error` stays: it rejects false corners
 It is a score, not a 1σ. It does not predict the angle error (Spearman about .03 on real images),
@@ -141,6 +154,9 @@ the frame time (3.8 → 8.0 ms with 584 corners) and leaves more corners far off
 about 15 px with strong blur, so it failed a rule fixed in advance for a new default.
 Rejected: a fit on one small disk (still +26% per frame), and a cap on the number of corners
 that get DiskFit, which made a corner's angle depend on the others.
+Both stay, by judgement: on sharp real corners the median axis error is 1.2° against 0.3°, but from blur
+σ 2 px on, DiskFit has 2–4 times as many axes off by more than 10°
+([benchmark](reference/real-benchmark.md#verdicts)).
 Reopens if DiskFit gets below 2.5 µs per corner, or if a user of the default needs angles
 better than 3°. Evidence: [axis accuracy](reference/orientation-sigma.md#axis-accuracy-uq-47). [UQ-47]
 
@@ -176,9 +192,11 @@ beat those. PERF-21 decides whether the nightly kernel stays. [PERF-11, PERF-20]
 `L` levels are one 2^L × 2^L area average, apart from rounding. The box does alias: a pattern at
 3/8 cycle per pixel folds to 1/8 with 0.38 of its amplitude (−8 dB). That does not limit detection,
 because a coarse corner only places a search window and the position comes from the input image.
-Rejected: a kernel option with wider filters. General resampling crates have them, but
-even with a box filter they take 12–59× the run time here. Reopens with an image where
-aliasing adds or loses corners at a coarse level.
+Aliasing is real but costs little here. On real images three wider filters changed the recall of `fast()`
+by at most +1.8 points in its best class and −1.1 in its worst, none passed the rule, and none moved a
+corner that both find. General resampling crates have such filters, but even with a box filter they take 12–59×
+the run time here. Reopens with images where a filter wins by the rule.
+Evidence: [pyramid](reference/real-benchmark.md#pyramid).
 
 ### The pyramid keeps its threads and loses its explicit SIMD
 The rule, fixed before measuring: a path stays only if it beats the plain loop by more than 10% at
@@ -187,12 +205,6 @@ slower everywhere. `rayon` gains 18–31% at 4032×3024 on x86-64. On smaller le
 about 13% faster to several times slower, depending on the machine, so only levels from a million
 pixels use it. The `simd` feature stays as a no-op until 3.0.
 Evidence: [performance](performance.md#findings-that-still-hold).
-
-### The Radon response keeps its summed-area tables
-Summing each ray directly can gain at most the time the tables take: 9–11% of a
-single-threaded `radon()` frame on the test images, below the 15% set in advance
-(11–19% with `rayon`). Reopens where memory is short: the tables are 32 of the 41 bytes
-the Radon buffers hold per working pixel (78%). [RADON-05]
 
 ### Published wheels are built without `rayon`
 The single-threaded kernel became about 10× faster, so the old gain no longer holds.

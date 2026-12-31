@@ -31,8 +31,8 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use chess_corners_core::{
-    chess_response_u8, CenterOfMassConfig, CenterOfMassRefiner, ChessParams, CornerRefiner,
-    ImageView, RefineContext, RefineResult, RefineStatus, SaddlePointConfig, SaddlePointRefiner,
+    chess_response_u8, CenterOfMassRefiner, ChessParams, CornerRefiner, ImageView, RefineContext,
+    RefineResult, RefineStatus, SaddlePointConfig, SaddlePointRefiner,
 };
 use chess_corners_testutil::{
     aa_chessboard, add_gaussian_noise, add_signal_dependent_noise, area_chessboard, gaussian_blur,
@@ -266,7 +266,7 @@ struct Refiners {
 impl Refiners {
     fn new() -> Self {
         Self {
-            center: CenterOfMassRefiner::new(CenterOfMassConfig::default()),
+            center: CenterOfMassRefiner::new(Default::default()),
             saddle: SaddlePointRefiner::new(SaddlePointConfig::default()),
         }
     }

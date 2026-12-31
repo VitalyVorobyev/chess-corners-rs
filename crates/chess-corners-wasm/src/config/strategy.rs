@@ -1,6 +1,9 @@
 //! `#[wasm_bindgen]` wrappers for `ChessConfig`, `RadonConfig`,
 //! `DetectionParams`, and `DetectionStrategy`.
 
+// The bindings offer the Radon detector and the deprecated settings until 3.0.
+#![allow(deprecated)]
+
 use std::rc::Rc;
 
 use chess_corners::{
@@ -41,9 +44,9 @@ impl StrategyKind {
 /// [`chess_corners::ChessConfig`].
 ///
 /// All fields are stored as shared `Rc<RefCell<…>>` cells. The
-/// `centerOfMass` getter hands back a wrapper over the same cell, so
-/// `cfg.strategy.chess.centerOfMass.radius = 3` propagates through the
-/// chess config without a round-trip.
+/// `strategy.chess` getter hands back a wrapper over the same cells, so
+/// `cfg.strategy.chess.onRefinerReject = OnRefinerReject.KeepCenterOfMass`
+/// propagates without a round-trip.
 #[wasm_bindgen]
 #[derive(Clone, Debug)]
 pub struct ChessConfig {
@@ -59,6 +62,10 @@ impl ChessConfig {
         Self::from_value(RsChessConfig::default())
     }
 
+    /// Sampling ring of the detector.
+    ///
+    /// @deprecated 3.0 keeps the canonical ring only; for blurred boards lower the
+    /// threshold instead.
     #[wasm_bindgen(getter)]
     pub fn ring(&self) -> ChessRing {
         (*self.ring.borrow()).into()
@@ -71,6 +78,9 @@ impl ChessConfig {
     /// Center-of-mass localizer used when no image refiner is set. Returns
     /// a wrapper that shares its cell with this config; edits propagate
     /// without a round-trip.
+    ///
+    /// @deprecated 3.0 fixes its radius at 2: on real images no other value did
+    /// better.
     #[wasm_bindgen(getter, js_name = centerOfMass)]
     pub fn center_of_mass(&self) -> CenterOfMassConfig {
         CenterOfMassConfig::from_cell(Rc::clone(&self.center_of_mass))
@@ -136,6 +146,10 @@ impl ChessConfig {
 ///
 /// All fields are stored as shared `Rc<RefCell<…>>` cells, so nested
 /// chained edits propagate through the radon config.
+///
+/// @deprecated Use `DetectorConfig.thorough()`.
+/// <https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#213-replacing-the-radon-detector>
+/// says what to set for small squares.
 #[wasm_bindgen]
 #[derive(Clone, Debug)]
 pub struct RadonConfig {
@@ -238,6 +252,9 @@ impl RadonConfig {
 /// Cell-backed so the `detection` getter returns a wrapper sharing the
 /// parent's cells; edits chained as `cfg.detection.nmsRadius = 3`
 /// propagate without a round-trip.
+///
+/// @deprecated 3.0 fixes `nmsRadius` and `minClusterSize` at 2: on real images no
+/// other values did better.
 #[wasm_bindgen]
 #[derive(Clone, Debug)]
 pub struct DetectionParams {
@@ -336,6 +353,10 @@ impl DetectionStrategy {
 
     /// Construct a [`DetectionStrategy`] in the Radon branch from a
     /// given [`RadonConfig`]. JS: `DetectionStrategy.fromRadon(c)`.
+    ///
+    /// @deprecated Use `DetectorConfig.thorough()`.
+    /// <https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#213-replacing-the-radon-detector>
+    /// says what to set for small squares.
     #[wasm_bindgen(js_name = fromRadon)]
     pub fn from_radon(strategy: &RadonConfig) -> Self {
         Self {
@@ -358,6 +379,10 @@ impl DetectionStrategy {
 
     /// Default Radon-branch strategy. Equivalent to
     /// `DetectionStrategy.fromRadon(new RadonConfig())`.
+    ///
+    /// @deprecated Use `DetectorConfig.thorough()`.
+    /// <https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#213-replacing-the-radon-detector>
+    /// says what to set for small squares.
     #[wasm_bindgen(js_name = defaultRadon)]
     pub fn default_radon() -> Self {
         Self {
@@ -390,6 +415,10 @@ impl DetectionStrategy {
 
     /// Radon branch wrapper. Edits propagate even when the active kind
     /// is ChESS.
+    ///
+    /// @deprecated Use `DetectorConfig.thorough()`.
+    /// <https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#213-replacing-the-radon-detector>
+    /// says what to set for small squares.
     #[wasm_bindgen(getter)]
     pub fn radon(&self) -> RadonConfig {
         self.radon.clone()
@@ -412,6 +441,10 @@ impl DetectionStrategy {
     /// Switch the discriminant to Radon without otherwise mutating
     /// the wrapper. The previously stored [`RadonConfig`] cell
     /// becomes the live source again.
+    ///
+    /// @deprecated Use `DetectorConfig.thorough()`.
+    /// <https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#213-replacing-the-radon-detector>
+    /// says what to set for small squares.
     #[wasm_bindgen(js_name = useRadon)]
     pub fn use_radon(&mut self) {
         *self.kind.borrow_mut() = StrategyKind::Radon;

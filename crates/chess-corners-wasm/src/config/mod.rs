@@ -12,10 +12,8 @@
 //!
 //! ```js
 //! const cfg = DetectorConfig.fast();
-//! cfg.strategy.chess.ring = ChessRing.Broad;             // works
-//! cfg.strategy.chess.centerOfMass.radius = 3;           // works
-//! cfg.detection.nmsRadius = 3;                           // works
-//! cfg.multiscale = MultiscaleConfig.pyramid(4, 64, 3);   // works
+//! cfg.strategy.chess.onRefinerReject = OnRefinerReject.KeepCenterOfMass; // works
+//! cfg.multiscale = MultiscaleConfig.singleScale();                       // works
 //! ```
 //!
 //! Setters that take a nested wrapper (e.g. `cfg.strategy = newDs`)
@@ -45,6 +43,9 @@
 //! `wasm-bindgen` (per the workspace dependency rule in `AGENTS.md`).
 //! These wrappers add the JS-facing attribute layer in the WASM
 //! crate only.
+
+// The bindings offer the Radon detector and the deprecated settings until 3.0.
+#![allow(deprecated)]
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -79,6 +80,9 @@ pub(crate) fn cell<T>(value: T) -> Cell<T> {
 /// `Canonical` (= 0): paper-default radius-5 ring (16 samples).
 /// `Broad` (= 1): radius-10 ring; useful for low-resolution / heavily
 /// blurred imagery where the canonical ring under-samples.
+///
+/// @deprecated 3.0 keeps the canonical ring only; for blurred boards lower the
+/// threshold instead.
 #[wasm_bindgen]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChessRing {
@@ -139,6 +143,10 @@ impl From<RsOnRefinerReject> for OnRefinerReject {
 
 /// Subpixel peak-fit mode (Radon). Mirrors
 /// [`chess_corners::PeakFitMode`].
+///
+/// @deprecated Use `DetectorConfig.thorough()`.
+/// <https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#213-replacing-the-radon-detector>
+/// says what to set for small squares.
 #[wasm_bindgen]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PeakFitMode {

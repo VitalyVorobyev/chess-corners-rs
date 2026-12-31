@@ -15,8 +15,8 @@
 use std::time::Instant;
 
 use chess_corners_core::{
-    CenterOfMassConfig, CenterOfMassRefiner, CornerRefiner, ImageView, RefineContext, RefineStatus,
-    ResponseMap, SaddlePointConfig, SaddlePointRefiner,
+    CenterOfMassRefiner, CornerRefiner, ImageView, RefineContext, RefineStatus, ResponseMap,
+    SaddlePointConfig, SaddlePointRefiner,
 };
 
 /// Sink for the two per-refiner measurements a driver records: one accuracy
@@ -42,7 +42,7 @@ pub struct BuiltinRefiners {
 impl BuiltinRefiners {
     pub fn new() -> Self {
         Self {
-            center: CenterOfMassRefiner::new(CenterOfMassConfig::default()),
+            center: CenterOfMassRefiner::new(Default::default()),
             saddle: SaddlePointRefiner::new(SaddlePointConfig::default()),
         }
     }

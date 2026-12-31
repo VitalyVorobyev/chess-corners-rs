@@ -24,29 +24,22 @@ sub-pixel precision. It is the kind of detector that sits at the
 front of a camera calibration, pose estimation, or AR alignment
 pipeline.
 
-Two independent detectors and an optional image refiner live behind a
-single configuration type:
+The **ChESS response detector** finds the corners with a ring-based kernel from
+[Bennett & Lasenby (2014)](https://arxiv.org/abs/1301.5491), at full resolution or
+through a [multiscale pipeline](part-07-multiscale-and-pyramids.md). It is covered in
+[Part III](part-03-chess-detector.md); atlas overview at
+[vitavision.dev/atlas/chess-corners](https://vitavision.dev/atlas/chess-corners).
+[Which config do I need?](part-02-using-the-detector.md#21-which-config-do-i-need) says
+which configuration to start from.
 
-- **ChESS response detector** — a ring-based kernel from
-  [Bennett & Lasenby (2014)](https://arxiv.org/abs/1301.5491). This is
-  the default and the faster detector. Covered in [Part III](part-03-chess-detector.md); atlas
-  overview at
-  [vitavision.dev/atlas/chess-corners](https://vitavision.dev/atlas/chess-corners).
-- **Radon response detector** — a ray-based kernel from Duda &
-  Frese (2018). It finds corners on squares too small for the ChESS ring,
-  at a much higher cost. Covered in
-  [Part IV](part-04-radon-detector.md); atlas overview at
-  [vitavision.dev/atlas/duda-radon-corners](https://vitavision.dev/atlas/duda-radon-corners).
+A second detector, the **Radon response** of Duda & Frese (2018), is deprecated.
+[Part IV](part-04-radon-detector.md) describes it until 3.0, and
+[Replacing the Radon detector](part-02-using-the-detector.md#213-replacing-the-radon-detector)
+says what to use instead.
 
-Both produce the same `CornerDescriptor` output, and both feed the
-same [multiscale pipeline](part-07-multiscale-and-pyramids.md).
-[Which config do I need?](part-02-using-the-detector.md#21-which-config-do-i-need) says which
-configuration to start from.
-
-Each detector brings its peaks under a pixel with its own localizer on
-its response map: the ChESS center of mass, the Radon peak fit. An
-optional image refiner — `SaddlePoint`, set on the top-level `refiner`
-field — refines the corners of either detector further on the image. Localizers and refiners are described in
+The detector places its peaks under a pixel at the center of mass of its response map.
+An optional image refiner — `SaddlePoint`, set on the top-level `refiner`
+field — places them more accurately on the image. Both are described in
 [Part V](part-05-refiners.md) and benchmarked in
 [Part IX](part-09-benchmarks.md).
 
@@ -147,11 +140,12 @@ positions you use.
   [Part II §2.1](part-02-using-the-detector.md#21-which-config-do-i-need).
 - To run the detector on an image: [Part II](part-02-using-the-detector.md).
 - To understand the ChESS response: [Part III](part-03-chess-detector.md).
-- To understand the Radon response: [Part IV](part-04-radon-detector.md).
+- To replace the deprecated Radon detector:
+  [Part II §2.1.3](part-02-using-the-detector.md#213-replacing-the-radon-detector).
 - To pick a localizer or image refiner: [Part V](part-05-refiners.md) for algorithms,
   [Part IX](part-09-benchmarks.md) for measurements.
 - Orientation methods (`RingFit` / `DiskFit`): [Part VI](part-06-orientation-methods.md).
-- Multiscale pipeline and pyramid tuning: [Part VII](part-07-multiscale-and-pyramids.md).
+- Multiscale pipeline and image pyramid: [Part VII](part-07-multiscale-and-pyramids.md).
 - From C or C++: [Part X](part-10-cpp-bindings.md).
 - To contribute: [Part XI](part-11-contributing.md).
 - Upgrading from 1.x: [Part XII](part-12-migrating-to-2.0.md).

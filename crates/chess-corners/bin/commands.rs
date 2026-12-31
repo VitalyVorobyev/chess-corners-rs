@@ -3,16 +3,20 @@
 //! These functions wire up I/O (load image, JSON/PNG output) around the
 //! detector APIs so both the CLI and examples can share the same behavior.
 
+// The CLI offers the deprecated settings until 3.0 and warns about them.
+#![allow(deprecated)]
+
 use anyhow::{bail, Context, Result};
 use chess_corners::{
     AxisEstimate, ChessConfig, ChessRing, CornerDescriptor, DetectionStrategy, Detector,
-    DetectorConfig, ImageRefiner, MultiscaleConfig, OnRefinerReject, UpscaleConfig,
+    DetectorConfig, ImageRefiner, MultiscaleConfig, OnRefinerReject, SaddlePointConfig,
+    Uncertainty, UpscaleConfig,
 };
 use clap::ValueEnum;
 use image::{ImageBuffer, ImageReader, Luma};
 use log::info;
 use serde::{Deserialize, Serialize};
-use std::{fs::File, io::Write, path::Path, path::PathBuf};
+use std::{fmt::Display, fs::File, io::Write, path::Path, path::PathBuf};
 
 /// Speed/accuracy level selector exposed by the CLI (`--level`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -171,22 +175,107 @@ pub struct DetectionDump {
     pub corners: Vec<CornerOut>,
 }
 
-/// What to tell a user whose config switches on a deprecated setting.
-#[allow(deprecated)]
-fn deprecation_warning(cfg: &DetectorConfig) -> Option<&'static str> {
-    (cfg.uncertainty != chess_corners::Uncertainty::Off).then_some(
-        "the \"uncertainty\" setting is deprecated: the position covariance does not tell accurate \
-         corners from inaccurate ones. Use one constant: the localization error of \
-         the saddle-point refiner is about 0.05 px per axis on real images",
-    )
+/// Where the book says what replaces the Radon detector.
+const REPLACING_RADON: &str = "https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#213-replacing-the-radon-detector";
+
+/// The warning for a setting that has another value than the one 3.0 fixes it at.
+fn no_longer_constant<T: PartialEq + Display>(name: &str, value: T, constant: T) -> Option<String> {
+    (value != constant).then(|| {
+        format!(
+            "the \"{name}\" setting is deprecated: 3.0 fixes it at {constant}. On real images no \
+             other value did better"
+        )
+    })
+}
+
+/// What to tell a user whose config relies on something deprecated.
+fn deprecation_warnings(cfg: &DetectorConfig) -> Vec<String> {
+    let mut warnings = Vec::new();
+    if cfg.uncertainty != Uncertainty::Off {
+        warnings.push(
+            "the \"uncertainty\" setting is deprecated: the position covariance does not tell \
+             accurate corners from inaccurate ones. Use one constant: the localization error of \
+             the saddle-point refiner is about 0.05 px per axis on real images"
+                .to_string(),
+        );
+    }
+    let fixed = DetectorConfig::fast();
+    warnings.extend(no_longer_constant(
+        "merge_radius",
+        cfg.merge_radius,
+        fixed.merge_radius,
+    ));
+    if let (
+        MultiscaleConfig::Pyramid {
+            levels,
+            min_size,
+            refinement_radius,
+        },
+        MultiscaleConfig::Pyramid {
+            levels: l,
+            min_size: m,
+            refinement_radius: r,
+        },
+    ) = (cfg.multiscale, fixed.multiscale)
+    {
+        warnings.extend(no_longer_constant("levels", levels, l));
+        warnings.extend(no_longer_constant("min_size", min_size, m));
+        warnings.extend(no_longer_constant(
+            "refinement_radius",
+            refinement_radius,
+            r,
+        ));
+    }
+    if let Some(ImageRefiner::SaddlePoint(own)) = cfg.refiner {
+        let fixed = SaddlePointConfig::default();
+        warnings.extend(
+            [
+                no_longer_constant("max_offset", own.max_offset, fixed.max_offset),
+                no_longer_constant("det_margin", own.det_margin, fixed.det_margin),
+                no_longer_constant("min_abs_det", own.min_abs_det, fixed.min_abs_det),
+            ]
+            .into_iter()
+            .flatten(),
+        );
+    }
+    let DetectionStrategy::Chess(chess) = cfg.strategy else {
+        warnings.push(format!(
+            "the Radon detector is deprecated: use `--level thorough`; {REPLACING_RADON} says \
+             what to set for small squares"
+        ));
+        return warnings;
+    };
+    let (own, fixed) = (cfg.detection, fixed.detection);
+    warnings.extend(no_longer_constant(
+        "nms_radius",
+        own.nms_radius,
+        fixed.nms_radius,
+    ));
+    warnings.extend(no_longer_constant(
+        "min_cluster_size",
+        own.min_cluster_size,
+        fixed.min_cluster_size,
+    ));
+    let fixed = ChessConfig::default();
+    warnings.extend(no_longer_constant(
+        "center_of_mass.radius",
+        chess.center_of_mass.radius,
+        fixed.center_of_mass.radius,
+    ));
+    if chess.ring != fixed.ring {
+        warnings.push(
+            "the \"broad\" ring is deprecated: for blurred boards lower the threshold instead"
+                .to_string(),
+        );
+    }
+    warnings
 }
 
 /// Detect corners and write the results; with `report`, also print what each
 /// stage did.
-#[allow(deprecated)]
 pub fn run_detection(cfg: DetectionConfig, report: bool) -> Result<()> {
     let mut detector = Detector::new(cfg.detector).context("invalid detector config")?;
-    if let Some(warning) = deprecation_warning(&cfg.detector) {
+    for warning in deprecation_warnings(&cfg.detector) {
         // Not through the logger: `log_level` could hide it.
         eprintln!("warning: {warning}");
     }
@@ -232,7 +321,6 @@ pub fn run_detection(cfg: DetectionConfig, report: bool) -> Result<()> {
 }
 
 impl From<&CornerDescriptor> for CornerOut {
-    #[allow(deprecated)]
     fn from(c: &CornerDescriptor) -> Self {
         Self {
             x: c.x,
@@ -587,20 +675,50 @@ mod tests {
         .unwrap();
         assert_ne!(algorithm_only, DetectorConfig::default());
         for detector in [cfg.detector, algorithm_only] {
-            assert_eq!(deprecation_warning(&detector), None);
+            assert_eq!(deprecation_warnings(&detector), [""; 0]);
         }
     }
 
     #[test]
-    fn switching_on_the_uncertainty_warns() {
-        for (uncertainty, warns) in [
-            (r#""off""#, false),
-            (r#"{"propagated": {"noise": "estimate"}}"#, true),
+    fn a_config_that_repeats_the_constants_does_not_warn() {
+        for (_, preset) in LEVELS {
+            assert_eq!(deprecation_warnings(&preset()), [""; 0]);
+        }
+    }
+
+    #[test]
+    fn deprecated_settings_warn_once_each() {
+        for (detector, needles) in [
+            (
+                r#""uncertainty": {"propagated": {"noise": "estimate"}}"#,
+                &["uncertainty"][..],
+            ),
+            (r#""merge_radius": 2.0"#, &["merge_radius"]),
+            (
+                r#""detection": {"nms_radius": 3, "min_cluster_size": 1}"#,
+                &["nms_radius", "min_cluster_size"],
+            ),
+            (
+                r#""multiscale": {"pyramid": {"levels": 3, "min_size": 64, "refinement_radius": 4}}"#,
+                &["levels", "min_size", "refinement_radius"],
+            ),
+            (
+                r#""refiner": {"saddle_point": {"max_offset": 2.0, "det_margin": 0.0, "min_abs_det": 0.0}}"#,
+                &["max_offset", "det_margin", "min_abs_det"],
+            ),
+            (
+                r#""strategy": {"chess": {"ring": "broad", "center_of_mass": {"radius": 1}}}"#,
+                &["center_of_mass.radius", "ring"],
+            ),
+            (r#""strategy": {"radon": {}}"#, &["Radon"]),
         ] {
-            let json =
-                format!(r#"{{"image": "a.png", "detector": {{"uncertainty": {uncertainty}}}}}"#);
+            let json = format!(r#"{{"image": "a.png", "detector": {{{detector}}}}}"#);
             let cfg = config_file(&json).resolve(None).unwrap();
-            assert_eq!(deprecation_warning(&cfg.detector).is_some(), warns);
+            let warnings = deprecation_warnings(&cfg.detector);
+            assert_eq!(warnings.len(), needles.len(), "{warnings:?}");
+            for (warning, needle) in warnings.iter().zip(needles) {
+                assert!(warning.contains(needle), "{warning}");
+            }
         }
     }
 

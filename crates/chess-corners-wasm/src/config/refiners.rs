@@ -1,5 +1,8 @@
 //! `#[wasm_bindgen]` wrappers for the subpixel refiner config types.
 
+// The bindings offer the Radon detector and the deprecated settings until 3.0.
+#![allow(deprecated)]
+
 use std::rc::Rc;
 
 use chess_corners::{
@@ -14,6 +17,9 @@ use super::{cell, Cell};
 // CenterOfMassConfig
 // ---------------------------------------------------------------------------
 
+/// Window of the detector's own localizer.
+///
+/// @deprecated 3.0 fixes the radius at 2: on real images no other value did better.
 #[wasm_bindgen]
 #[derive(Clone, Debug)]
 pub struct CenterOfMassConfig {
@@ -82,6 +88,9 @@ impl SaddlePointConfig {
         self.cell.borrow_mut().radius = v;
     }
 
+    /// Relative margin of the determinant test.
+    ///
+    /// @deprecated 3.0 fixes it at 0.001: on real images no other value did better.
     #[wasm_bindgen(getter, js_name = detMargin)]
     pub fn det_margin(&self) -> f32 {
         self.cell.borrow().det_margin
@@ -91,6 +100,9 @@ impl SaddlePointConfig {
         self.cell.borrow_mut().det_margin = v;
     }
 
+    /// Largest shift from the start position, in pixels.
+    ///
+    /// @deprecated 3.0 fixes it at 1.5 px: on real images no other value did better.
     #[wasm_bindgen(getter, js_name = maxOffset)]
     pub fn max_offset(&self) -> f32 {
         self.cell.borrow().max_offset
@@ -100,6 +112,9 @@ impl SaddlePointConfig {
         self.cell.borrow_mut().max_offset = v;
     }
 
+    /// Smallest determinant of the surface fit.
+    ///
+    /// @deprecated 3.0 fixes it at 0.0001: on real images no other value did better.
     #[wasm_bindgen(getter, js_name = minAbsDet)]
     pub fn min_abs_det(&self) -> f32 {
         self.cell.borrow().min_abs_det
@@ -131,12 +146,9 @@ impl SaddlePointConfig {
 /// `ImageRefiner.saddlePoint()` or `ImageRefiner.saddlePointWith(cfg)` and
 /// pass it to `DetectorConfig.withRefiner`.
 ///
-/// Without an image refiner each detector keeps its own subpixel localizer
-/// (ChESS: center of mass; Radon: peak fit). An image refiner reads only the
-/// input image around each corner, so it works with both detectors. On ChESS
-/// it replaces the center of mass, starts from the integer response peak and
-/// drops the corners it rejects. On Radon it starts from the peak fit and
-/// keeps the peak fit where it does not converge.
+/// Without an image refiner corners stay at the center of mass of the detector
+/// response. The refiner replaces it: it starts from the integer response peak
+/// and drops the corners it rejects.
 ///
 /// `saddlePoint` fits a quadratic surface to the image patch at the saddle
 /// point and re-centres it until it converges; it reports a position

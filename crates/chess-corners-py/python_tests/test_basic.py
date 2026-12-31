@@ -3,6 +3,9 @@ import pytest
 
 import chess_corners
 
+# The deprecated settings and the Radon detector keep working until 3.0.
+pytestmark = pytest.mark.filterwarnings("ignore:.* (is|are) deprecated:DeprecationWarning")
+
 
 def _checkerboard(square_size: int = 16, squares: int = 8) -> np.ndarray:
     grid = (np.indices((squares, squares)).sum(axis=0) % 2).astype(np.uint8)

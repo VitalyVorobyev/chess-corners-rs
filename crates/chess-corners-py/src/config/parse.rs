@@ -1,5 +1,8 @@
 //! Dict-deserialization helpers, shared enums, and JSON utilities.
 
+// `ChessRing` and `PeakFitMode` are deprecated in the facade.
+#![allow(deprecated)]
+
 use std::collections::BTreeSet;
 
 use chess_corners::{
@@ -262,8 +265,8 @@ macro_rules! py_enum {
 
 py_enum!(
     /// ChESS detector sampling-ring choice.
-    /// `CANONICAL` is the paper-default radius-5 ring; `BROAD` uses
-    /// the radius-10 ring for low-resolution or heavily blurred inputs.
+    /// `CANONICAL` is the radius-5 ring of the paper; `BROAD` is the
+    /// radius-10 ring. Deprecated: 3.0 keeps the canonical ring only.
     ChessRing,
     RsChessRing,
     [
@@ -293,7 +296,7 @@ py_enum!(
 );
 
 py_enum!(
-    /// Subpixel peak-fit mode used by the Radon refiner and detector.
+    /// Subpixel peak fit of the Radon detector. Deprecated with it.
     PeakFitMode,
     RsPeakFitMode,
     [

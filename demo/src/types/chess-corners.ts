@@ -44,8 +44,8 @@ export interface HeatmapData {
   height: number;
 }
 
-/** A library preset: the three ChESS levels, or Radon. */
-export type Preset = "fast" | "balanced" | "thorough" | "radon";
+/** A library preset. */
+export type Preset = "fast" | "balanced" | "thorough";
 
 /** Two-axis orientation-fit method. */
 export type OrientationKind = "ringFit" | "diskFit";
@@ -56,7 +56,7 @@ export type UncertaintyKind = "off" | "propagated";
 /** UI-facing detector configuration, mapped to the typed WASM config tree. */
 export interface DetectorSettings {
   preset: Preset;
-  /** Acceptance threshold. ChESS: absolute response floor. Radon: fraction of the frame's maximum response. */
+  /** Acceptance threshold: an absolute response floor. */
   threshold: number;
   orientation: OrientationKind;
   uncertainty: UncertaintyKind;

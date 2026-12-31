@@ -12,17 +12,15 @@ This part describes:
 - the `DenseDetector` trait that abstracts over the two detectors,
 - how the pyramid utilities work,
 - how the coarse-to-fine detector uses them,
-- how to pick a multiscale configuration.
+- what its parameters do.
 
-The multiscale path is available for **both** the ChESS and Radon
-detectors. The `multiscale: MultiscaleConfig` field sits at the top
-level of `DetectorConfig` and is honoured symmetrically by both.
-`MultiscaleConfig::SingleScale` skips the pyramid entirely;
-`MultiscaleConfig::Pyramid { levels, min_size, refinement_radius }`
-enables it. See
-[Part IV §4.7](part-04-radon-detector.md#47-coarse-to-fine-radon) for
-the Radon-specific preset and when to prefer it over single-scale
-Radon.
+The `multiscale` field of `DetectorConfig` switches it on.
+`MultiscaleConfig::SingleScale` searches at full resolution;
+`MultiscaleConfig::Pyramid { levels, min_size, refinement_radius }` starts on a
+smaller copy. `DetectorConfig::fast()` is the preset with a pyramid, and the way to
+get one. The three numbers are deprecated as settings: on
+[real images](https://github.com/VitalyVorobyev/chess-corners-rs/blob/main/docs/reference/real-benchmark.md#pyramid)
+other values lose corners, or find fewer than `balanced()` does.
 
 ---
 
@@ -33,7 +31,8 @@ is generic over a `DenseDetector` implementor. Two zero-sized marker
 types in `chess-corners-core` satisfy the trait:
 
 - `ChessDetector` — drives the ChESS ring-based response.
-- `RadonDetector` — drives the whole-image Duda-Frese Radon response.
+- `RadonDetector` — drives the Radon response; deprecated
+  ([Part IV §4.7](part-04-radon-detector.md#47-coarse-to-fine-radon)).
 
 ```rust
 // chess-corners-core public API (simplified)
@@ -237,9 +236,11 @@ Level \\(L\\) is therefore the average over blocks of
 \\(2^L \times 2^L\\) base pixels, apart from rounding to whole gray levels
 at each step. Such an average weakens fine periodic texture but does not
 remove it: stripes at 3/8 cycle per pixel appear in level 1 as stripes at
-1/8 cycle per input pixel, with 0.38 of their amplitude. If you use the
-pyramid on its own and need such texture suppressed, use a resampling crate
-with a wider kernel.
+1/8 cycle per input pixel, with 0.38 of their amplitude. For the detector
+this costs little: on real images, `fast()` with a wider filter gained at
+most 1.8 points of recall in its best class of images, lost up to 1.1 in its
+worst, and moved no corner that both find. If you use the pyramid on its own
+and need such texture suppressed, use a resampling crate with a wider kernel.
 
 ---
 
@@ -283,14 +284,9 @@ pub enum MultiscaleConfig {
 The top-level `DetectorConfig.merge_radius` (in input-image pixels)
 controls duplicate suppression after refinement.
 
-`DetectorConfig::fast()` uses `MultiscaleConfig::pyramid(2, 128, 3)`:
-
-- 2 pyramid levels with minimum size 128,
-- ROI radius 3 at the coarse level (scaled up at the base; with 2 levels this is ≈6 px at full resolution).
-
-`MultiscaleConfig::pyramid_default()` has 3 levels. Its coarsest level is
-cheaper to scan, but it seeds from a quarter of the resolution and so
-needs squares twice as large.
+`DetectorConfig::fast()` has 2 levels, a minimum size of 128 and an ROI radius of 3
+at the coarse level (≈6 px at full resolution). 3.0 fixes the three at these values,
+and `merge_radius` at 3 px.
 
 ### 7.2.2 Multiscale workflow under `Detector::detect`
 
@@ -299,9 +295,7 @@ The [`Detector`](https://docs.rs/chess-corners) struct in
 pipeline is opt-in via `DetectorConfig.multiscale =
 MultiscaleConfig::Pyramid { … }`; with
 `MultiscaleConfig::SingleScale` the detector takes the single-scale
-path. Both the ChESS and Radon strategies are routed through the same
-coarse-to-fine orchestrator via the `DenseDetector` trait. The
-pipeline on each `detect` / `detect_u8` call is:
+path. The pipeline on each `detect` / `detect_u8` call is:
 
 1. **Build the pyramid** using the multiscale settings and the
    detector's owned buffers.
@@ -367,9 +361,6 @@ image refiner runs. Without an image refiner, or for a peak that
 `OnRefinerReject::KeepCenterOfMass` keeps, the center of mass is computed on
 the enlarged response and mapped the same way.
 
-Squares of about 3 px need a smaller `merge_radius` than the default of
-`3.0`, or neighbouring corners merge: use half a square.
-
 ### 7.2.4 Buffer reuse across frames
 
 `Detector` owns the pyramid and upscale scratch buffers, so calling
@@ -379,86 +370,41 @@ successive frames to it.
 
 ---
 
-## 7.3 Tuning the pyramid
+## 7.3 The parameters
 
-[Which config do I need?](part-02-using-the-detector.md#21-which-config-do-i-need) says when a pyramid
-is worth using. This section covers its parameters, which work the same
-way with both detectors.
+[Which config do I need?](part-02-using-the-detector.md#21-which-config-do-i-need) says when a
+pyramid is worth using. This section explains its numbers, which are deprecated as
+settings.
 
-### 7.3.1 `levels`
+### 7.3.1 `levels`: 2
 
 Each extra level halves the resolution the corners are first looked for in,
-and so doubles the smallest square that is found. `fast()` uses two levels. A
-third suits only large squares (32 px and up on the synthetic boards behind
-that guide) and saves little, since the second level already leaves
-a quarter of the pixels to scan.
+and so doubles the smallest square that is found. A third level saves little, since
+the second already leaves a quarter of the pixels to scan. It costs much: on real
+images `fast()` loses 73 points of recall with it on ChArUco squares of 43 px, and 25
+on blurred ones of 40 to 80 px.
 
-### 7.3.2 `min_size` and pyramid coverage
+### 7.3.2 `min_size`: 128
 
 `min_size` limits how small the smallest level can be. If the short side
 of the base image is below `2 * min_size`, no second level fits and the
 detector runs single‑scale regardless of `levels`, also when the image is
-smaller than `min_size` itself.
+smaller than `min_size` itself. On such small images a pyramid has little to save.
 
-Recommendations:
-
-- Choose `min_size` so that the smallest level still has a few pixels
-  per square on the chessboard. If your board is already small in the
-  base image, a too‑aggressive `min_size` may collapse the pyramid and
-  give you no coarse‑to‑fine benefit.
-- For high-resolution inputs (for example 4K), `min_size` values around
-  128 or 256 are useful starting points, but they are not universal.
-
-### 7.3.3 ROI radius
+### 7.3.3 ROI radius: 3
 
 `refinement_radius` is specified in **coarse-level pixels** and
 converted to base-level pixels using the pyramid scale. Internally,
 the code raises it where needed so that peaks are found up to 2.5 base
-pixels from the projected seed, after the margin the ROI's edge needs for:
+pixels from the projected seed, after the margin that the suppression window and the
+refiner's patch need at the ROI's edge. A larger ROI costs more and may pick up a
+neighbouring corner; a smaller one misses the corner if the seed is off.
 
-- the NMS window,
-- the refiner's patch,
-- for Radon, the peak fit.
+### 7.3.4 Merge radius: 3 px
 
-Larger ROIs:
-
-- cost more to process (bigger patches),
-- can recover from slightly off coarse positions,
-- may pick up nearby corners if multiple corners are close together.
-
-Smaller ROIs:
-
-- are faster,
-- assume coarse positions are already fairly accurate.
-
-The default `refinement_radius = 3` is a reasonable compromise. Increase it
-if you see coarse corners that consistently refine to the wrong
-locations; decrease it if performance is tight and coarse positions
-are already good.
-
-### 7.3.4 Merge radius
-
-`merge_radius` controls the distance (in input pixels) used to merge
-refined corners. If two corners fall within this radius of each other,
-only the stronger one is kept. `0` turns merging off.
-
-Guidelines:
-
-- The default, `3.0`, keeps the corners of squares of 4 px and more apart.
-- If your detector tends to produce duplicate corners around the same
-  junction (e.g., because the ROI refinement finds multiple close
-  maxima), increase `merge_radius`.
-- For smaller squares, use half a square.
-
-### 7.3.5 Setting a pyramid
-
-```rust
-use chess_corners::{DetectorConfig, MultiscaleConfig};
-
-// Two levels, no level smaller than 64 px, a wider search window.
-let cfg = DetectorConfig::fast()
-    .with_multiscale(MultiscaleConfig::pyramid(2, 64, 4));
-```
+If two refined corners fall within `merge_radius` input pixels of each other,
+only the stronger one is kept. This removes the duplicates that overlapping ROIs
+find, and keeps the corners of squares of 4 px and more apart.
 
 ---
 

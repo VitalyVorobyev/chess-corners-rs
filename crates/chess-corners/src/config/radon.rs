@@ -1,3 +1,6 @@
+// The whole detector is deprecated.
+#![allow(deprecated)]
+
 use chess_corners_core::{PeakFitMode, RadonDetectorParams};
 use serde::{Deserialize, Serialize};
 
@@ -21,6 +24,10 @@ use serde::{Deserialize, Serialize};
 /// defaults reproduce the paper's recommended settings and work well
 /// for typical camera images. Adjust them only when you have a specific
 /// reason (e.g. a non-standard image resolution or SNR budget).
+#[deprecated(
+    since = "2.4.0",
+    note = "use `DetectorConfig::thorough()`; section 2.1.3 of the book says what to set for small squares"
+)]
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
