@@ -17,7 +17,6 @@ MARGIN = 8.0  # px from the image border to a scored corner
 RADIUS = 2.0  # largest match radius, px
 RADIUS_REL = 0.088  # and in squares: half way to the nearest corner of a ChArUco marker
 READABLE = {"r2": 0.8, "sd": 0.1}  # least share of variance explained, largest position error of the pattern fit
-EXACT = 0.04  # largest blur, in squares, at which the position of the pattern fit does not depend on its window
 RASTER = 64  # px per square in the board pictures of the runner
 KINDS = ("misplaced", "marker", "board", "off", "unreadable")
 FALSE = KINDS[:4]  # what counts; next to an unreadable corner nobody can tell
@@ -25,7 +24,7 @@ STRATA = {
     "square": [0, 15, 25, 40, 60, np.inf],
     "blur": [0, 1, 2, 4, np.inf],
     "contrast": [0, 40, 80, 160, np.inf],
-    "border": [0, 16, 40, np.inf],
+    "border": [MARGIN, 16, 40, np.inf],
     "tilt": [0, 20, 40, 90],
 }
 
@@ -41,7 +40,7 @@ def build_reference(capture: dict, out: Path) -> dict:
             ref[i["view"], i["cam"]]["fit"] = fits
     path = out / "reference" / f"{capture['id']}.pkl"
     path.parent.mkdir(exist_ok=True)
-    path.write_bytes(pickle.dumps(ref))
+    path.write_bytes(pickle.dumps((R.sources(capture, out), ref)))
     return ref
 
 
@@ -58,10 +57,15 @@ def at_scale(ref: dict, s: int, use_pattern: bool) -> dict:
     c = ref["corner"]
     out = {
         "ids": ref["ids"], "xy": xy, "geo": (ref["xy"] + 0.5) / s - 0.5, "step": ref["step"] / s, "square": square,
-        "blur": f["blur"] / s, "contrast": f["contrast"], "readable": readable, "exact": readable & (f["blur"] <= EXACT * square * s),
+        "blur": f["blur"] / s, "contrast": f["contrast"], "readable": readable, "exact": readable & (f["blur"] <= pattern.EXACT * square * s),
         "tilt": np.degrees(np.arccos(sv[:, 1] / sv[:, 0])), "border": np.min(np.column_stack([xy, size - 1 - xy]), 1),
     }
     return {k: v[c] for k, v in out.items()} | {"size": size}
+
+
+def radii(px: float) -> tuple[float, float]:
+    """The match radius, px, and its limit in squares, which widens with it up to where `misplaced` ends."""
+    return px, min(RADIUS_REL * px / RADIUS, 0.12)
 
 
 def match(ref: np.ndarray, det: np.ndarray, radius: np.ndarray) -> np.ndarray:
@@ -124,7 +128,7 @@ class Cell:
         return np.bincount(index, values, len(self.clusters))
 
 
-def load_cell(captures: list[dict], scale: int, names: list[str], out: Path, use_pattern: bool = True, radius: float = RADIUS, radius_rel: float = RADIUS_REL, raws=None, refs=None) -> Cell:
+def load_cell(captures: list[dict], scale: int, names: list[str], out: Path, use_pattern: bool = True, radius=(RADIUS, RADIUS_REL), raws=None, refs=None) -> Cell:
     """Match every config of `names` with the reference. `raws[config][capture id]` and
     `refs[capture id]` replace what is stored."""
     cell = Cell(f"{captures[0].get('cell', captures[0]['id'])}@{scale}", list(names))
@@ -132,7 +136,7 @@ def load_cell(captures: list[dict], scale: int, names: list[str], out: Path, use
     index = {c: n for n, c in enumerate(cell.clusters)}
     rows, found, axes = [], {n: [] for n in names}, {n: [] for n in names}
     cell.false, cell.labels = {n: [] for n in names}, {n: [] for n in names}
-    binaries = set()
+    binaries, configs = set(), set()
     for capture in captures:
         negative = capture["target"]["kind"] == "none"
         ref_of = {} if negative else refs[capture["id"]] if refs else R.load(capture, out)
@@ -142,13 +146,14 @@ def load_cell(captures: list[dict], scale: int, names: list[str], out: Path, use
             image = len(cell.images)
             cell.images.append((capture["id"], *key, index[capture["poses"], i["view"]]))
             binaries |= {det[n][key]["binary"] for n in names}
+            configs |= {(n, det[n][key]["config"]) for n in names}
             if negative:
                 for n in names:
                     cell.false[n].append(np.bincount([KINDS.index("off")] * len(det[n][key]["corners"]), minlength=len(KINDS)))
                     cell.labels[n].append([0, 0])
                 continue
             ref = at_scale(ref_of[key], scale, use_pattern)
-            near = np.minimum(radius, radius_rel * ref["square"])
+            near = np.minimum(radius[0], radius[1] * ref["square"])
             inside = ref["border"] >= 0
             rows.append({k: v[inside] for k, v in ref.items() if k != "size"} | {"image": np.full(inside.sum(), image)})
             for n in names:
@@ -168,6 +173,8 @@ def load_cell(captures: list[dict], scale: int, names: list[str], out: Path, use
                 cell.labels[n].append([np.sum(right & judged), np.sum(~right & judged)])
     if len(binaries) > 1:
         raise SystemExit("the stored detections come from different builds: run `detect` again for all configs")
+    if len(configs) > len(names):
+        raise SystemExit("a name stands for different configs in different captures: run `detect` again for all captures")
     if rows:
         cell.ref = {k: np.concatenate([r[k] for r in rows]) for k in rows[0]}
         cell.found = {n: np.concatenate(found[n]) for n in names}

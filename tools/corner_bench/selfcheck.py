@@ -73,6 +73,14 @@ def mislabel(rng, r):
         r["labels"][0, :2] = r["labels"][-1, :2]
 
 
+def truth_shift(cell: C.Cell) -> float:
+    """Mean offset of the localizer that is closest to the truth, px: the larger one of two frames."""
+    use = M.common(cell, "exact")
+    step, square = cell.ref["step"][use], np.median(cell.ref["square"][use])
+    e = [(cell.found[n] - cell.ref["xy"])[use] for n in R.LOCALIZERS]
+    return min(max(np.hypot(*d.mean(0)), square * np.hypot(*np.linalg.solve(step, d[:, :, None])[:, :, 0].mean(0))) for d in e)
+
+
 def detect_presets(captures: list[dict], out: Path) -> Path:
     """Run the presets over `captures` in a folder of their own."""
     out.mkdir(parents=True, exist_ok=True)
@@ -131,19 +139,21 @@ def main() -> int:
     check("corners of balanced() on mid.png", len(R.load_raw(out, mid, 1, "balanced")["0", 0]["corners"]), 77, 77)
     captures, _ = C.select(manifest, a.hires)
     # The published value: 1 px radius, 40 px margin, every projected corner, no pattern fit.
-    cell = C.load_cell(captures, 4, ["radon"], a.out, use_pattern=False, radius=1.0, radius_rel=np.inf)
+    cell = C.load_cell(captures, 4, ["radon"], a.out, use_pattern=False, radius=(1.0, np.inf))
     use = cell.ref["border"] >= 40
     check("recall of radon() at 1/4 scale as published, %", 100 * np.isfinite(cell.found["radon"][use, 0]).mean(), 97.5, 98.5)
     cell = C.load_cell(captures, 4, ["radon"], a.out)
     print(f"     the same as scored here, %: {100 * np.isfinite(cell.found['radon'][cell.scored(), 0]).mean():.2f}")
 
-    print("\ntruth against the localizers: a shift that all of them share is an error of the truth")
+    print("\ntruth against the localizers: a shift that all of them share is an error of the truth.")
+    print("Fixed to the board or to the image, it would cancel in the other frame.")
     for c in manifest.values():
         if c["target"]["kind"] != "none":
             cell = C.load_cell([c], 1, R.LOCALIZERS, a.out)
-            use = M.common(cell, exact=True)
-            shift = [np.hypot(*(cell.found[n] - cell.ref["xy"])[use].mean(0)) for n in R.LOCALIZERS]
-            check(f"{c['id']}, {use.sum()} corners: least mean shift, px", min(shift), 0, 0.02)
+            check(f"{c['id']}, {M.common(cell, 'exact').sum()} corners: least mean shift, px", truth_shift(cell), 0, 0.02)
+    cell.ref["xy"] = cell.ref["xy"] + cell.ref["step"] @ [0.006, 0]
+    want = 0.006 * np.median(cell.ref["square"])
+    check("the last one with a truth moved by 0.006 squares on the board: shift, px", truth_shift(cell), want - 0.02, want + 0.02)
 
     print("\na config against itself")
     captures, scale = C.select(manifest, a.repeat)

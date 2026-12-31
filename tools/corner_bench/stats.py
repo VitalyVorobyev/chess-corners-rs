@@ -10,9 +10,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
+from scipy.stats import t as student
 
 SAMPLES = 4000
 SEED = 1
+HINT = 0.35, 5  # a result is a hint if one pose holds this share of the variance, or if fewer poses differ
 
 
 @dataclass
@@ -32,6 +34,12 @@ class Column:
             v = weights @ self.num / (weights @ self.den)
         return np.sqrt(v) if self.unit == "rms" else v
 
+    def influence(self) -> np.ndarray:
+        """First-order part of every cluster in the value; for `rms` relative to it."""
+        n, d = self.num.sum(), self.den.sum()
+        with np.errstate(divide="ignore", invalid="ignore"):
+            return (self.num / n - self.den / d) / 2 if self.unit == "rms" else (self.num - n / d * self.den) / d
+
 
 @dataclass
 class Result:
@@ -39,6 +47,12 @@ class Result:
     interval: tuple[float, float]
     diff: float
     diff_interval: tuple[float, float]
+    share: float  # of the variance of the difference in its most influential cluster
+    differ: int  # clusters in which the two configs differ
+
+    @property
+    def hint(self) -> bool:
+        return self.differ > 0 and not (self.share < HINT[0] and self.differ >= HINT[1])
 
 
 def weights(clusters: int) -> np.ndarray:
@@ -48,17 +62,27 @@ def weights(clusters: int) -> np.ndarray:
 
 
 def compare(column: Column, base: Column) -> Result:
+    """Percentile intervals, stretched about the estimate: resampling n clusters underestimates the
+    variance by (n-1)/n, and the variance itself is only known to n-1 degrees of freedom."""
     w = weights(len(column.num))
     v, b = column.value(w), base.value(w)
     with np.errstate(divide="ignore", invalid="ignore"):
         d = 100 * (v / b - 1) if column.unit == "rms" else v - b
     d = np.where(v == b, 0.0, d)
-    ends = lambda x: tuple(np.nanpercentile(x[1:], [2.5, 97.5])) if np.isfinite(x[1:]).any() else (np.nan, np.nan)
-    return Result(v[0], ends(v), d[0], ends(d))
+    n = np.sum((column.den > 0) | (base.den > 0))
+    stretch = student.ppf(0.975, n - 1) / 1.96 * np.sqrt(n / (n - 1)) if n > 1 else np.nan
+
+    def ends(x):
+        return tuple(x[0] + stretch * (np.nanpercentile(x[1:], [2.5, 97.5]) - x[0])) if np.isfinite(x[1:]).any() else (np.nan, np.nan)
+
+    z = (column.influence() - base.influence()) ** 2
+    differ = int(np.sum(~np.isclose(column.num * base.den, base.num * column.den, rtol=1e-9, atol=0)))
+    return Result(v[0], ends(v), d[0], ends(d), z.max() / z.sum() if z.any() else 0.0, differ)
 
 
 def table(measure: dict[str, list[Column]], base: str) -> str:
-    """Markdown: per config `value [95% interval]`, and `difference [95% interval]` to `base`."""
+    """Markdown: per config `value [95% interval]`, and `difference [95% interval]` to `base` with the
+    largest share of one pose in its variance and the number of poses that differ."""
     digits = {"points": 2, "count": 2, "rms": 4, "px": 4, "ms": 3}
     titles = [c.title for c in measure[base]]
     lines = ["| config | " + " | ".join(titles) + " |", "|---|" + "---|" * len(titles)]
@@ -70,6 +94,7 @@ def table(measure: dict[str, list[Column]], base: str) -> str:
             if name != base:
                 m, unit = (1, "%") if c.unit == "rms" else (n, "")
                 text += f"; {r.diff:+.{m}f}{unit} [{r.diff_interval[0]:+.{m}f}, {r.diff_interval[1]:+.{m}f}]"
+                text += f" ({r.share:.0%} in one of {r.differ}){' hint' if r.hint else ''}" if r.differ else ""
             cells.append(text)
         lines.append(f"| {name}{' (base)' if name == base else ''} | " + " | ".join(cells) + " |")
     return "\n".join(lines)

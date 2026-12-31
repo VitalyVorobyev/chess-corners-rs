@@ -4,7 +4,10 @@ of every detector, the position.
 The ideal board is mapped into the image by the reference, blurred by a Gaussian and by the pixel
 aperture, and fitted to the pixels within `WINDOW` squares of the corner by least squares, with an
 offset, a gradient, a contrast and a shift as free parameters. No detector or refiner works like
-this: it uses the whole neighbourhood and knows the marker bits and puzzle dots.
+this: it uses the whole neighbourhood and knows the marker bits and puzzle dots. Where the light
+falls off, the contrast changes across a full window and pulls the shift, so its gradient is fitted
+too. That is for the position of exact corners only: with more blur or in a narrow window it adds
+more error than it removes.
 """
 from __future__ import annotations
 
@@ -12,6 +15,7 @@ import cv2
 import numpy as np
 
 WINDOW = 0.45  # half side of the fitted patch, in squares; `fit_window` of the manifest replaces it
+EXACT = 0.04  # largest blur, in squares, at which the position of the fit does not depend on the window
 FIELDS = ("dx", "dy", "blur", "contrast", "r2", "sd")
 
 
@@ -57,14 +61,16 @@ def fit_corner(image: np.ndarray, raster, xy, ids, near_ids, near_xy, square_px:
     coef = local_map(xy, ids, near_ids, near_xy)
     offsets = (x0 - xy[0], y0 - xy[1])
 
-    def fit(sharp, margin, ss, sigma):
+    def fit(sharp, margin, ss, sigma, shading=False):
         t = cv2.GaussianBlur(sharp, (0, 0), sigma * ss, borderType=cv2.BORDER_REPLICATE)
         t = cv2.resize(t, None, fx=1 / ss, fy=1 / ss, interpolation=cv2.INTER_AREA)
         k = slice(margin - 1, len(t) - margin + 1)
         t = t[k, k]
         tx, ty = (t[1:-1, 2:] - t[1:-1, :-2]) / 2, (t[2:, 1:-1] - t[:-2, 1:-1]) / 2
         A = np.column_stack([plane] + [a.ravel()[inside] for a in (t[1:-1, 1:-1], -tx, -ty)])
-        N = A.T @ A + 1e-9 * np.eye(6)
+        if shading:
+            A = np.column_stack([A, A[:, 3:4] * plane[:, 1:]])
+        N = A.T @ A + 1e-9 * np.eye(A.shape[1])
         c = np.linalg.solve(N, A.T @ patch)
         return ((patch - A @ c) ** 2).sum(), c, N
 
@@ -88,6 +94,12 @@ def fit_corner(image: np.ndarray, raster, xy, ids, near_ids, near_xy, square_px:
         ratio **= 0.5
         sigmas = sigma * np.array([1 / ratio, 1, ratio])
     var = rss / max(len(patch) - 7, 1) * np.linalg.inv(N)
+    for _ in range(4 if window == WINDOW and sigma <= EXACT * square_px else 0):
+        c = fit(render(raster, ids, coef, offsets, half, margin, ss, shift), margin, ss, sigma, True)[1]
+        move = np.clip(c[4:6] / max(c[3], 0.1 * b), -1.5, 1.5)
+        shift = shift + move
+        if np.abs(move).max() < 0.002:
+            break
     return np.array([*shift, sigma, b, 1 - rss / total, np.sqrt((var[4, 4] + var[5, 5]) / 2) / b])
 
 

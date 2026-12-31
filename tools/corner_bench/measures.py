@@ -20,19 +20,22 @@ ANGLE_OFF = 10.0  # degrees; an axis farther off than this is no use to a grid f
 
 
 def stratum_masks(cell: Cell, by: str | None) -> dict[str, np.ndarray]:
-    """`{label: corners}`; without `by` the readable and the unreadable corners."""
+    """`{label: corners}`; without `by` the readable and the unreadable corners, by border also the
+    strip that is not scored."""
     inside = cell.ref["border"] >= MARGIN
     if by is None:
         return {"readable": cell.scored(), "unreadable": inside & ~cell.ref["readable"]}
     edges = STRATA[by]
     v = cell.ref[by]
-    return {f"{by} {lo:g}-{hi:g}": cell.scored() & (v >= lo) & (v < hi) for lo, hi in itertools.pairwise(edges)}
+    strip = {f"border 0-{MARGIN:g}, not scored": cell.ref["readable"] & (v < MARGIN)} if by == "border" else {}
+    return strip | {f"{by} {lo:g}-{hi:g}": cell.scored() & (v >= lo) & (v < hi) for lo, hi in itertools.pairwise(edges)}
 
 
-def common(cell: Cell, exact: bool = False) -> np.ndarray:
-    """Scored corners that every config of the cell found; `exact`: whose true position is known well."""
+def common(cell: Cell, corners: str = "all") -> np.ndarray:
+    """Scored corners that every config of the cell found: `all`, `exact` (true position known well)
+    or `blurred` (the others)."""
     use = cell.scored() & np.all([np.isfinite(f[:, 0]) for f in cell.found.values()], 0)
-    return use & cell.ref["exact"] if exact else use
+    return use & {"all": True, "exact": cell.ref["exact"], "blurred": ~cell.ref["exact"]}[corners]
 
 
 def recall(cell: Cell, by: str | None = None) -> dict[str, list[Column]]:
@@ -63,7 +66,7 @@ def labels(cell: Cell) -> dict[str, list[Column]]:
 
 def error(cell: Cell, by: str | None = None) -> dict[str, list[Column]]:
     """RMS distance per axis to the pattern fit, on exact corners all configs found."""
-    use, out = common(cell, exact=True), {}
+    use, out = common(cell, "exact"), {}
     masks = {"all": use} if by is None else {k: m & use for k, m in stratum_masks(cell, by).items()}
     for n in cell.configs:
         e = np.nan_to_num(cell.found[n] - cell.ref["xy"])
@@ -98,7 +101,7 @@ def locking(cell: Cell) -> dict[str, list[Column]]:
     to that of the reference. `pull` needs the reference: the part of the error that follows
     -sin(2 pi x).
     """
-    use, out = common(cell, exact=True), {}
+    use, out = common(cell, "exact"), {}
     ref = cell.ref["xy"]
 
     def columns(p, name):
@@ -114,14 +117,14 @@ def locking(cell: Cell) -> dict[str, list[Column]]:
     return out
 
 
-def repeat_scatter(cell: Cell, order: int = 2) -> dict[str, list[Column]]:
+def repeat_scatter(cell: Cell, order: int = 2, corners: str = "all") -> dict[str, list[Column]]:
     """Scatter per axis of one position between runs of the same poses.
 
     Between two runs the board moved a little. A polynomial of degree `order` in the image position
     takes that motion out of the differences, per image and config; the rest is the scatter of two
     positions.
     """
-    use = common(cell)
+    use = common(cell, corners)
     index = {}
     for n, (image, i) in enumerate(zip(cell.ref["image"], cell.ref["ids"])):
         if use[n]:
@@ -140,7 +143,9 @@ def repeat_scatter(cell: Cell, order: int = 2) -> dict[str, list[Column]]:
                 r = d - A @ np.linalg.lstsq(A, d, rcond=None)[0]
                 sums[n][:, cluster] += (r**2).sum() / 2, 2.0 * (len(ids) - A.shape[1])
     pairs = int(sums[cell.configs[0]][1].sum() / 2)
-    return {n: [Column(f"scatter, order {order} ({pairs})", *s, "rms")] for n, s in sums.items()}
+    if not pairs:
+        raise SystemExit(f"{cell.name}: no image with enough {corners} corners was taken twice in the same pose (`poses` of the manifest)")
+    return {n: [Column(f"scatter, {corners}, order {order} ({pairs})", *s, "rms")] for n, s in sums.items()}
 
 
 def folds(ids: np.ndarray) -> np.ndarray:
@@ -166,13 +171,13 @@ def _held_out(job):
     return total
 
 
-def held_out(cell: Cell, manifest: dict, model: str) -> dict[str, list[Column]]:
+def held_out(cell: Cell, manifest: dict, model: str, corners: str = "all") -> dict[str, list[Column]]:
     """RMS residual per axis of corners that did not take part in the fit, on corners all configs found.
 
     `pose`: one rig pose per view, from half the corners. `smooth`: per image, a polynomial of
     degree 2 for the deviation from the reference; it takes up pose, camera and offset errors.
     """
-    use, out = common(cell), {}
+    use, out = common(cell, corners), {}
     of_image = cell.ref["image"]
     groups: dict[tuple, list[int]] = {}
     for n, (capture, view, cam, _) in enumerate(cell.images):
@@ -201,7 +206,9 @@ def held_out(cell: Cell, manifest: dict, model: str) -> dict[str, list[Column]]:
             for cluster, s in zip(where, pool.map(_held_out, jobs)):
                 num[cluster] += s[0]
                 den[cluster] += s[1]
-            out[name] = [Column(f"held-out, {model} ({int(den.sum() / 2)})", num, den, "rms")]
+            if not den.any():
+                raise SystemExit(f"{cell.name}: no image has enough {corners} corners")
+            out[name] = [Column(f"held-out, {model}, {corners} ({int(den.sum() / 2)})", num, den, "rms")]
     return out
 
 

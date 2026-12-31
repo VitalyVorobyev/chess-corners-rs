@@ -5,12 +5,15 @@
 //! corner-bench-runner boards MANIFEST OUT                      OUT/boards/<capture>.png
 //! corner-bench-runner detect MANIFEST CONFIGS OUT [CAPTURE,..] OUT/raw/<capture>@<scale>/<config>.json
 //! corner-bench-runner time   MANIFEST CONFIGS OUT ROUNDS [CAPTURE,..] OUT/timing/<capture>@<scale>.json
+//! corner-bench-runner --set NAME=VALUE detect ..
 //! ```
 //!
-//! `detect` skips an output whose key (this binary, config, manifest entry,
-//! image sizes and dates) has not changed. Formats: `../README.md`.
+//! `detect` skips an output whose key (this binary, config, variant, manifest
+//! entry, image sizes and dates) has not changed. `--set` runs a variant that
+//! the detector reads from an environment variable; `+VALUE` is added to the
+//! names of the configs. Formats: `../README.md`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
@@ -32,6 +35,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 type Result<T> = std::result::Result<T, Box<dyn Error + Send + Sync>>;
+
+// Does not compile if calib-targets was built with another chess-corners than
+// this checkout: Cargo ignores a patch whose version does not fit.
+const _: fn() -> DetectorConfig = calib_targets::detect::default_chess_config;
 
 /// Side of one square in the board rasters, px.
 const RASTER_SQUARE: u32 = 64;
@@ -87,6 +94,7 @@ struct ImageEntry {
 }
 
 #[derive(Deserialize, Serialize, Clone)]
+#[serde(deny_unknown_fields)]
 struct Named {
     name: String,
     config: DetectorConfig,
@@ -267,7 +275,7 @@ fn write(path: &Path, value: &Value) -> Result<()> {
     Ok(std::fs::rename(part, path)?)
 }
 
-fn detect(captures: &[Capture], configs: &[Named], out: &Path) -> Result<()> {
+fn detect(captures: &[Capture], configs: &[Named], variant: &str, out: &Path) -> Result<()> {
     let binary = hash(std::fs::read(std::env::current_exe()?)?);
     for capture in captures {
         let folder = capture.folder()?;
@@ -284,6 +292,7 @@ fn detect(captures: &[Capture], configs: &[Named], out: &Path) -> Result<()> {
                 let key = hash((
                     &binary,
                     &config,
+                    variant,
                     serde_json::to_string(&capture.target)?,
                     serde_json::to_string(&capture.images)?,
                     &files,
@@ -315,7 +324,7 @@ fn detect(captures: &[Capture], configs: &[Named], out: &Path) -> Result<()> {
                 write(
                     path,
                     &json!({"key": key, "binary": binary, "capture": capture.id, "scale": scale,
-                            "name": c.name, "config": c.config, "images": images}),
+                            "name": c.name, "config": c.config, "variant": variant, "images": images}),
                 )?;
             }
             let (new, all) = (todo.len(), configs.len());
@@ -421,9 +430,31 @@ fn read<T: for<'a> Deserialize<'a>>(path: &str) -> Result<T> {
     Ok(serde_json::from_slice(&bytes).map_err(|e| format!("{path}: {e}"))?)
 }
 
+/// The named configs of a file, `+VALUE` added to the names for the variant `NAME=VALUE`.
+fn configs(path: &str, variant: &str) -> Result<Vec<Named>> {
+    let mut all = read::<Vec<Named>>(path)?;
+    let mut names = BTreeSet::new();
+    for c in &mut all {
+        if !names.insert(c.name.clone()) {
+            return Err(format!("{path}: two configs are called {}", c.name).into());
+        }
+        if let Some((_, value)) = variant.split_once('=') {
+            c.name = format!("{}+{value}", c.name);
+        }
+    }
+    Ok(all)
+}
+
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let mut args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let mut variant = "";
+    if let ["--set", set, "detect", ..] = args[..] {
+        let (name, value) = set.split_once('=').ok_or("--set NAME=VALUE")?;
+        std::env::set_var(name, value); // before the first thread starts
+        variant = set;
+        args.drain(..2);
+    }
     let captures = |path: &str, ids: Option<&&str>| -> Result<Vec<Capture>> {
         let mut all = read::<Manifest>(path)?.captures;
         if let Some(ids) = ids {
@@ -438,16 +469,16 @@ fn main() -> Result<()> {
     match args.as_slice() {
         ["presets"] => println!("{}", serde_json::to_string_pretty(&presets())?),
         ["boards", manifest, out] => boards(&captures(manifest, None)?, Path::new(out))?,
-        ["detect", manifest, configs, out, rest @ ..] if rest.len() < 2 => {
-            detect(&captures(manifest, rest.first())?, &read::<Vec<Named>>(configs)?, Path::new(out))?;
+        ["detect", manifest, file, out, rest @ ..] if rest.len() < 2 => {
+            detect(&captures(manifest, rest.first())?, &configs(file, variant)?, variant, Path::new(out))?;
         }
-        ["time", manifest, configs, out, rounds, rest @ ..] if rest.len() < 2 => {
+        ["time", manifest, file, out, rounds, rest @ ..] if rest.len() < 2 => {
             // calib-targets turns the rayon feature on; one thread turns it off.
             rayon::ThreadPoolBuilder::new().num_threads(1).build_global()?;
             let rounds: usize = rounds.parse()?;
-            time(&captures(manifest, rest.first())?, &read::<Vec<Named>>(configs)?, Path::new(out), rounds.max(1))?;
+            time(&captures(manifest, rest.first())?, &configs(file, variant)?, Path::new(out), rounds.max(1))?;
         }
-        _ => return Err("usage: presets | boards MANIFEST OUT | detect MANIFEST CONFIGS OUT [CAPTURE,..] | time MANIFEST CONFIGS OUT ROUNDS [CAPTURE,..]".into()),
+        _ => return Err("usage: presets | boards MANIFEST OUT | [--set NAME=VALUE] detect MANIFEST CONFIGS OUT [CAPTURE,..] | time MANIFEST CONFIGS OUT ROUNDS [CAPTURE,..]".into()),
     }
     Ok(())
 }

@@ -9,6 +9,7 @@ the disagreement between the cameras' own target and the board.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import pickle
@@ -29,8 +30,23 @@ LOST = 3.0  # px, median residual of a pose that found a wrong minimum
 AROUND = 1.5  # squares beyond the image border that are kept, to place detections on the board
 
 
+KEYS = {
+    "capture": {"id", "cell", "poses", "role", "root", "target", "cameras", "cover_mm", "fit_window", "scales", "images"},
+    "target": {"kind", "rows", "cols", "square_mm", "marker_rel", "dictionary", "inner_square_rel"},
+    "image": {"view", "cam", "path"},
+}
+
+
 def load_manifest(path) -> dict[str, dict]:
-    return {c["id"]: {"scales": [1], "cover_mm": 0.0, "poses": c["id"], **c} for c in json.loads(Path(path).read_text())["captures"]}
+    captures = json.loads(Path(path).read_text())["captures"]
+    for c in captures:
+        for kind, entries in (("capture", [c]), ("target", [c["target"]]), ("image", c["images"])):
+            unknown = set().union(*entries) - KEYS[kind]
+            if unknown:
+                raise SystemExit(f"{c['id']}: unknown keys in {kind}: {', '.join(sorted(unknown))}")
+        if len({(i["view"], i["cam"]) for i in c["images"]}) < len(c["images"]):
+            raise SystemExit(f"{c['id']}: two images of the same view and camera")
+    return {c["id"]: {"scales": [1], "cover_mm": 0.0, "poses": c["id"], **c} for c in captures}
 
 
 def folder(capture: dict) -> Path:
@@ -48,7 +64,7 @@ def load_raw(out: Path, capture: dict, scale: int, name: str) -> dict[tuple, dic
         labels = r["labels"] if isinstance(r["labels"], list) else []
         r["corners"] = np.array(r["corners"], float).reshape(-1, 10)
         r["labels"] = np.array(labels, float).reshape(-1, 5)
-        r["binary"] = data["binary"]
+        r["binary"], r["config"] = data["binary"], json.dumps([data["config"], data["variant"]])
         images[r["view"], r["cam"]] = r
     return images
 
@@ -185,11 +201,26 @@ def build(capture: dict, out: Path, order: int = ORDER, localizers=LOCALIZERS) -
     return result
 
 
+def sources(capture: dict, out: Path) -> str:
+    """Hash of all that a stored reference was made from: manifest entry, cameras, board picture,
+    corners of the localizers (whatever build found them) and the code."""
+    entry = {k: v for k, v in capture.items() if k not in ("cell", "poses", "role", "scales")}
+    h = hashlib.sha256(json.dumps(entry, sort_keys=True).encode())
+    files = [Path(__file__).with_name(f"{n}.py") for n in ("reference", "pattern", "geometry")] + [out / "boards" / f"{capture['id']}.png"]
+    for path in files + ([Path(os.path.expandvars(capture["cameras"]))] if capture.get("cameras") else []):
+        h.update(path.read_bytes())
+    for n in LOCALIZERS:
+        raw = (out / "raw" / f"{capture['id']}@1" / f"{n}.json").read_bytes()
+        h.update(raw[raw.index(b'"images":') : raw.rindex(b'"key":')])
+    return h.hexdigest()
+
+
 def load(capture: dict, out: Path) -> dict[tuple, dict]:
     path = out / "reference" / f"{capture['id']}.pkl"
-    if not path.exists():
-        raise SystemExit(f"{path}: run `python score.py reference` first")
-    return pickle.loads(path.read_bytes())
+    made_from, ref = pickle.loads(path.read_bytes()) if path.exists() else (None, {})
+    if made_from != sources(capture, out):
+        raise SystemExit(f"{path}: missing or made from other inputs, run `score.py MANIFEST OUT reference {capture['id']}`")
+    return ref
 
 
 def lookup(ids: np.ndarray, wanted: np.ndarray) -> np.ndarray:

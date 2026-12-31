@@ -54,7 +54,7 @@ def sensitivity_table(captures: list[dict], scale: int, names: list[str], out: P
                 r["fit"] = np.where(j[:, None] >= 0, old["fit"][j], np.nan)
         return refs
 
-    variants = {"as scored": {}, "radius 1 px": {"radius": 1.0}, "radius 3 px": {"radius": 3.0, "radius_rel": 0.12}, "cameras alone": {"use_pattern": False}}
+    variants = {"as scored": {}, **{f"radius {r} px": {"radius": C.radii(r)} for r in (1, 1.5, 3)}, "cameras alone": {"use_pattern": False}}
     for order in (0, 1, 3):
         variants[f"cameras alone, correction of degree {order}"] = {"use_pattern": False, "refs": rebuilt(order=order)}
     for n in R.LOCALIZERS:
@@ -78,8 +78,8 @@ def main() -> None:
     p.add_argument("--by", choices=list(C.STRATA), help="recall, error: one column per stratum")
     p.add_argument("--order", type=int, default=2, help="scatter: degree of the motion that is taken out")
     p.add_argument("--model", choices=["pose", "smooth"], default="pose", help="held-out: what is fitted to one half")
-    p.add_argument("--geometry", action="store_true", help="match with the cameras' reference alone, without the pattern fit")
-    p.add_argument("--radius", type=float, default=C.RADIUS, help="largest match radius, px")
+    p.add_argument("--corners", choices=["exact", "blurred", "all"], default="all", help="scatter, held-out: which common corners")
+    p.add_argument("--radius", type=float, default=C.RADIUS, help="match radius, px; its limit in squares widens in proportion, up to 0.12")
     a = p.parse_args()
     manifest = R.load_manifest(a.manifest)
 
@@ -102,7 +102,8 @@ def main() -> None:
     if a.measure == "time":
         print(table(M.timing(captures, scale, names, a.out), names[0]))
         return
-    cell = C.load_cell(captures, scale, names, a.out, not a.geometry, a.radius)
+    radius = C.radii(a.radius)
+    cell = C.load_cell(captures, scale, names, a.out, radius=radius)
     if captures[0]["target"]["kind"] == "none" and a.measure != "false":
         p.error("a cell without a board has false corners only")
     measure = {
@@ -112,11 +113,14 @@ def main() -> None:
         "error": lambda: M.error(cell, a.by),
         "axes": lambda: M.axis_angles(cell),
         "locking": lambda: M.locking(cell),
-        "scatter": lambda: M.repeat_scatter(cell, a.order),
-        "held-out": lambda: M.held_out(cell, manifest, a.model),
+        "scatter": lambda: M.repeat_scatter(cell, a.order, a.corners),
+        "held-out": lambda: M.held_out(cell, manifest, a.model, a.corners),
     }[a.measure]()
-    print(f"{cell.name}: {len(cell.images)} images, {len(cell.clusters)} resampling units\n")
+    size = f"; match radius {radius[0]:g} px or {radius[1]:.3f} squares, median {np.median(np.minimum(radius[0], radius[1] * cell.ref['square'])):.2f} px" if cell.ref else ""
+    print(f"{cell.name}: {len(cell.images)} images, {len(cell.clusters)} resampling units{size}\n")
     print(table(measure, names[0]))
+    if len(names) > 1:
+        print("\n(share of the variance in one of the poses that differ); a hint: one pose decides, or too few differ")
 
 
 if __name__ == "__main__":
