@@ -1,0 +1,23 @@
+[package]
+name = "corner-bench-runner"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "Runs detector configs over a manifest of images and stores corners and labels"
+
+# Not a member of the repository's workspace: calib-targets depends on the
+# published chess-corners, which the patch below replaces with this checkout.
+[workspace]
+
+[dependencies]
+calib-targets = { version = "0.18.1", default-features = false, features = ["image"] }
+chess-corners = "2.1"
+image = { version = "0.25", default-features = false, features = ["png"] }
+rayon = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[patch.crates-io]
+chess-corners = { path = "../../../crates/chess-corners" }
+chess-corners-core = { path = "../../../crates/chess-corners-core" }
+box-image-pyramid = { path = "../../../crates/box-image-pyramid" }

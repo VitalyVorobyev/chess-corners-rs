@@ -16,6 +16,7 @@ Every script has `--help`; its docstring says what it reads and writes.
 |------|---------|
 | `check_doc_versions.py` | Install-snippet versions in the docs against the workspace version (CI; `--fix` rewrites). |
 | `profile.sh` | `cargo-flamegraph` / `samply` wrapper for the hot paths. |
+| `corner_bench/` | Recall, false corners and localization of any `DetectorConfig` on real images from a manifest; see its [README](corner_bench/README.md). |
 | `perf/` | Criterion regression gate of `bench-gate.yml`; see its [README](perf/README.md). |
 | `render_level_timings.py` | Writes a `levels_report` JSON to the run-time tables of the README, book Part IX and the performance page. |
 | `render_book_overlays.py` | `{small,mid,large}_chess.png`: detector overlays of the test images. |
