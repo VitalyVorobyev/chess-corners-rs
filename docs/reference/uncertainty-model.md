@@ -67,7 +67,7 @@ covariance on changes no detection on 517 images.
 - **Gain and spread by edge width**: `fit_systematic.py` on noise-free corners of
   `optical_chessboard` and `synth.py` (squares 6–12 px, rotations 0–45°, 60° shear, blur σ 0.3–3,
   ~70 k corners per localizer).
-- **Floor**: `real_validation/fit_floor.py` on the [private stereo ChArUco set](real-data-validation.md).
+- **Floor**: `real_validation/fit_floor.py` on the [private stereo ChArUco set](real-benchmark.md#what-a-calibration-residual-can-tell).
   It makes σ̂₀² of the local remainder 1 on the harder of two corner sets:
 
 | localizer | floor px, all / with blurred corners | shipped |

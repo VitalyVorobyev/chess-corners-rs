@@ -11,7 +11,7 @@ of the [book](../book/src/part-09-benchmarks.md) and on the performance page.
 | Did a branch change the gated benches? | `python3 tools/perf/gate.py run base`, then `run pr`, then `check base pr` (needs `critcmp`) |
 | Where does the time go? | `tools/profile.sh chess\|radon\|refiner\|samply <image>`; output in `testdata/out/profiles/` |
 | What did a change do to speed and accuracy together? | `cargo run --release -p chess-corners --example levels_report -- --out levels.json` |
-| The same on real images? | `tools/refiner_robustness/real_validation/levels.py` (private data) |
+| The same on real images? | [`tools/corner_bench`](../tools/corner_bench/README.md), on your own images; results in [real-benchmark](reference/real-benchmark.md) |
 
 Rules that prevented wrong conclusions here:
 

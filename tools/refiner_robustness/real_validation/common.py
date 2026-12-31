@@ -6,7 +6,7 @@ Run (from this directory, with the chess_corners bindings installed):
     python calibrate.py <dataset_root> --set all     # and/or --set chess
     python analyze.py --set all
 
-Report: docs/reference/real-data-validation.md.
+Report: docs/reference/real-benchmark.md.
 
 Dataset layout (read-only, never copied): ``<root>/cam1/Cam1_<token>.png`` and
 ``<root>/cam2/Cam2_<token>.png``; ``<token>`` = ``<a>Rx<b>Ry<x>X<y>Y<z>Z``, the
