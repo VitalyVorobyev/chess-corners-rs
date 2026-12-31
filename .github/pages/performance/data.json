@@ -2,7 +2,7 @@
   "meta": {
     "cpu": "Apple M4 Pro",
     "rustc": "1.103.0-nightly",
-    "git_sha": "d4f23cf",
+    "git_sha": "2d97ffd",
     "features": "image",
     "threads": "single",
     "repeats": 60,
@@ -25,13 +25,13 @@
           "orientation": "ring_fit",
           "corner_count": 381,
           "stages": {
-            "detection": 0.0883,
-            "orientation": 1.2138,
-            "refinement": 0.0125,
-            "response": 0.3611
+            "detection": 0.0833,
+            "orientation": 1.1954,
+            "refinement": 0.0133,
+            "response": 0.36
           },
-          "total_ms": 1.6757,
-          "throughput_mpix_s": 232.02
+          "total_ms": 1.652,
+          "throughput_mpix_s": 235.35
         },
         {
           "id": "chess__center_of_mass__disk_fit",
@@ -40,13 +40,13 @@
           "orientation": "disk_fit",
           "corner_count": 381,
           "stages": {
-            "detection": 0.0632,
-            "orientation": 4.0218,
+            "detection": 0.0609,
+            "orientation": 3.9438,
             "refinement": 0.0101,
-            "response": 0.2325
+            "response": 0.2327
           },
-          "total_ms": 4.3276,
-          "throughput_mpix_s": 89.84
+          "total_ms": 4.2475,
+          "throughput_mpix_s": 91.54
         },
         {
           "id": "chess__center_of_mass__off",
@@ -55,13 +55,13 @@
           "orientation": "off",
           "corner_count": 381,
           "stages": {
-            "detection": 0.0631,
+            "detection": 0.0615,
             "orientation": 0.0003,
-            "refinement": 0.0102,
-            "response": 0.2336
+            "refinement": 0.0093,
+            "response": 0.2319
           },
-          "total_ms": 0.3072,
-          "throughput_mpix_s": 1265.62
+          "total_ms": 0.303,
+          "throughput_mpix_s": 1283.17
         },
         {
           "id": "chess__saddle_point__ring_fit",
@@ -70,13 +70,13 @@
           "orientation": "ring_fit",
           "corner_count": 182,
           "stages": {
-            "detection": 0.0655,
-            "orientation": 0.4412,
-            "refinement": 0.0519,
-            "response": 0.2326
+            "detection": 0.0606,
+            "orientation": 0.4294,
+            "refinement": 0.052,
+            "response": 0.2311
           },
-          "total_ms": 0.7912,
-          "throughput_mpix_s": 491.41
+          "total_ms": 0.7731,
+          "throughput_mpix_s": 502.91
         },
         {
           "id": "chess__saddle_point__disk_fit",
@@ -85,13 +85,13 @@
           "orientation": "disk_fit",
           "corner_count": 182,
           "stages": {
-            "detection": 0.0629,
-            "orientation": 1.8506,
-            "refinement": 0.0521,
-            "response": 0.2328
+            "detection": 0.0603,
+            "orientation": 1.8285,
+            "refinement": 0.052,
+            "response": 0.2322
           },
-          "total_ms": 2.1984,
-          "throughput_mpix_s": 176.86
+          "total_ms": 2.173,
+          "throughput_mpix_s": 178.92
         },
         {
           "id": "chess__saddle_point__off",
@@ -100,13 +100,13 @@
           "orientation": "off",
           "corner_count": 182,
           "stages": {
-            "detection": 0.0606,
+            "detection": 0.0605,
             "orientation": 0.0002,
-            "refinement": 0.0519,
-            "response": 0.2325
+            "refinement": 0.052,
+            "response": 0.2322
           },
-          "total_ms": 0.3452,
-          "throughput_mpix_s": 1126.3
+          "total_ms": 0.3449,
+          "throughput_mpix_s": 1127.28
         },
         {
           "id": "radon__gaussian_peak__ring_fit",
@@ -115,13 +115,13 @@
           "orientation": "ring_fit",
           "corner_count": 72,
           "stages": {
-            "detection": 1.3888,
-            "orientation": 0.1665,
+            "detection": 1.2759,
+            "orientation": 0.163,
             "refinement": 0.0,
-            "response": 9.2824
+            "response": 9.2381
           },
-          "total_ms": 10.8377,
-          "throughput_mpix_s": 35.87
+          "total_ms": 10.677,
+          "throughput_mpix_s": 36.41
         },
         {
           "id": "radon__gaussian_peak__disk_fit",
@@ -130,13 +130,13 @@
           "orientation": "disk_fit",
           "corner_count": 72,
           "stages": {
-            "detection": 1.2476,
-            "orientation": 0.7646,
+            "detection": 1.2913,
+            "orientation": 0.7542,
             "refinement": 0.0,
-            "response": 9.1172
+            "response": 9.2509
           },
-          "total_ms": 11.1294,
-          "throughput_mpix_s": 34.93
+          "total_ms": 11.2964,
+          "throughput_mpix_s": 34.42
         },
         {
           "id": "radon__gaussian_peak__off",
@@ -145,13 +145,13 @@
           "orientation": "off",
           "corner_count": 72,
           "stages": {
-            "detection": 1.3879,
-            "orientation": 0.0001,
+            "detection": 1.2928,
+            "orientation": 0.0,
             "refinement": 0.0,
-            "response": 9.1185
+            "response": 9.0978
           },
-          "total_ms": 10.5065,
-          "throughput_mpix_s": 37.01
+          "total_ms": 10.3906,
+          "throughput_mpix_s": 37.42
         }
       ],
       "width": 720,
@@ -173,13 +173,13 @@
           "orientation": "ring_fit",
           "corner_count": 81,
           "stages": {
-            "detection": 0.0479,
-            "orientation": 0.2194,
+            "detection": 0.0477,
+            "orientation": 0.2182,
             "refinement": 0.0022,
             "response": 0.3429
           },
-          "total_ms": 0.6124,
-          "throughput_mpix_s": 963.14
+          "total_ms": 0.611,
+          "throughput_mpix_s": 965.34
         },
         {
           "id": "chess__center_of_mass__disk_fit",
@@ -188,13 +188,13 @@
           "orientation": "disk_fit",
           "corner_count": 81,
           "stages": {
-            "detection": 0.0478,
-            "orientation": 0.7615,
+            "detection": 0.0477,
+            "orientation": 0.7483,
             "refinement": 0.0022,
-            "response": 0.3432
+            "response": 0.344
           },
-          "total_ms": 1.1547,
-          "throughput_mpix_s": 510.8
+          "total_ms": 1.1422,
+          "throughput_mpix_s": 516.39
         },
         {
           "id": "chess__center_of_mass__off",
@@ -203,13 +203,13 @@
           "orientation": "off",
           "corner_count": 81,
           "stages": {
-            "detection": 0.0477,
+            "detection": 0.0574,
             "orientation": 0.0001,
             "refinement": 0.0022,
-            "response": 0.3439
+            "response": 0.3445
           },
-          "total_ms": 0.3939,
-          "throughput_mpix_s": 1497.4
+          "total_ms": 0.4042,
+          "throughput_mpix_s": 1459.24
         },
         {
           "id": "chess__saddle_point__ring_fit",
@@ -218,13 +218,13 @@
           "orientation": "ring_fit",
           "corner_count": 77,
           "stages": {
-            "detection": 0.0477,
-            "orientation": 0.1407,
-            "refinement": 0.016,
-            "response": 0.344
+            "detection": 0.0575,
+            "orientation": 0.1404,
+            "refinement": 0.0158,
+            "response": 0.3433
           },
-          "total_ms": 0.5484,
-          "throughput_mpix_s": 1075.54
+          "total_ms": 0.557,
+          "throughput_mpix_s": 1058.93
         },
         {
           "id": "chess__saddle_point__disk_fit",
@@ -233,13 +233,13 @@
           "orientation": "disk_fit",
           "corner_count": 77,
           "stages": {
-            "detection": 0.0476,
-            "orientation": 0.6528,
-            "refinement": 0.016,
-            "response": 0.3441
+            "detection": 0.0573,
+            "orientation": 0.6465,
+            "refinement": 0.0159,
+            "response": 0.3435
           },
-          "total_ms": 1.0605,
-          "throughput_mpix_s": 556.18
+          "total_ms": 1.0632,
+          "throughput_mpix_s": 554.76
         },
         {
           "id": "chess__saddle_point__off",
@@ -248,13 +248,13 @@
           "orientation": "off",
           "corner_count": 77,
           "stages": {
-            "detection": 0.048,
+            "detection": 0.0573,
             "orientation": 0.0001,
-            "refinement": 0.016,
-            "response": 0.3425
+            "refinement": 0.0162,
+            "response": 0.3432
           },
-          "total_ms": 0.4066,
-          "throughput_mpix_s": 1450.62
+          "total_ms": 0.4168,
+          "throughput_mpix_s": 1415.12
         },
         {
           "id": "radon__gaussian_peak__ring_fit",
@@ -263,13 +263,13 @@
           "orientation": "ring_fit",
           "corner_count": 77,
           "stages": {
-            "detection": 1.8783,
-            "orientation": 0.1241,
+            "detection": 1.9413,
+            "orientation": 0.1235,
             "refinement": 0.0,
-            "response": 15.6802
+            "response": 15.5256
           },
-          "total_ms": 17.6826,
-          "throughput_mpix_s": 33.36
+          "total_ms": 17.5904,
+          "throughput_mpix_s": 33.53
         },
         {
           "id": "radon__gaussian_peak__disk_fit",
@@ -278,13 +278,13 @@
           "orientation": "disk_fit",
           "corner_count": 77,
           "stages": {
-            "detection": 2.0885,
-            "orientation": 0.6115,
+            "detection": 1.735,
+            "orientation": 0.601,
             "refinement": 0.0,
-            "response": 15.6512
+            "response": 15.4897
           },
-          "total_ms": 18.3512,
-          "throughput_mpix_s": 32.14
+          "total_ms": 17.8257,
+          "throughput_mpix_s": 33.09
         },
         {
           "id": "radon__gaussian_peak__off",
@@ -293,13 +293,13 @@
           "orientation": "off",
           "corner_count": 77,
           "stages": {
-            "detection": 2.0906,
+            "detection": 1.9315,
             "orientation": 0.0001,
             "refinement": 0.0,
-            "response": 16.0284
+            "response": 15.5295
           },
-          "total_ms": 18.1191,
-          "throughput_mpix_s": 32.55
+          "total_ms": 17.4611,
+          "throughput_mpix_s": 33.78
         }
       ],
       "width": 1024,
@@ -321,13 +321,13 @@
           "orientation": "ring_fit",
           "corner_count": 586,
           "stages": {
-            "detection": 0.3899,
-            "orientation": 1.353,
+            "detection": 0.3993,
+            "orientation": 1.3327,
             "refinement": 0.0159,
-            "response": 1.8432
+            "response": 1.8468
           },
-          "total_ms": 3.602,
-          "throughput_mpix_s": 873.33
+          "total_ms": 3.5947,
+          "throughput_mpix_s": 875.1
         },
         {
           "id": "chess__center_of_mass__disk_fit",
@@ -336,13 +336,13 @@
           "orientation": "disk_fit",
           "corner_count": 586,
           "stages": {
-            "detection": 0.3954,
-            "orientation": 5.327,
-            "refinement": 0.0159,
-            "response": 1.8439
+            "detection": 0.3927,
+            "orientation": 5.2443,
+            "refinement": 0.0163,
+            "response": 1.8583
           },
-          "total_ms": 7.5822,
-          "throughput_mpix_s": 414.88
+          "total_ms": 7.5116,
+          "throughput_mpix_s": 418.78
         },
         {
           "id": "chess__center_of_mass__off",
@@ -351,13 +351,13 @@
           "orientation": "off",
           "corner_count": 586,
           "stages": {
-            "detection": 0.3817,
+            "detection": 0.3886,
             "orientation": 0.0004,
-            "refinement": 0.0158,
-            "response": 1.8398
+            "refinement": 0.0163,
+            "response": 1.8451
           },
-          "total_ms": 2.2377,
-          "throughput_mpix_s": 1405.79
+          "total_ms": 2.2504,
+          "throughput_mpix_s": 1397.85
         },
         {
           "id": "chess__saddle_point__ring_fit",
@@ -366,13 +366,13 @@
           "orientation": "ring_fit",
           "corner_count": 585,
           "stages": {
-            "detection": 0.3833,
-            "orientation": 1.362,
-            "refinement": 0.1176,
-            "response": 1.8425
+            "detection": 0.3903,
+            "orientation": 1.3379,
+            "refinement": 0.1175,
+            "response": 1.8399
           },
-          "total_ms": 3.7054,
-          "throughput_mpix_s": 848.96
+          "total_ms": 3.6856,
+          "throughput_mpix_s": 853.52
         },
         {
           "id": "chess__saddle_point__disk_fit",
@@ -381,13 +381,13 @@
           "orientation": "disk_fit",
           "corner_count": 585,
           "stages": {
-            "detection": 0.3808,
-            "orientation": 5.3057,
-            "refinement": 0.1175,
-            "response": 1.8368
+            "detection": 0.3902,
+            "orientation": 5.2159,
+            "refinement": 0.117,
+            "response": 1.8449
           },
-          "total_ms": 7.6408,
-          "throughput_mpix_s": 411.7
+          "total_ms": 7.568,
+          "throughput_mpix_s": 415.66
         },
         {
           "id": "chess__saddle_point__off",
@@ -396,13 +396,13 @@
           "orientation": "off",
           "corner_count": 585,
           "stages": {
-            "detection": 0.3841,
+            "detection": 0.3814,
             "orientation": 0.0004,
-            "refinement": 0.1178,
-            "response": 1.8342
+            "refinement": 0.1184,
+            "response": 1.834
           },
-          "total_ms": 2.3365,
-          "throughput_mpix_s": 1346.34
+          "total_ms": 2.3342,
+          "throughput_mpix_s": 1347.67
         },
         {
           "id": "radon__gaussian_peak__ring_fit",
@@ -411,13 +411,13 @@
           "orientation": "ring_fit",
           "corner_count": 279,
           "stages": {
-            "detection": 10.8213,
-            "orientation": 0.4488,
+            "detection": 10.2427,
+            "orientation": 0.4368,
             "refinement": 0.0,
-            "response": 78.0693
+            "response": 77.3532
           },
-          "total_ms": 89.3394,
-          "throughput_mpix_s": 35.21
+          "total_ms": 88.0327,
+          "throughput_mpix_s": 35.73
         },
         {
           "id": "radon__gaussian_peak__disk_fit",
@@ -426,13 +426,13 @@
           "orientation": "disk_fit",
           "corner_count": 279,
           "stages": {
-            "detection": 10.1533,
-            "orientation": 2.2827,
+            "detection": 10.2945,
+            "orientation": 2.2435,
             "refinement": 0.0,
-            "response": 78.0383
+            "response": 77.4558
           },
-          "total_ms": 90.4743,
-          "throughput_mpix_s": 34.77
+          "total_ms": 89.9938,
+          "throughput_mpix_s": 34.95
         },
         {
           "id": "radon__gaussian_peak__off",
@@ -441,13 +441,13 @@
           "orientation": "off",
           "corner_count": 279,
           "stages": {
-            "detection": 10.3653,
+            "detection": 10.3395,
             "orientation": 0.0002,
             "refinement": 0.0,
-            "response": 82.7977
+            "response": 77.4616
           },
-          "total_ms": 93.1632,
-          "throughput_mpix_s": 33.77
+          "total_ms": 87.8013,
+          "throughput_mpix_s": 35.83
         }
       ],
       "width": 2048,
@@ -465,7 +465,7 @@
     ],
     "threads": 1,
     "crate_version": "2.3.0",
-    "repetitions": 28,
+    "repetitions": 86,
     "generated": "2026-12-30",
     "images": {
       "small.png": {
@@ -484,71 +484,71 @@
     "presets": {
       "fast()": {
         "small.png": {
-          "median_ms": 0.151,
+          "median_ms": 0.1446,
           "corners": 3
         },
         "mid.png": {
-          "median_ms": 0.3899,
+          "median_ms": 0.3801,
           "corners": 77
         },
         "large.png": {
-          "median_ms": 3.1634,
+          "median_ms": 3.0763,
           "corners": 548
         }
       },
       "balanced()": {
         "small.png": {
-          "median_ms": 0.7603,
+          "median_ms": 0.739,
           "corners": 163
         },
         "mid.png": {
-          "median_ms": 0.5845,
+          "median_ms": 0.5689,
           "corners": 77
         },
         "large.png": {
-          "median_ms": 3.7439,
+          "median_ms": 3.6761,
           "corners": 584
         }
       },
       "thorough()": {
         "small.png": {
-          "median_ms": 3.4769,
+          "median_ms": 3.4275,
           "corners": 193
         },
         "mid.png": {
-          "median_ms": 4.6248,
+          "median_ms": 4.5868,
           "corners": 85
         },
         "large.png": {
-          "median_ms": 26.1546,
+          "median_ms": 25.962,
           "corners": 588
         }
       },
       "radon()": {
         "small.png": {
-          "median_ms": 10.9508,
+          "median_ms": 10.4991,
           "corners": 72
         },
         "mid.png": {
-          "median_ms": 17.8943,
+          "median_ms": 17.2733,
           "corners": 77
         },
         "large.png": {
-          "median_ms": 91.0176,
+          "median_ms": 87.018,
           "corners": 279
         }
       },
       "radon_multiscale()": {
         "small.png": {
-          "median_ms": 4.2592,
+          "median_ms": 4.109,
           "corners": 61
         },
         "mid.png": {
-          "median_ms": 8.5558,
+          "median_ms": 7.9289,
           "corners": 77
         },
         "large.png": {
-          "median_ms": 28.6748,
+          "median_ms": 27.674,
           "corners": 279
         }
       }

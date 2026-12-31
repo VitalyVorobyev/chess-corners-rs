@@ -14,7 +14,6 @@ Open tasks. [`ROADMAP.md`](ROADMAP.md) says which of them are next.
 |---|---|---|---|
 | UQ-30 | P3 | Real-data truth is limited: stage poses repeat to about 0.1 mm, and a common error of about 0.06 px per axis and view remains ([data](reference/real-data-validation.md)). | A set with repeated captures, a better target or physical renders separates detector error from it. |
 | UQ-50 | P3 | SaddlePoint rejects strongly overexposed corners. On a rendered corner (blur σ 1) whose bright squares are at 1.5× full scale, `balanced` finds it at 11 of 18 rotations and center of mass at 18; at 1.8×, 3 and 10. | Clipped pixels are treated as missing in the refiner, or the book says to lower the exposure. |
-| UQ-11 | P3 | Re-centring is worse than the single fit on 5 px squares with 40–60° shear and blur ≥ 1.5 (0.29 against 0.19 px RMS). No test on one patch separates these corners. | A cell-size cue picks radius 1, or the book states the limit. |
 | UQ-14 | P3 | On 5 px squares without blur, center of mass can return the whole-pixel peak as an accepted corner, because one pixel holds all the positive response. Rare: `min_cluster_size` rejects most of them. | Such a corner is rejected, or the refiner's docs state the limit. |
 
 ## Detection
