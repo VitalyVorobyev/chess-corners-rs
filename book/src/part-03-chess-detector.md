@@ -15,8 +15,7 @@ vitavision.dev.
 This part covers the ChESS pipeline end-to-end: the ring geometry,
 the response formula, the dense response computation over the image,
 the detection pipeline (threshold + NMS + cluster filter + subpixel
-refinement), and the corner descriptor that both detectors (ChESS here
-and [Radon in Part IV](part-04-radon-detector.md)) feed into.
+refinement), and the corner descriptor.
 
 The core ChESS code lives under
 `crates/chess-corners-core/src/detect/chess/` and the descriptor code
@@ -210,19 +209,15 @@ The main stages are:
    X-junction, which is far larger. (`thorough()` and `chess()` use `30`.)
    Useful values run roughly
    `30`–`300`, scaling with image contrast: raise it on high-contrast
-   boards, lower it toward `30` on faint or low-light captures. (Radon
-   reads the same field differently — as a fraction of the per-frame
-   maximum; see
-   [Part IV §4.4](part-04-radon-detector.md#44-peak-fit-pipeline).)
+   boards, lower it toward `30` on faint or low-light captures.
 2. **Non‑maximum suppression (NMS)** – in a window of radius
    `nms_radius` around each pixel, we keep only local maxima and
-   suppress weaker neighbors. (`nms_radius` is set via
-   `DetectorConfig.detection`, shared with the Radon detector.)
+   suppress weaker neighbors. The radius is 2; the setting that changes it is
+   deprecated.
 3. **Cluster filtering** – we require that each surviving corner have
    at least `min_cluster_size` positive‑response neighbors in its NMS
    window. This discards isolated noisy peaks that don’t belong to a
-   structured corner. (`min_cluster_size` is likewise on
-   `DetectorConfig.detection`.)
+   structured corner. The minimum is 2; the setting is deprecated too.
 
 The result of this stage is a set of raw corner candidates, each
 carrying:
@@ -266,10 +261,6 @@ but the core crate also offers a richer `CornerDescriptor` that fits
 a parametric intensity model to the 16-sample ring around each corner.
 The fit yields both local grid axes **independently** and the
 standard error of each axis fit — all in one pass.
-
-Both the ChESS detector and the Radon detector produce
-`CornerDescriptor` values via the same `describe_corners`
-function, so everything in this section applies to both pipelines.
 
 ### 3.4.1 `CornerDescriptor`
 
@@ -440,13 +431,12 @@ single largest per‑corner saving once detection itself is settled;
 every descriptor's `axes` field then comes back `None`.
 
 The `axes` and their per‑axis `fit_std_error` values are produced by an
-orientation method shared with the Radon detector. See
+orientation method. See
 [Part VI: Orientation methods](part-06-orientation-methods.md)
 for the API surface, the two available algorithms (`RingFit` and
 `DiskFit`), and step-by-step descriptions of each.
 
 ---
 
-Next: [Part IV](part-04-radon-detector.md) covers the alternative
-Radon response detector, which shares the descriptor pipeline above
-but uses a ray-based kernel instead of a ring.
+Next: [Part V](part-05-refiners.md) places the corners to a fraction of a pixel.
+([Part IV](part-04-radon-detector.md) covers the deprecated Radon detector.)

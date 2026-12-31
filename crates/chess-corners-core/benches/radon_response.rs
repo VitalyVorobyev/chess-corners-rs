@@ -15,6 +15,9 @@
 //! bench gives the reader a single number to reason about whole-image
 //! latency on 640×480 / 1280×720 / 1920×1080 frames.
 
+// It compares ChESS with the deprecated Radon detector.
+#![allow(deprecated)]
+
 use chess_corners_core::{
     chess_response_u8, radon_response_u8, ChessParams, RadonBuffers, RadonDetectorParams,
 };

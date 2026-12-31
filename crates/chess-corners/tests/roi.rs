@@ -1,6 +1,9 @@
 //! Detection in a region of interest returns the corners that detection on
 //! the whole image returns there. Radon may differ near its threshold.
 
+// An ROI returns the corners of the whole image under deprecated settings too.
+#![allow(deprecated)]
+
 use chess_corners::{
     ChessRing, CornerDescriptor, DetectionStrategy, Detector, DetectorConfig, ImageRefiner,
     MultiscaleConfig, OrientationMethod, Roi, SaddlePointConfig,

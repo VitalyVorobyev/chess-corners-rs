@@ -34,7 +34,7 @@ int main() {
         std::printf("chess-corners: detected %zu corners\n", corners.size());
 
         // The other levels trade speed for the smallest square they find.
-        // Without an image refiner each detector keeps its own localizer.
+        // Without an image refiner corners stay at the center of mass of the response.
         chess_corners::Config unrefined;
         unrefined.refiner = CC_IMAGE_REFINER_NONE;
         for (const chess_corners::Config& config :
@@ -43,11 +43,6 @@ int main() {
                 return 1;
             }
         }
-
-        // The Radon preset refines its peaks with the same image refiner.
-        const std::vector<chess_corners::Corner> radon_corners =
-            chess_corners::detect(image, width, height, chess_corners::Config::radon());
-        std::printf("chess-corners: Radon detected %zu corners\n", radon_corners.size());
     } catch (const std::exception& error) {
         std::fprintf(stderr, "detection failed: %s\n", error.what());
         return 1;

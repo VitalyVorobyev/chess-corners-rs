@@ -57,6 +57,9 @@
 //! so compare its configurations with each other and prefer `min_ms` on a
 //! busy machine.
 
+// It measures the deprecated Radon detector and three-level pyramid too.
+#![allow(deprecated)]
+
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 

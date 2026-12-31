@@ -26,6 +26,9 @@
 //! count, search or score differently even when it returns the same corners. Use
 //! them to investigate, not as input of a program.
 
+// It counts what the deprecated Radon detector drops, and keeps its old response maps.
+#![allow(deprecated)]
+
 use std::fmt;
 
 use chess_corners_core::{Corner, PeakRejects};
@@ -39,9 +42,7 @@ pub use chess_corners_core::chess_response_u8;
 
 // Re-exporting a deprecated item counts as using it.
 #[cfg(feature = "image")]
-#[allow(deprecated)]
 pub use crate::radon::radon_heatmap_image;
-#[allow(deprecated)]
 pub use crate::radon::radon_heatmap_u8;
 
 use crate::error::{image_dims, ChessError};
@@ -109,6 +110,7 @@ pub struct SearchReport {
     pub removed_isolated: usize,
     /// Radon candidates dropped because the image around them is an edge and
     /// not a corner. Always 0 for ChESS.
+    #[deprecated(since = "2.4.0", note = "only the deprecated Radon detector counts it")]
     pub removed_not_saddle: usize,
     /// ChESS candidates dropped because the refiner found no corner there.
     /// Always 0 for Radon. `thorough()` keeps them at their center of mass
@@ -117,6 +119,7 @@ pub struct SearchReport {
     /// Radon corners dropped because they passed the threshold of their window
     /// but not that of the whole image. Always 0 for ChESS and without a
     /// pyramid.
+    #[deprecated(since = "2.4.0", note = "only the deprecated Radon detector counts it")]
     pub removed_below_frame_threshold: usize,
     /// Candidates that are left.
     pub found: usize,
@@ -372,7 +375,6 @@ impl<'a> DetectorDiagnostics<'a> {
         since = "2.3.0",
         note = "use `response_map_u8`: it follows the pyramid and returns the scale"
     )]
-    #[allow(deprecated)]
     pub fn radon_heatmap_u8(
         &self,
         img: &[u8],
@@ -392,14 +394,12 @@ impl<'a> DetectorDiagnostics<'a> {
         since = "2.3.0",
         note = "use `response_map`: it follows the pyramid and returns the scale"
     )]
-    #[allow(deprecated)]
     pub fn radon_heatmap(&self, img: &image::GrayImage) -> Result<ResponseMap, ChessError> {
         self.radon_heatmap_u8(img.as_raw(), img.width(), img.height())
     }
 }
 
 #[cfg(test)]
-#[allow(deprecated)]
 mod tests {
     use super::*;
     use crate::{Detector, DetectorConfig};

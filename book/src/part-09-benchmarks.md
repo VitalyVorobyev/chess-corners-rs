@@ -91,9 +91,6 @@ where a refiner is usable without per-scene tuning.
   of `SaddlePoint` on the blurred rows (slightly lower at `σ_blur = 1`
   and 2.5).
 
-The Radon detector is not shown on this plot because it is a detector,
-not a refiner; detector-level recall and precision are measured separately.
-
 ## 9.4 Accuracy vs additive noise
 
 Log-y axis, same shaded band as §9.3.
@@ -183,10 +180,12 @@ boundaries.
 ## 9.8 Whole-pipeline run time
 
 [Which config do I need?](part-02-using-the-detector.md#21-which-config-do-i-need) compares what the
-levels cost and find. `fast()` takes 15 to 35% less time than `balanced()`: past
-the search, both do the same work on every corner. `thorough()` takes 4 to 8
-times as long as `balanced()`, and `radon()` 3 to 4 times as long as
-`thorough()`.
+levels cost and find. `fast()` saves time when the image is large for its number of corners:
+in the table it takes 0.7 of the time of `balanced()` at 1024×576 and 0.8 at 2048×1536. On
+small photographs with many corners it took
+[up to 1.4 times as long](https://github.com/VitalyVorobyev/chess-corners-rs/blob/main/docs/reference/real-benchmark.md#presets).
+`thorough()` takes 5 to 8 times as long as `balanced()` on these images.
+Past the search, `fast()` and `balanced()` do the same work on every corner.
 
 <!-- level-timings:begin -->
 | Preset | small.png (720×540) | mid.png (1024×576) | large.png (2048×1536) |
@@ -194,8 +193,6 @@ times as long as `balanced()`, and `radon()` 3 to 4 times as long as
 | `fast()` | 0.14 ms, 3 corners | 0.38 ms, 77 corners | 3.08 ms, 548 corners |
 | `balanced()` | 0.74 ms, 163 corners | 0.57 ms, 77 corners | 3.68 ms, 584 corners |
 | `thorough()` | 3.43 ms, 193 corners | 4.59 ms, 85 corners | 25.96 ms, 588 corners |
-| `radon()` | 10.50 ms, 72 corners | 17.27 ms, 77 corners | 87.02 ms, 279 corners |
-| `radon_multiscale()` | 4.11 ms, 61 corners | 7.93 ms, 77 corners | 27.67 ms, 279 corners |
 
 Time of one `Detector::detect_u8` call, orientation fit included: median of 86 calls in a release build of 2.3.0 on Apple M4 Pro, 1 thread, crate features: `image`. A configuration that finds fewer corners also does less work on them.
 <!-- level-timings:end -->
@@ -233,8 +230,6 @@ features, saddle-point refiner):
   orientation.
 - **The refiner** takes a few percent, about 0.2 µs per corner.
 
-A Radon frame is almost all response.
-
 The [performance page](https://vitalyvorobyev.github.io/chess-corners-rs/performance/)
 has the stage times of each configuration.
 
@@ -245,10 +240,9 @@ has the stage times of each configuration.
 - `rayon` pays off on large images. On small ones the threads can cost more
   than they save.
 - `simd` needs nightly Rust and is not a general speedup: on Apple Silicon a
-  ChESS frame takes about 10% longer with it, a Radon frame about a quarter less.
-  Measure it on your target first.
+  frame takes about 10% longer with it. Measure it on your target first.
 
-### 9.8.1 How the Radon pipeline uses threads
+### 9.8.1 How the deprecated Radon pipeline uses threads
 
 With the `rayon` feature:
 
@@ -317,10 +311,8 @@ When a frame returns fewer corners than expected:
    or very low, the detector failed to seed and no refinement ran:
    see [Part II §2.1.5](part-02-using-the-detector.md#215-it-found-nothing).
 2. If seeds are present but most `refine` results are rejected,
-   the image refiner's thresholds are firing. Swap it via
-   `DetectorConfig::refiner` (`None` keeps the detector's own
-   localizer) or relax the specific rejection (e.g. raise
-   `SaddlePointConfig.max_offset`).
+   the image refiner drops them. `OnRefinerReject::KeepCenterOfMass`
+   keeps such corners at their center of mass, as `thorough()` does.
 3. If accuracy is fine but the frame takes too long, skip the orientation fit
    when you do not use the axes, or take a faster level (§9.8).
 

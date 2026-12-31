@@ -10,6 +10,9 @@
 //! values, run with `-- --nocapture`. `examples/levels_report.rs` measures the
 //! same configurations on a finer matrix, with their run times.
 
+// It guards the deprecated Radon presets too.
+#![allow(deprecated)]
+
 use std::sync::OnceLock;
 
 use chess_corners::{Detector, DetectorConfig};

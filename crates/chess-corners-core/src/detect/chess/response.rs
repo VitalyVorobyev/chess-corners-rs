@@ -577,6 +577,7 @@ fn compute_row_range_simd(
 }
 
 #[cfg(test)]
+#[allow(deprecated)]
 mod tests {
     use super::*;
     use crate::detect::chess::ring::RING5;

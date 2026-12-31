@@ -3,7 +3,7 @@
 - [Part I: Orientation](part-01-orientation.md)
 - [Part II: Using the library](part-02-using-the-detector.md)
 - [Part III: The ChESS response detector](part-03-chess-detector.md)
-- [Part IV: The Radon response detector](part-04-radon-detector.md)
+- [Part IV: The Radon response detector (deprecated)](part-04-radon-detector.md)
 - [Part V: Subpixel localization](part-05-refiners.md)
 - [Part VI: Orientation methods](part-06-orientation-methods.md)
 - [Part VII: Multiscale pipeline](part-07-multiscale-and-pyramids.md)

@@ -15,8 +15,7 @@ contributing new datasets, is a good way to validate improvements.
 The benchmark fixture in [Part IX §9.1](part-09-benchmarks.md#91-the-benchmark-fixture)
 has its own knobs and regression gates.
 
-**Algorithms.** ChESS and the Duda-Frese Radon detector are two
-points in the design space. The detector and refiner traits
+**Algorithms.** The detector and refiner traits
 (`DenseDetector`, `CornerRefiner`) are sealed, so a new detector, refiner or
 orientation method is added inside `chess-corners-core`, as a pull request.
 Compare it with the shipped ones using

@@ -1,5 +1,8 @@
 //! PyO3 wrappers for subpixel refiner config types.
 
+// The settings that become constants keep working until 3.0.
+#![allow(deprecated)]
+
 use chess_corners::{
     CenterOfMassConfig as RsCenterOfMassConfig, ImageRefiner as RsImageRefiner,
     SaddlePointConfig as RsSaddlePointConfig,
@@ -7,6 +10,7 @@ use chess_corners::{
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyType};
 
+use super::deprecated::{warn_constant, warn_unless_constant};
 use super::parse::{
     accept_dict_or_bare_string, config_error, extract_float, extract_int, json_dumps, json_loads,
     reject_unknown_keys, require_dict, unknown_variant,
@@ -16,19 +20,30 @@ use super::parse::{
 // CenterOfMassConfig
 // ---------------------------------------------------------------------------
 
+/// The window of ChESS's own localizer. Deprecated: 3.0 fixes the radius at 2.
 #[pyclass(module = "chess_corners")]
 #[derive(Clone, Debug)]
 pub struct CenterOfMassConfig {
     pub(crate) inner: RsCenterOfMassConfig,
 }
 
+/// 3.0 fixes the radius of the center of mass at the default.
+pub(crate) fn warn_center_of_mass(py: Python<'_>) -> PyResult<()> {
+    warn_constant(
+        py,
+        "the center_of_mass radius",
+        RsCenterOfMassConfig::default().radius,
+    )
+}
+
 #[pymethods]
 impl CenterOfMassConfig {
     #[new]
-    fn new() -> Self {
-        Self {
+    fn new(py: Python<'_>) -> PyResult<Self> {
+        warn_center_of_mass(py)?;
+        Ok(Self {
             inner: RsCenterOfMassConfig::default(),
-        }
+        })
     }
 
     #[getter]
@@ -50,11 +65,14 @@ impl CenterOfMassConfig {
     pub(crate) fn from_dict(_cls: &Bound<'_, PyType>, data: &Bound<'_, PyAny>) -> PyResult<Self> {
         let dict = require_dict(data, "center_of_mass")?;
         reject_unknown_keys(&dict, &["radius"], "center_of_mass")?;
-        let mut cfg = Self::new();
+        let mut inner = RsCenterOfMassConfig::default();
         if let Some(v) = extract_int(&dict, "radius", "center_of_mass")? {
-            cfg.inner.radius = v;
+            inner.radius = v;
         }
-        Ok(cfg)
+        if inner != RsCenterOfMassConfig::default() {
+            warn_center_of_mass(data.py())?;
+        }
+        Ok(Self { inner })
     }
 
     #[pyo3(signature = (*, indent=None, sort_keys=true))]
@@ -87,6 +105,9 @@ impl CenterOfMassConfig {
 // SaddlePointConfig
 // ---------------------------------------------------------------------------
 
+/// The saddle-point refiner's tuning. Set `radius`, the half-size of its
+/// window; `det_margin`, `max_offset` and `min_abs_det` are deprecated, and
+/// using them raises a `DeprecationWarning`.
 #[pyclass(module = "chess_corners")]
 #[derive(Clone, Debug)]
 pub struct SaddlePointConfig {
@@ -112,30 +133,47 @@ impl SaddlePointConfig {
     }
 
     #[getter]
-    fn det_margin(&self) -> f32 {
-        self.inner.det_margin
+    fn det_margin(&self, py: Python<'_>) -> PyResult<f32> {
+        warn_constant(py, "det_margin", RsSaddlePointConfig::default().det_margin)?;
+        Ok(self.inner.det_margin)
     }
     #[setter]
-    fn set_det_margin(&mut self, v: f32) {
+    fn set_det_margin(&mut self, py: Python<'_>, v: f32) -> PyResult<()> {
+        warn_constant(py, "det_margin", RsSaddlePointConfig::default().det_margin)?;
         self.inner.det_margin = v;
+        Ok(())
     }
 
     #[getter]
-    fn max_offset(&self) -> f32 {
-        self.inner.max_offset
+    fn max_offset(&self, py: Python<'_>) -> PyResult<f32> {
+        warn_constant(py, "max_offset", RsSaddlePointConfig::default().max_offset)?;
+        Ok(self.inner.max_offset)
     }
     #[setter]
-    fn set_max_offset(&mut self, v: f32) {
+    fn set_max_offset(&mut self, py: Python<'_>, v: f32) -> PyResult<()> {
+        warn_constant(py, "max_offset", RsSaddlePointConfig::default().max_offset)?;
         self.inner.max_offset = v;
+        Ok(())
     }
 
     #[getter]
-    fn min_abs_det(&self) -> f32 {
-        self.inner.min_abs_det
+    fn min_abs_det(&self, py: Python<'_>) -> PyResult<f32> {
+        warn_constant(
+            py,
+            "min_abs_det",
+            RsSaddlePointConfig::default().min_abs_det,
+        )?;
+        Ok(self.inner.min_abs_det)
     }
     #[setter]
-    fn set_min_abs_det(&mut self, v: f32) {
+    fn set_min_abs_det(&mut self, py: Python<'_>, v: f32) -> PyResult<()> {
+        warn_constant(
+            py,
+            "min_abs_det",
+            RsSaddlePointConfig::default().min_abs_det,
+        )?;
         self.inner.min_abs_det = v;
+        Ok(())
     }
 
     fn to_dict(&self, py: Python<'_>) -> PyResult<Py<PyDict>> {
@@ -168,6 +206,10 @@ impl SaddlePointConfig {
         if let Some(v) = extract_float(&dict, "min_abs_det", "saddle_point")? {
             cfg.inner.min_abs_det = v;
         }
+        let (py, own, fixed) = (data.py(), cfg.inner, RsSaddlePointConfig::default());
+        warn_unless_constant(py, "det_margin", own.det_margin, fixed.det_margin)?;
+        warn_unless_constant(py, "max_offset", own.max_offset, fixed.max_offset)?;
+        warn_unless_constant(py, "min_abs_det", own.min_abs_det, fixed.min_abs_det)?;
         Ok(cfg)
     }
 

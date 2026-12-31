@@ -35,16 +35,29 @@ pub enum ChessError {
     /// exceeds 1. Radon reads it as a fraction of the per-frame maximum
     /// response, so nothing could pass; a value like `30` is an absolute
     /// ChESS response floor.
+    #[deprecated(since = "2.4.0", note = "only the deprecated Radon detector causes it")]
     RadonThresholdAboveOne(f32),
     /// [`MultiscaleConfig::Pyramid`](crate::MultiscaleConfig::Pyramid) has
     /// `levels = 0`.
+    #[deprecated(
+        since = "2.4.0",
+        note = "only the deprecated `levels` setting causes it"
+    )]
     ZeroPyramidLevels,
     /// [`DetectorConfig::merge_radius`](crate::DetectorConfig::merge_radius)
     /// is negative or not finite.
+    #[deprecated(
+        since = "2.4.0",
+        note = "only the deprecated `merge_radius` setting causes it"
+    )]
     InvalidMergeRadius(f32),
     /// [`DetectionParams`](crate::DetectionParams) ask for more positive
     /// neighbours than the suppression window holds,
     /// `(2·nms_radius + 1)² − 1`, so no candidate could be accepted.
+    #[deprecated(
+        since = "2.4.0",
+        note = "only the deprecated `DetectionParams` cause it"
+    )]
     UnreachableClusterSize {
         /// The configured
         /// [`nms_radius`](crate::DetectionParams::nms_radius).
@@ -56,12 +69,20 @@ pub enum ChessError {
     /// The ChESS center-of-mass window radius
     /// ([`CenterOfMassConfig::radius`](crate::CenterOfMassConfig::radius))
     /// is negative.
+    #[deprecated(
+        since = "2.4.0",
+        note = "only the deprecated `center_of_mass` setting causes it"
+    )]
     InvalidCenterOfMassRadius(i32),
     /// The saddle-point patch radius
     /// ([`SaddlePointConfig::radius`](crate::SaddlePointConfig::radius)) is
     /// outside `1..=255`.
     InvalidSaddlePointRadius(i32),
     /// A saddle-point tuning value is negative or not finite.
+    #[deprecated(
+        since = "2.4.0",
+        note = "only deprecated `SaddlePointConfig` settings cause it"
+    )]
     InvalidSaddlePointValue {
         /// The [`SaddlePointConfig`](crate::SaddlePointConfig) field.
         field: &'static str,
@@ -70,6 +91,7 @@ pub enum ChessError {
     },
 }
 
+#[allow(deprecated)]
 impl fmt::Display for ChessError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -78,7 +100,6 @@ impl fmt::Display for ChessError {
                 "image buffer length mismatch: expected {expected} bytes (width*height), got {actual}"
             ),
             Self::Upscale(e) => write!(f, "upscale error: {e}"),
-            #[allow(deprecated)]
             Self::InvalidNoiseSigma(s) => {
                 write!(f, "known noise sigma must be finite and >= 0, got {s}")
             }

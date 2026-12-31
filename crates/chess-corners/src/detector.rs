@@ -25,6 +25,9 @@
 //! # Ok::<(), chess_corners::ChessError>(())
 //! ```
 
+// It runs the deprecated Radon detector too.
+#![allow(deprecated)]
+
 use box_image_pyramid::PyramidBuffers;
 use chess_corners_core::{ChessBuffers, RadonBuffers};
 

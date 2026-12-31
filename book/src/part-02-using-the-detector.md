@@ -9,20 +9,43 @@ API in Rust, Python, JavaScript and on the command line. C and C++ are in
 
 ## 2.1 Which config do I need?
 
-Start with `DetectorConfig::balanced()`, the default, and change it only if your
-case is in this table. The size of a square, in pixels, decides most cases;
-[§2.1.1](#211-the-three-levels) says how to measure it.
+Start with `DetectorConfig::balanced()`, the default. Whether you need another
+config depends on the size of a square in pixels ([§2.1.1](#211-the-three-levels)
+says how to measure it), on the kind of board, and on whether the image is sharp.
+Choose by all three: a wrong choice gives no error, only fewer corners or wrong
+ones.
 
-| Your images | `DetectorConfig::` | When and why |
-|-------------|-----|--------------|
-| Sharp board, clean background | `balanced()` | Chessboard squares of 7 px or more, ChArUco squares of 40 px or more. |
-| Blurred or defocused board | `balanced()` | Do not take a slower level for blur. At a blur of σ 5 px, `balanced()` finds every corner of 32 px squares, `thorough()` 57% and `radon()` 49%. Squares must be 10 px at σ 2.5 px and 20 px at σ 5 px. A blurred board with little contrast loses corners ([§2.1.5](#215-it-found-nothing), step 5). |
-| Chessboard squares of 5 or 6 px | `thorough()` | It searches at double resolution. For 4 px, or for 6 px with strong blur, see [§2.1.3](#213-very-small-squares-and-radon). |
-| ChArUco squares of 20 to 40 px | `thorough()` | The marker is too close to the corner for `balanced()` ([§2.1.2](#212-charuco-boards-need-larger-squares)). |
-| ChArUco squares of 10 to 20 px | `radon()` | It finds the corners of sharp images. For calibration, set the refiner's radius to 1 ([§2.1.2](#212-charuco-boards-need-larger-squares)). |
-| Best positions, for calibration | `balanced()` | A slower level is not more accurate ([§2.1.4](#214-accuracy)). |
-| Real-time video | `fast()` `.without_orientation()` | Chessboard squares of 14 px or more, ChArUco 80 px; with smaller ones, `balanced().without_orientation()`. Keep the axes if you use them. Create one `Detector` and use it for every frame, so that its buffers are allocated once. |
-| Cluttered background | `balanced()` `.with_threshold(100.0)` | It costs no corners at normal contrast. If your squares are large enough, `fast()` reports still fewer false corners. |
+| Square | Chessboard | PuzzleBoard | ChArUco, sharp | ChArUco, blurred |
+|--------|------------|-------------|----------------|------------------|
+| 40 px or more | `balanced()` | `balanced()` | `balanced()` | `balanced()` |
+| 20 to 40 px | `balanced()` | `balanced()` | `thorough()` | `thorough()` |
+| 14 to 20 px | `balanced()` | `thorough()` | `thorough()`, refiner radius 1 | `thorough()`, refiner radius 1; loses corners from a blur of about σ 1 px |
+| 8 to 14 px | `balanced()` | `thorough()` | `thorough()`, `upscale` 4, refiner radius 1 | none is good: improve the focus |
+| 5 to 8 px | `thorough()`, `threshold` 15, refiner radius 1 | the same as for a chessboard | none is good: move closer | none is good: move closer |
+
+- **`upscale` 4 belongs in its one cell.** On ChArUco squares of 87 px it loses 18
+  points of recall against `thorough()`, on blurred boards 28 to 32 points, and on
+  other sharp boards of small squares it adds 20 to 170 false corners per 100 real
+  ones.
+- **The dots of a PuzzleBoard lie close to its corners**, so small squares need
+  `thorough()`. On photographs with squares of 11 to 20 px it finds 2 points more than
+  `balanced()` with 37% less error, and adds 1.6 false corners per 100.
+- **Do not take a slower level for blur** on chessboards and PuzzleBoards, nor on ChArUco
+  squares of 40 px or more. On defocused photographs `thorough()` finds 15.5 points fewer
+  than `balanced()` on PuzzleBoard squares of 20 to 40 px, and 12.5 fewer on ChArUco
+  squares of 40 to 80 px. Chessboard squares must be 10 px at a blur of σ 2.5 px and 20 px at σ 5 px.
+- The numbers come from the [benchmark on real images](https://github.com/VitalyVorobyev/chess-corners-rs/blob/main/docs/reference/real-benchmark.md).
+  [§2.1.2](#212-charuco-boards-need-larger-squares) explains the ChArUco columns and
+  [§2.1.3](#213-replacing-the-radon-detector) the small squares.
+
+Some cases need one more change:
+
+| Your case | Use | Why |
+|-----------|-----|-----|
+| Best positions, for calibration | the config of the table | On a plain chessboard a slower level is not more accurate. Beside markers and dots, and on small squares, `thorough()` is ([§2.1.4](#214-accuracy)). |
+| Sharp PuzzleBoard with squares of 20 to 40 px; or `thorough()` is too slow for smaller ones, or for sharp ChArUco squares of 20 to 40 px | `balanced()` `.with_refiner(ImageRefiner::saddle_point())` | It sets the refiner radius to 2, not 3. The smaller window stays clear of dots and markers: on photographs the error falls by 29 to 83%. Not for faint or blurred images, where it loses corners and accuracy. `thorough()` has radius 2 already. |
+| Real-time video | `fast()` `.without_orientation()` | Chessboard squares of 14 px or more, ChArUco 80 px; with smaller ones, `balanced().without_orientation()`. `fast()` does not save time on every image ([§2.1.1](#211-the-three-levels)). Keep the axes if you use them. Create one `Detector` and use it for every frame, so that its buffers are allocated once. |
+| Cluttered background | `.with_threshold(100.0)` | It costs no corners at normal contrast. If your squares are large enough, `fast()` reports still fewer false corners. |
 | It found nothing, or too little | | Follow [§2.1.5](#215-it-found-nothing). |
 | It found too many | | Follow [§2.1.6](#216-it-found-too-many). |
 
@@ -37,15 +60,20 @@ corners unless it says otherwise.
 
 | Level | Looks for corners at | Smallest chessboard square | Smallest ChArUco square | Run time | False corners |
 |-------|----------------------|---------------------------:|------------------------:|----------|--------------:|
-| `fast()` | half resolution | 14 px | 80 px | 15–35% less than `balanced()` | 90 |
+| `fast()` | half resolution | 14 px | 80 px | 0.7 times `balanced()` at 1024×576, 0.8 at 2048×1536 | 90 |
 | `balanced()` (default) | full resolution | 7 px | 40 px | the reference | 1200 |
-| `thorough()` | double resolution | 5 px | 20 px | 4–8 times `balanced()` | 5200 |
+| `thorough()` | double resolution | 5 px | 20 px | 5–8 times `balanced()` | 5200 |
 
 At these chessboard sizes a level finds at least 99% of the corners of every
 board tested (aligned, rotated and sheared), sharp or under a Gaussian blur of
 σ 1.5 px; at σ 2.5 px the sizes are 14, 10 and 8 px. False corners are counted
 per megapixel of a busy texture without a board. They compare the levels and do
 not predict your scene.
+
+The run times are ratios from [§9.8](part-09-benchmarks.md#98-whole-pipeline-run-time),
+measured on three sample images. The levels do the same work on each corner they
+find, so `fast()` gains most where the image is large and the corners are few. On small
+photographs with many corners it took up to 1.4 times as long as `balanced()`.
 
 **Measuring your squares.** Open the image with the smallest board at its
 original resolution. Count the pixels between two neighbouring corners where
@@ -62,27 +90,33 @@ white gap between corner and marker must be at least 5 px for `balanced()`,
 1/8 of a square (markers 3/4 as wide as the squares); larger markers need larger
 squares.
 
-Corners found on a real ChArUco board of that shape, by square size:
+Corners found on a real ChArUco board of that shape, by square size
+([benchmark](https://github.com/VitalyVorobyev/chess-corners-rs/blob/main/docs/reference/real-benchmark.md)):
 
 | | 87 px | 43 px | 22 px | 11 px |
 |--|--:|--:|--:|--:|
-| `fast()` | 98% | 82% | 5% | 3% |
-| `balanced()` | 99% | 100% | 82% | 3% |
-| `thorough()` | 96% | 100% | 100% | 80% |
-| `radon()` | 59% | 81% | 98% | 99% |
+| `fast()` | 99% | 81% | 5% | 3% |
+| `balanced()` | 100% | 99% | 82% | 3% |
+| `thorough()` | 98% | 100% | 100% | 80% |
+| `thorough()`, `upscale` 4 | 80% | 99% | 100% | 99% |
+
+A larger factor makes the ring smaller in the scene. It then fits beside a small
+marker, and no longer sees corners that are blurred or belong to large squares.
 
 The marker also disturbs the saddle-point refiner, which fits a surface to the
-pixels around the corner: 5×5 in `thorough()` and `radon()`, 7×7 in the other
-two. Where that window reaches the marker, the fitted corner is pulled toward it,
-and nothing in the output shows this. On squares below about 20 px, set the
-radius to 1 (3×3 pixels):
+pixels around the corner: 5×5 in `thorough()`, 7×7 in the other two. Where that
+window reaches the marker, the fitted corner is pulled toward it, and nothing in
+the output shows this. On squares below about 18 px, set the radius to 1 (3×3
+pixels). This is the config for sharp ChArUco squares of 8 to 14 px:
 
 ```rust
-use chess_corners::{DetectorConfig, ImageRefiner, SaddlePointConfig};
+use chess_corners::{DetectorConfig, ImageRefiner, SaddlePointConfig, UpscaleConfig};
 
 let mut window = SaddlePointConfig::default();
 window.radius = 1;
-let config = DetectorConfig::thorough().with_refiner(ImageRefiner::SaddlePoint(window));
+let tiny_charuco = DetectorConfig::thorough()
+    .with_upscale(UpscaleConfig::Fixed(4))
+    .with_refiner(ImageRefiner::SaddlePoint(window));
 ```
 
 Position error on the same board, px RMS per axis. The reference is the position
@@ -92,45 +126,42 @@ found in the full-resolution image, of which the smaller ones are reduced copies
 |--|--:|--:|--:|
 | `thorough()` | 0.021 | 0.040 | 0.22 |
 | `thorough()`, radius 1 | 0.014 | 0.019 | 0.053 |
-| `radon()` | 0.010 | 0.035 | 0.19 |
-| `radon()`, radius 1 | 0.011 | 0.017 | 0.044 |
 
-The recall of these two presets stays the same. Do not use radius 1 with
-`balanced()` or `fast()`, which then lose corners, nor on blurred plain
-chessboards, where it roughly doubles the error. These reduced images are sharp.
-From a blur of σ 1.5 px on, the gap of a 10 to 16 px square is no longer visible:
-on synthetic boards the error is 0.2 px or more at either radius, and only larger
-squares help.
+Do not use radius 1 with `balanced()` or `fast()`, which then lose corners, nor on
+blurred plain chessboards, where it roughly doubles the error. These reduced
+images are sharp. From a blur of σ 1.5 px on, the gap of a 10 to 16 px square is
+no longer visible: on synthetic boards the error is 0.2 px or more at either
+radius, and only larger squares help.
 
-### 2.1.3 Very small squares, and Radon
+<a id="213-very-small-squares-and-radon"></a>
+
+### 2.1.3 Replacing the Radon detector
 
 `DetectorConfig::radon()` runs another detector
-([Part IV](part-04-radon-detector.md)) that looks at a smaller area than the
-ChESS ring. Use it where `thorough()` reaches its limit: ChArUco squares of 10
-to 20 px, and chessboard squares below 8 px that are also badly blurred. For
-6 px squares at a blur of σ 2.5 px, on the hardest pose, it finds 84% of the
-corners and `thorough()` 10%. It has three costs:
+([Part IV](part-04-radon-detector.md)), which looks at a smaller area than the
+ChESS ring. **It is deprecated**, works unchanged until 3.0, and is then removed. In
+the [benchmark on real images](https://github.com/VitalyVorobyev/chess-corners-rs/blob/main/docs/reference/real-benchmark.md#radon-against-chess),
+`thorough()` finds more corners in seven of eight classes of images, and equals it in
+the eighth with the settings below. What to use instead depends on the board:
 
-- It takes 3 to 4 times as long as `thorough()`.
-- It reports false corners: 3800 per megapixel of the texture, and along the
-  edges of large blurred squares (0.4 per real corner at 48 px and σ 1.5 px).
-- It misses corners that are more blurred or darker than the sharpest ones in the
-  frame. Next to a sharp corner it loses those with a blur above σ 1 px or with
-  less than half the contrast
-  ([Part IV](part-04-radon-detector.md#uneven-blur-and-light)). If the blur or the
-  light is uneven, prefer `thorough()` on chessboards, and on ChArUco squares of 10 to
-  20 px in uneven light set `threshold` to `0.14`.
+| Your images | Instead of `radon()` |
+|-------------|----------------------|
+| Chessboard, PuzzleBoard | `thorough()`. For squares below about 8 px also `threshold` 15 and refiner radius 1. On PuzzleBoard squares of 5 px, `radon()` finds 82% of the corners, `thorough()` 60%, and 94% with these two settings. |
+| Sharp ChArUco, squares of about 8 to 14 px | `thorough()` with `upscale` 4 and refiner radius 1 ([code](#212-charuco-boards-need-larger-squares)). At 11 px both find 99% of the corners; `radon()` adds 16 false corners per 100, this config 1.4. It returns more corners inside the markers, though. Use it nowhere else: it adds false corners and loses blurred ones. |
+| Evenly blurred ChArUco without white insets | **Nothing equal**, see below. |
+| Any, with `radon_multiscale()` | `thorough()`, about as fast: 26.0 against 27.7 ms on the 2048×1536 sample image ([release 2.3.0](https://github.com/VitalyVorobyev/chess-corners-rs/blob/v2.3.0/README.md#performance)). |
 
-On chessboard squares of 8 px and more, `radon_multiscale()` finds the same
-corners in a fraction of the time, with 1400 false corners per megapixel and
-almost none along edges.
+**Where you lose corners.** On evenly blurred ChArUco boards without white squares
+printed inside the black ones, `radon()` finds 2 to 18 points more than
+`thorough()` with `upscale` 4 and radius 1: with squares of about 11 px from a blur of σ 0.5 px on, with 15 px from
+σ 1 px. This was seen with blur added to images of one board; a board with white
+insets shows the reverse. On rendered chessboards of 4 to 6 px with strong blur
+`radon()` finds more too, which photographs with added blur do not confirm. The
+remedy is better focus or more pixels per square.
 
 **There is no good configuration for chessboard squares of 4 px or less.** At
 4 px, `thorough()` finds every corner of a sharp board but none on some poses at
-a blur of σ 1.5 px. There `radon()` finds at least 96%, 0.11 px RMS off per axis,
-and at σ 2.5 px 24%. On a ChArUco board with 10 px squares, `radon()` finds 77% of
-the corners when it is sharp and 39% at σ 1.5 px. Move the camera closer or use a
-higher resolution.
+a blur of σ 1.5 px. Move the camera closer or use a higher resolution.
 
 ### 2.1.4 Accuracy
 
@@ -148,7 +179,15 @@ axis. What changes that:
 - **Contrast.** With 40 gray levels between dark and light and noise of σ 5, the
   error is about 0.13 px for every level.
 
-Better focus and light improve a calibration; a slower level does not.
+- **Markers, dots and small squares.** On sharp photographs `thorough()` has 28 to 85%
+  less error than `balanced()` on ChArUco squares of 11 to 40 px and PuzzleBoard squares of
+  11 to 20 px. The reason is its smaller refiner window, which stays clear of what lies next
+  to the corner. `balanced()` with a refiner radius of 2 gains as much on the corners
+  that it finds.
+
+So on a plain chessboard better focus and light improve a calibration, and a slower
+level does not. On the blurred ChArUco boards of the benchmark, with squares of 40 to
+80 px, `thorough()` even has 45% more error.
 
 ### 2.1.5 It found nothing
 
@@ -160,12 +199,13 @@ these steps in order:
    padding. The buffer length is checked, but a swapped width and height is not.
    Scale 16-bit images so that they use the whole range from 0 to 255.
 3. **Measure the squares** and compare them with the tables. If they are too
-   small, take the next slower level, then `radon()`.
-4. **If the squares are large but blurred**, use `balanced()`, not `thorough()`
-   or `radon()`. Then improve the focus.
+   small, change the config as the table in [§2.1](#21-which-config-do-i-need) says.
+4. **If the squares are blurred**, use `balanced()`, not `thorough()`, wherever the
+   table does not ask for `thorough()`.
+   Then improve the focus.
 5. **If dark and light differ by about 40 gray levels or less**, lower
    `threshold`: to `30` for `balanced()` and `fast()`, and below `30` for
-   `thorough()`, which starts there. (ChESS only: Radon rejects `30`.) At a
+   `thorough()`, which starts there. At a
    contrast of 20 gray levels and noise of σ 5, `balanced()` finds 73% of the corners,
    and 93% with `30`. Blur and low contrast together cost more: at a contrast of 40 and
    a blur of σ 2.5 px it finds 54%, and 76% with `30`.
@@ -201,17 +241,11 @@ corners                                0
   Nothing reaches it here, the image is too dark (step 2): the original reaches
   887 and gives 77 corners. Blur (step 4) and low contrast (step 5) look the same. A
   strong response without candidates is too close to the border.
-- **Radon's threshold** is a fraction of the strongest response, so one sharp corner
-  hides blurred ones before they count as candidates: on `large.png`, `radon()` drops
-  none and returns 279 corners, `balanced()` 584. Use `balanced()` (step 4); see
-  [Uneven blur and light](part-04-radon-detector.md#uneven-blur-and-light).
 - **isolated**: almost no positive response around the peak. On a board, the squares
   are too small (step 3): with `mid.png` at 5 px per square (Pillow's `reduce(8)`),
   `balanced()` drops 33 of 41 candidates here and returns 5 corners, `thorough()` 77.
   Noise and texture end here too; on them `thorough()` adds false corners.
 - **rejected by the refiner**: texture, or a faint or blurred corner.
-- **edge, not corner** and **weak for the whole image** (Radon only): a peak on an
-  edge, and a corner above the threshold of its window but not of the image.
 - **search around each of them** (pyramid only): the search at full resolution around
   the first finds. The windows overlap, so many **merged duplicates** are normal.
 
@@ -220,8 +254,8 @@ corners                                0
 1. **Draw the corners on the image, and print the [report](#reading-the-report).**
    The corners inside ChArUco markers are real corners, and every configuration
    reports them.
-2. **Use the fastest level your squares allow**, and ChESS instead of Radon. If
-   you need `radon()` on squares of 8 px or more, use `radon_multiscale()`.
+2. **Use the first level your squares allow**, in the order `fast()`, `balanced()`,
+   `thorough()`. A factor of `upscale` above 2 adds false corners on most boards.
 3. **Raise `threshold`** to `100`. The counts in the level table fall to 16, 320
    and 54, and `thorough()` drops most letters of a printed caption. This costs
    nothing at normal contrast, except 3% of the corners on
@@ -263,63 +297,46 @@ corners                               85
 
 A preset sets every field:
 
-| Preset | `threshold` | `nms_radius` | `multiscale` | `upscale` | Refiner radius |
-|--------|--:|--:|--|--|--|
-| `fast()` | 60 | 2 | 2 levels | off | 3 |
-| `balanced()` | 60 | 2 | off | off | 3 |
-| `thorough()` | 30 | 2 | off | 2× | 2 |
-| `chess()` | 30 | 2 | off | off | no refiner |
-| `radon()` | 0.28 | 4 | off | off | 2 |
-| `radon_multiscale()` | 0.28 | 4 | 2 levels | off | 2 |
+| Preset | `threshold` | `multiscale` | `upscale` | Refiner radius |
+|--------|--:|--|--|--|
+| `fast()` | 60 | 2 levels | off | 3 |
+| `balanced()` | 60 | off | off | 3 |
+| `thorough()` | 30 | off | 2× | 2 |
+| `chess()` | 30 | off | off | no refiner |
 
 All other fields are the same in every preset, except that `thorough()` sets
 `on_refiner_reject` to `KeepCenterOfMass`.
 
-The last column of the tables below says whether you should change a field.
-"Working image" is the image the detector searches: the input after `upscale`,
-and for Radon also after `image_upsample`; with a pyramid, the pyramid level.
-Lengths on it are not input pixels.
-
-**Both detectors:**
-
 | Field | Unit, default | Meaning | Change it? |
 |-------|---------------|---------|------------|
-| `strategy` | ChESS | The detector, with its own settings (below). | Through a preset |
-| `threshold` | ChESS: absolute response, 60. Radon: fraction of the frame's maximum response, 0.28 | A candidate must exceed it. Higher gives fewer corners. | Yes |
+| `threshold` | absolute response, 60 | A candidate must exceed it. Higher gives fewer corners. | Yes |
+| `upscale` | factor 2, 3 or 4 | Search on an enlarged copy. A factor above 2 loses blurred corners. | 4 for small ChArUco squares only ([§2.1](#21-which-config-do-i-need)) |
+| `refiner` | saddle point, `radius` 3 px of the input image | Refines each corner on the image. `None` keeps the detector's own position. | `radius` 2 for sharp PuzzleBoards and ChArUco boards with squares below about 40 px ([§2.1](#21-which-config-do-i-need)), 1 for small ChArUco squares ([§2.1.2](#212-charuco-boards-need-larger-squares)), 5 for defocused images ([§2.1.4](#214-accuracy)) |
 | `orientation_method` | `RingFit` | How the two axes are fitted. `without_orientation()` skips the fit. | `RingFit` to find a board, `DiskFit` when you use the angles themselves, off if you do not use the axes ([Part VI](part-06-orientation-methods.md#65-choosing-a-method)) |
-| `uncertainty` | `Off` | Deprecated ([Part VIII](part-08-uncertainty.md)). | No |
-| `refiner` | saddle point, `radius` 3 px of the input image | Refines each corner on the image. `None` keeps the detector's own position. | `radius` 5 for defocused images ([§2.1.4](#214-accuracy)) |
-| `refiner`: `max_offset`, `det_margin`, `min_abs_det` | input px; no unit | When the refiner rejects a corner ([Part V](part-05-refiners.md#55-saddlepoint-image-refiner)). | No |
-| `multiscale`: `levels`, `min_size`, `refinement_radius` | count; px and px of the coarsest level | Search on a smaller copy, then refine on the image. More than 2 levels need larger squares. | Through a preset |
-| `upscale` | factor 2, 3 or 4 | Search on an enlarged copy. A factor above 2 loses blurred corners. | Through a preset |
-| `merge_radius` | 3 px of the input image | Corners closer than this become one. `0` turns merging off. | Only for squares of about 3 px: half a square |
-| `detection.nms_radius` | px of the working image | A corner must be the strongest within this distance. | No |
-| `detection.min_cluster_size` | count, 2 | Neighbours with a positive response that a corner needs. | No |
+| `multiscale` | off | Search on a half-resolution copy, then refine on the image. | Through a preset: `fast()` has it on |
+| `strategy.chess.on_refiner_reject` (`with_chess`) | `Drop` | Whether a corner the refiner rejects is dropped or keeps its center-of-mass position. | No |
 
-**ChESS only** (`with_chess`):
+**Deprecated.** These settings work until 3.0, which fixes them at the values of the
+presets. Leave them alone: where another value finds more corners on real images, it adds
+false ones, or another preset finds more.
 
-| Field | Unit, default | Meaning | Change it? |
-|-------|---------------|---------|------------|
-| `ring` | `Canonical` | Ring radius 5 px of the working image, or 10 px with `Broad`. `RingFit` uses the same ring. | Only for extreme blur: at σ 7 px and 32 px squares `Broad` finds 99%, `Canonical` 88% |
-| `center_of_mass.radius` | 2 px of the working image | Window of ChESS's own localizer. It has no effect when a refiner is set, unless `on_refiner_reject` is `KeepCenterOfMass`. | No |
-| `on_refiner_reject` | `Drop` | Whether a corner the refiner rejects is dropped or keeps its center-of-mass position. | No |
+| Field | 3.0 fixes it at | Meaning |
+|-------|-----------------|---------|
+| `detection.nms_radius` | 2 px of the searched image | A corner must be the strongest within this distance. |
+| `detection.min_cluster_size` | 2 | Neighbours with a positive response that a corner needs. |
+| `merge_radius` | 3 px of the input image | Corners closer than this become one. |
+| `multiscale`: `levels`, `min_size`, `refinement_radius` | 2 levels; 128 px; 3 px of the smaller copy | The size of the pyramid, and of the search around a corner found on the smaller copy. |
+| `refiner`: `max_offset`, `det_margin`, `min_abs_det` | 1.5 px; 0.001; 0.0001 | When the refiner rejects a corner ([Part V](part-05-refiners.md#55-saddlepoint-image-refiner)). |
+| `strategy.chess.center_of_mass.radius` | 2 px of the searched image | Window of the detector's own localizer. |
+| `strategy.chess.ring` | `Canonical` | Ring radius 5 px of the searched image, or 10 px with `Broad`. For blurred boards lower the `threshold` instead. |
 
-**Radon only** (`with_radon`):
+Also deprecated: the Radon detector with its own settings
+([§2.1.3](#213-replacing-the-radon-detector)), whose presets are in
+[Part IV](part-04-radon-detector.md#why-these-defaults), and `uncertainty`
+([Part VIII](part-08-uncertainty.md)).
 
-| Field | Unit, default | Meaning | Change it? |
-|-------|---------------|---------|------------|
-| `image_upsample` | factor 1 or 2, default 2 | Enlarges the image before the search. | No |
-| `ray_radius` | 4 px of the working image | Half the length of a ray. | No |
-| `response_blur_radius` | 1 px of the working image | Box blur of the response. | No |
-| `peak_fit` | `Gaussian` | Curve fitted to a response peak. | No |
-
-Two combinations need care:
-
-- **Switching to Radon.** Use the `radon()` preset. `with_radon` on a ChESS
-  config changes only the strategy: you must also set `threshold` to 0.28 and
-  `nms_radius` to 4. `Detector::new` rejects a Radon threshold above 1.
-- **`ImageRefiner::saddle_point()` has radius 2**, not the 3 of `balanced()`.
-  Setting it on `balanced()` makes the window smaller.
+**`ImageRefiner::saddle_point()` has radius 2**, not the 3 of `balanced()`.
+Setting it on `balanced()` makes the window smaller.
 
 The JSON form has the same fields. An omitted key takes its value from
 `balanced()`, and an unknown key is an error.
@@ -332,7 +349,7 @@ Add the facade crate:
 
 ```toml
 [dependencies]
-chess-corners = "2.3"
+chess-corners = "2.4"
 image = { version = "0.25", features = ["png", "jpeg"] }  # to read the file
 ```
 
@@ -368,7 +385,6 @@ use chess_corners::DetectorConfig;
 let small_squares = DetectorConfig::thorough();
 let video = DetectorConfig::fast().without_orientation();
 let clutter = DetectorConfig::balanced().with_threshold(100.0);
-let tiny_charuco = DetectorConfig::radon();
 ```
 
 `DetectorConfig::validate` checks a config without building a detector.
@@ -562,14 +578,14 @@ the value of a `detector` key. It sets only what differs from `balanced()`:
 }
 ```
 
-The `radon()` preset in JSON; `{"saddle_point": {}}` is a refiner of radius 2:
+The config for sharp ChArUco squares of 8 to 14 px in JSON:
 
 ```json
 {
-  "strategy": { "radon": {} },
-  "threshold": 0.28,
-  "detection": { "nms_radius": 4 },
-  "refiner": { "saddle_point": {} }
+  "threshold": 30.0,
+  "upscale": { "fixed": 4 },
+  "refiner": { "saddle_point": { "radius": 1 } },
+  "strategy": { "chess": { "on_refiner_reject": "keep_center_of_mass" } }
 }
 ```
 
@@ -583,14 +599,13 @@ because each of the two names a whole configuration.
 
 Per-flag overrides (applied on top of the JSON or the level):
 
-- `--threshold <v>` (ChESS: absolute response floor; Radon: fraction of the per-frame max)
-- `--chess-ring canonical|broad`
+- `--threshold <v>` (absolute response floor)
 - `--refiner none|saddle_point` (`saddle_point` with its default radius, 2)
-- `--pyramid-levels <n>` (1 = single-scale)
 - `--upscale-factor 0|2|3|4`
 
 `--report` prints how many corner candidates there were and how many each stage dropped
-([§2.1.5](#reading-the-report)).
+([§2.1.5](#reading-the-report)). A warning names every deprecated setting the config
+uses, and the help text the deprecated flags.
 
 Overlay examples on the sample images in `testimages/`:
 
@@ -609,7 +624,7 @@ not on every frame. [§2.1.5](#215-it-found-nothing) and
 [§2.1.6](#216-it-found-too-many) read two reports line by line.
 
 The response map is the one the configuration searches: at half resolution for
-`fast()`, at double resolution for `thorough()` and `radon()`. `scale` is the number of
+`fast()`, at double resolution for `thorough()`. `scale` is the number of
 map pixels per input pixel, and a map position `p` is the input position
 `origin + p / scale`, in x and in y.
 
@@ -676,16 +691,16 @@ the right and bottom border is ignored.
 
 The corners are those of the whole image, for the config you use. Cropping the image
 yourself loses the corners near the edge of the crop; an ROI does not, because the
-detector reads the pixels around it. A few corners can differ with these settings:
+detector reads the pixels around it. With `upscale`, a pyramid and a `threshold` of 20
+or less, fewer than 1 corner in 3,000 differs. The deprecated settings can change a few
+corners too:
 
-- **Radon.** The `threshold` is a fraction of the strongest response in the searched
+- **Radon.** Its `threshold` is a fraction of the strongest response in the searched
   pixels. An ROI without the strongest corner can add weaker ones. Rarely it loses a
   corner close to the threshold: on synthetic boards with noise of σ 12, 2 corners in
   65,000, and up to 0.3% with `upscale`.
 - **A `merge_radius` near or above the corner spacing.** Which corners merge then
   depends on corners outside the ROI.
-- **`upscale` with a pyramid** and a ChESS `threshold` of 20 or less: fewer than 1
-  corner in 3,000.
 
 Where there is no real corner, as in noise or print, the axes can also differ:
 rounding decides them.
@@ -694,4 +709,4 @@ rounding decides them.
 
 Next: [Part III](part-03-chess-detector.md) describes the ChESS
 response kernel, the detection pipeline, and the corner descriptor
-fit. [Part IV](part-04-radon-detector.md) covers the Radon detector.
+fit.

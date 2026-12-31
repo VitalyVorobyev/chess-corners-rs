@@ -4,13 +4,9 @@ Ergonomic chessboard corner detector on top of `chess-corners-core`.
 
 This crate is the public Rust API:
 
-- strategy-typed `DetectorConfig` (`DetectionStrategy::Chess(ChessConfig)`
-  / `DetectionStrategy::Radon(RadonConfig)`) with a single numeric
-  `threshold` and one optional, detector-independent image refiner
-  (`ImageRefiner`)
-- top-level `MultiscaleConfig` (`SingleScale | Pyramid { ... }`) and
-  `UpscaleConfig` (`Disabled | Fixed(factor)`), honoured by both
-  detectors symmetrically
+- `DetectorConfig` with presets for the size of your squares, a single numeric
+  `threshold`, an optional image refiner (`ImageRefiner`) and optional upscaling
+  (`UpscaleConfig`)
 - single-scale and coarse-to-fine multiscale detection through a single
   `Detector` struct that reuses pyramid and scratch buffers across
   frames
@@ -48,47 +44,35 @@ lists the common cases with one line of code each.
 
 - `DetectorConfig::fast()`, `balanced()` (the default) and `thorough()` are the
   ChESS detector at three levels, for chessboard squares of 14, 7 and 5 px and
-  more, and ChArUco squares of 80, 40 and 20 px and more.
+  more, and ChArUco squares of 80, 40 and 20 px and more. PuzzleBoard squares
+  below 20 px need `thorough()`.
 - `DetectorConfig::chess()` is ChESS at full resolution without an image
   refiner. Every other preset refines the corners with the saddle-point fit.
-- `DetectorConfig::radon()` and `DetectorConfig::radon_multiscale()` are the
-  Radon detector, single-scale and on a 2-level pyramid.
+- `DetectorConfig::radon()` and `DetectorConfig::radon_multiscale()` are deprecated.
+  [Replacing the Radon detector](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#213-replacing-the-radon-detector)
+  says what to use instead.
 
 ## Public config shape
 
-`DetectorConfig` groups detector-specific tuning under a typed
-`DetectionStrategy` enum and shares cross-cutting fields at the top
-level:
+Start from a preset and change what your images need:
 
 ```rust
 use chess_corners::DetectorConfig;
 
 let cfg = DetectorConfig::balanced()
-    .with_threshold(100.0) // ChESS: absolute response floor
+    .with_threshold(100.0) // absolute response floor
     .without_orientation();
 ```
 
-Start Radon from `DetectorConfig::radon()`. It reads `threshold` as a fraction of
-the frame's maximum response and needs a wider `nms_radius`, and `with_radon`
-sets neither. The
+The
 [configuration reference](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#22-configuration-reference)
 gives the unit of every field and says which ones to leave alone.
 
-Three guarantees follow from this shape:
-
-1. **One place per knob.** `cfg.strategy.chess.ring = ChessRing::Broad`
-   is the only way to request the wider ChESS ring.
-2. **Every refiner works with both detectors.** Each detector tunes its own subpixel
-   localizer in its strategy config (ChESS center of mass, Radon peak
-   fit); the optional image refiner (`DetectorConfig::refiner`) reads
-   only the image.
-3. **Symmetric encoding.** `MultiscaleConfig`, `UpscaleConfig`, and
-   `ImageRefiner` use the same enum-with-payload shape, so the JSON and
-   binding surface stays uniform. (`threshold` is a plain number, so it
-   carries no tag.)
+`MultiscaleConfig`, `UpscaleConfig` and `ImageRefiner` use the same
+enum-with-payload shape, so the JSON and binding surface stays uniform.
 
 `Detector::new` and `Detector::set_config` reject values that make no
-sense, such as a Radon threshold above `1`; `DetectorConfig::validate` runs
+sense, such as a negative threshold; `DetectorConfig::validate` runs
 the same check on its own.
 
 ## Descriptor output
@@ -97,7 +81,7 @@ Each detection is a `CornerDescriptor` with:
 
 - `x`, `y` — subpixel position.
 - `response` — raw unnormalized detector response (the ChESS paper's
-  score for ChESS, `(max α S_α − min α S_α)²` for Radon).
+  score).
 - `axes` — `Some([axis0, axis1])` carries the two local grid axes, each
   with `fit_std_error`: the residual-based least-squares standard error of
   the axis fit in radians, `√([(JᵀJ)⁻¹]θθ · SSR / (N − 4))` over the ring
@@ -116,12 +100,10 @@ every descriptor's `axes` comes back `None`.
 
 ## Subpixel localization
 
-Each detector places its corners with its own localizer on its response
-map: ChESS with the center of mass (`ChessConfig::center_of_mass`),
-Radon with the 3-point peak fit (`RadonConfig::peak_fit`). An image
-refiner (`DetectorConfig::refiner`) refines the corners of either detector
+The detector places its corners at the center of mass of its response
+map. An image refiner (`DetectorConfig::refiner`) places them more accurately
 on the image. Every preset but `chess()` sets the saddle-point one, and
-`without_refiner()` removes it. Each variant carries its tuning struct:
+`without_refiner()` removes it. Its setting is the radius of its window:
 
 ```rust
 use chess_corners::{DetectorConfig, ImageRefiner, SaddlePointConfig};
@@ -129,17 +111,15 @@ use chess_corners::{DetectorConfig, ImageRefiner, SaddlePointConfig};
 // `SaddlePointConfig` is `#[non_exhaustive]`: start from `Default` and
 // set the fields you need.
 let mut saddle = SaddlePointConfig::default();
-saddle.max_offset = 2.0;
-let cfg = DetectorConfig::chess().with_refiner(ImageRefiner::SaddlePoint(saddle));
-let cfg = DetectorConfig::radon().without_refiner(); // the peak fit alone
+saddle.radius = 5; // for defocused images
+let cfg = DetectorConfig::balanced().with_refiner(ImageRefiner::SaddlePoint(saddle));
 ```
 
-On ChESS the image refiner replaces the center of mass, starts from the
+The image refiner replaces the center of mass, starts from the
 integer peak and drops a corner it rejects, unless
 `ChessConfig::on_refiner_reject` is `OnRefinerReject::KeepCenterOfMass`,
 which gives the corners it rejects or does not converge on their
-center-of-mass position; on Radon it starts from the peak fit and keeps the
-peak fit where it does not converge.
+center-of-mass position.
 
 ## CLI config shape
 

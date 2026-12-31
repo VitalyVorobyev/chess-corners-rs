@@ -66,10 +66,12 @@ the reference is not independent enough to judge the error; empty times were not
 | error, balanced, px | | 0.025 | 0.091 | 0.41 | 0.050 | 0.058 | 0.064 | 0.048 |
 | thorough, % | | −8 [−12, −4] | −85 [−86, −82] | −52 [−58, −45]† | −28 [−33, −24]† | −37 [−42, −32]† | +45 [37, 51] | −12 [−15, −10]† |
 | radon, % | | −8 [−12, −4] | −85 [−86, −82] | −53 [−59, −46]† | −23 [−26, −20]† | −37 [−44, −31]† | −15 [−17, −14] | −13 [−14, −12] |
-| time, fast | 0.79 | 0.76 | 0.24 | 0.99 | | 1.37 | | 1.19 |
+| time, fast | 0.79 | 0.76 | 0.24 ‡ | 0.99 | | 1.37 | | 1.19 |
 | time, thorough | 7.4 | 3.5 | 2.7 | 7.8 | | 1.8 | | 3.1 |
 | time, thorough, factor 4 | 28.6 | 12.4 | 4.7 | 13.2 | | 5.4 | | 10.1 |
 | time, radon | 26.7 | 11.7 | 7.8 | 13.9 | | 7.5 | | 8.9 |
+
+‡ Says nothing about speed: `fast()` finds only 5% of the corners here.
 
 `fast()` has the error of `balanced()` to within 1%. The others differ from it mainly because they refine in a window of
 radius 2, not 3; see [below](#refiner-and-radius). On the blurred ChArUco, `radon()` is compared on the few sharp corners it
@@ -122,6 +124,23 @@ On the two blurred classes radius 2 instead of 3 also costs `balanced()` 1.0 and
 and 1.6; `balanced()` then returns 30 instead of 47 and 203 instead of 403† corners per ring image. At 11 px the gain
 rests on the 3% of corners that these presets find. Radius 1 wins below about 18 px on the short side of a ChArUco
 square.
+
+These photographs have little noise. **Synthetic** chessboards show what radius 2 costs `balanced()` on faint and
+blurred images. Squares of 14 px and more, blur σ 0.7 px where none is named:
+
+| Synthetic images | Recall, radius 3 and 2 | Error, px, radius 3 and 2 |
+|---|---|---|
+| Sharp, contrast 160 gray levels, noise σ 2 | 100%, 100% | 0.014, 0.014 |
+| Blur σ 2.5 px, contrast 160, noise σ 3 | 100%, 100% | 0.039, 0.061 |
+| Contrast 40, noise σ 5 | 99.6%, 97.3% | 0.134, 0.138 |
+| Contrast 30, noise σ 5 | 98.5%, 93.7% | 0.177, 0.183 |
+| Contrast 20, noise σ 5 | 76%, 67% | 0.257, 0.265 |
+
+On plain sharp boards both radii are equally accurate. So the gain on the sharp photographs comes from what lies next to
+the corner: markers, dots, or the next squares. A window of 7×7 pixels reaches it, one of 5×5 less so.
+
+Source of the synthetic table: `cargo run --release -p chess-corners --example levels_report -- --accuracy-only`, once as
+it is and once with the radius of `balanced()` set to 2 in `crates/chess-corners/src/config/detection.rs`.
 
 ## Pyramid
 
@@ -178,8 +197,8 @@ reason given, where the rule fails or does not fit. A verdict says what is to ha
 | `min_cluster_size` for ChESS | constant 2 | rule | 1 adds 2.6 points and 2.7 false per 100 at 22 px. In calib-targets, whose local search sets 1, a separate check found the same labels and positions with 2, so nobody needs 1 |
 | `nms_radius`, `merge_radius`, pyramid `levels`, `min_size`, `refinement_radius` | constants 2, 3, 2, 128, 3 | rule | no other value wins |
 | Saddle-point refiner | keep, on | rule | error −71% and −78% |
-| Its `radius` | keep; default 2 instead of 3 in `fast()` and `balanced()` | rule | 1 for small ChArUco squares; 2 is better on sharp images, and blurred ChArUco pays for it |
-| `max_offset`, `det_margin`, `min_abs_det`, center-of-mass `radius`; Radon's `min_cluster_size` | constants | check | no other value passes |
+| Its `radius` | keep; default stays 3 in `fast()` and `balanced()` | judgement, **against the rule** | 2 gains only where markers, dots or small squares lie next to the corner, and loses faint and blurred corners; a default has to hold up on images nobody has looked at |
+| `max_offset`, `det_margin`, `min_abs_det`, center-of-mass `radius`; Radon's `min_cluster_size` | constants | check | no other value passes, each tried at the preset's own `radius` |
 | `on_refiner_reject` | keep | judgement, **against the study** | kept corners are poor (0.3–0.8 px), but `thorough()` loses 13 points at 11 px without them, and downstream code uses it |
 | `RingFit`, `DiskFit` | keep both | judgement | median axis error 1.2° against 0.3° when sharp; from blur σ 2 px on, `DiskFit` has 2–4 times as many axes off by more than 10°, at 2–5 times the total time |
 | `fast()` and the pyramid | keep, with the 2×2 mean | judgement; filter: rule | never more recall than `balanced()`, but faster on large images; no filter passes |

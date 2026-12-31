@@ -68,8 +68,8 @@ const MIN_GAIN_DET: f32 = 0.05;
 pub struct SaddlePointConfig {
     /// Half-size of the image patch used for the surface fit, in image
     /// pixels (integer in `1..=255`; the patch is `(2·radius+1)²`). Default
-    /// `2` (5×5 patch). Use `1` on sharp ChArUco boards with squares of about
-    /// 10 to 20 px, whose markers lie inside a larger patch.
+    /// `2` (5×5 patch). Use `1` on sharp ChArUco boards with squares below
+    /// about 18 px, whose markers lie inside a larger patch.
     ///
     /// Advanced tuning.
     #[cfg_attr(feature = "schemars", schemars(range(min = 1, max = 255)))]
@@ -80,6 +80,10 @@ pub struct SaddlePointConfig {
     /// `det(H) < -det_margin`. Increase to require a sharper saddle.
     ///
     /// Advanced tuning.
+    #[deprecated(
+        since = "2.4.0",
+        note = "3.0 fixes it at 0.001: where another value finds more corners on real images, it adds false ones, or another preset finds more"
+    )]
     #[cfg_attr(feature = "schemars", schemars(range(min = 0.0)))]
     pub det_margin: f32,
     /// Maximum displacement from the seed to the fitted stationary point,
@@ -87,6 +91,10 @@ pub struct SaddlePointConfig {
     /// The effective bound is also capped at `radius + 0.5`.
     ///
     /// Advanced tuning.
+    #[deprecated(
+        since = "2.4.0",
+        note = "3.0 fixes it at 1.5 px: where another value finds more corners on real images, it adds false ones, or another preset finds more"
+    )]
     #[cfg_attr(feature = "schemars", schemars(range(min = 0.0)))]
     #[cfg_attr(feature = "schemars", schemars(extend("x-unit" = "px")))]
     pub max_offset: f32,
@@ -95,6 +103,10 @@ pub struct SaddlePointConfig {
     /// meaningful.
     ///
     /// Advanced tuning.
+    #[deprecated(
+        since = "2.4.0",
+        note = "3.0 fixes it at 0.0001: where another value finds more corners on real images, it adds false ones, or another preset finds more"
+    )]
     #[cfg_attr(feature = "schemars", schemars(range(min = 0.0)))]
     pub min_abs_det: f32,
 }

@@ -47,6 +47,10 @@ pub(crate) type SatElem = i64;
 pub(crate) type SatElem = u32;
 
 /// Configuration for the whole-image Radon detector.
+#[deprecated(
+    since = "2.4.0",
+    note = "use the ChESS detector; section 2.1.3 of the book says what to set for small squares"
+)]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 #[non_exhaustive]
@@ -137,6 +141,10 @@ impl RadonDetectorParams {
 /// working-resolution image, the four summed-area tables, the response
 /// map, and the box-blur scratch. All buffers grow on demand and are
 /// reused across frames — same pattern as `PyramidBuffers`.
+#[deprecated(
+    since = "2.4.0",
+    note = "use the ChESS detector; section 2.1.3 of the book says what to set for small squares"
+)]
 #[derive(Debug, Default)]
 pub struct RadonBuffers {
     /// Working-resolution image: the input, upsampled when
@@ -514,6 +522,10 @@ fn sat_to_f32(v: SatElem) -> f32 {
 ///
 /// Panics if `img.len() != w * h`, and under the `radon-sat-u32` feature if
 /// a working-resolution side exceeds 16,843,009 pixels.
+#[deprecated(
+    since = "2.4.0",
+    note = "use the ChESS detector; section 2.1.3 of the book says what to set for small squares"
+)]
 pub fn radon_response_u8<'a>(
     img: &[u8],
     w: usize,
@@ -591,6 +603,10 @@ pub fn radon_response_u8<'a>(
 /// convertible to a [`ResponseMap`] via [`Self::to_response_map`]
 /// when ownership is required (e.g. for the classic
 /// [`detect_corners_from_response`](crate::detect::detect_corners_from_response)).
+#[deprecated(
+    since = "2.4.0",
+    note = "use the ChESS detector; section 2.1.3 of the book says what to set for small squares"
+)]
 #[derive(Debug)]
 pub struct RadonResponseView<'a> {
     pub(super) data: &'a [f32],

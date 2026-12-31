@@ -1,3 +1,6 @@
+// The settings that become constants keep working until 3.0.
+#![allow(deprecated)]
+
 use chess_corners_core::CenterOfMassConfig;
 use serde::{Deserialize, Serialize};
 
@@ -7,6 +10,10 @@ use serde::{Deserialize, Serialize};
 
 /// ChESS sampling ring radius. Selects the `r=5` (canonical) or `r=10`
 /// (broad) ring used by the dense response kernel.
+#[deprecated(
+    since = "2.4.0",
+    note = "3.0 keeps the ring of radius 5 only; for blurred boards lower the threshold instead"
+)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
@@ -26,21 +33,9 @@ pub enum ChessRing {
 
 /// Configuration for the ChESS detector branch of [`crate::DetectionStrategy`].
 ///
-/// Carries the detector ring choice and the tuning of ChESS's own subpixel
-/// localizer. The shared NMS / clustering thresholds
-/// ([`crate::DetectionParams`]), multiscale, upscale and the optional image
-/// refiner ([`crate::DetectorConfig::refiner`]) live at the top level of
-/// [`crate::DetectorConfig`] and apply to both strategies. Descriptors
-/// always sample at the detector ring radius.
-///
-/// # Common knobs
-///
-/// - [`ring`](ChessConfig::ring) — choose the detector kernel radius.
-/// - [`center_of_mass`](ChessConfig::center_of_mass) — tune the subpixel
-///   localizer.
-/// - [`on_refiner_reject`](ChessConfig::on_refiner_reject) — give the
-///   corners an image refiner rejects or does not converge on their
-///   center-of-mass position.
+/// Its setting is [`on_refiner_reject`](ChessConfig::on_refiner_reject), which
+/// can give the corners an image refiner rejects or does not converge on their
+/// center-of-mass position. The other two become constants in 3.0.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
@@ -48,12 +43,20 @@ pub enum ChessRing {
 pub struct ChessConfig {
     /// Detector ring radius. `Canonical` selects the paper's `r=5`,
     /// `Broad` selects `r=10`. Descriptors sample at this same radius.
+    #[deprecated(
+        since = "2.4.0",
+        note = "3.0 keeps the ring of radius 5 only; for blurred boards lower the threshold instead"
+    )]
     pub ring: ChessRing,
     /// ChESS's subpixel localizer: the response-weighted center of mass of
     /// the response map around each integer peak. It gives every corner its
     /// final position unless an image refiner
     /// ([`DetectorConfig::refiner`](crate::DetectorConfig::refiner)) is set;
     /// the image refiner then starts from the integer peak instead.
+    #[deprecated(
+        since = "2.4.0",
+        note = "3.0 fixes its radius at 2: where another value finds more corners on real images, it adds false ones, or another preset finds more"
+    )]
     pub center_of_mass: CenterOfMassConfig,
     /// What happens to a corner the image refiner
     /// ([`DetectorConfig::refiner`](crate::DetectorConfig::refiner)) rejects

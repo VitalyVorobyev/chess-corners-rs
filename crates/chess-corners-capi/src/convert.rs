@@ -20,7 +20,9 @@
 //! map to [`crate::cc_status::CC_ERR_INVALID_CONFIG`] instead of panicking.
 //! Detection itself is wrapped in `catch_unwind` by the callers.
 
-#[allow(deprecated)]
+// The C ABI offers the Radon detector and the deprecated settings until 3.0.
+#![allow(deprecated)]
+
 use chess_corners::{
     ChessError, ChessRing, CornerDescriptor, DetectionStrategy, DetectorConfig, ImageRefiner,
     MultiscaleConfig, NoiseLevel, OnRefinerReject, OrientationMethod, PeakFitMode, RadonConfig,
@@ -47,7 +49,6 @@ use crate::{
 /// Returns [`cc_status::CC_ERR_INVALID_CONFIG`] on an unknown enum tag or
 /// a `pyramid_levels` out of range, and [`cc_status::CC_ERR_UPSCALE`] on an invalid `upscale_factor`.
 /// The other values are checked by `Detector::new` (see [`map_error`]).
-#[allow(deprecated)]
 pub(crate) fn to_detector_config(cfg: &cc_config) -> Result<DetectorConfig, cc_status> {
     let orientation_method: Option<OrientationMethod> = match cfg.orientation_method {
         CC_ORIENTATION_RING_FIT => Some(OrientationMethod::RingFit),
@@ -187,7 +188,6 @@ fn preset_pyramid(strategy: &DetectionStrategy) -> MultiscaleConfig {
 /// Strategy-specific fields that do not apply to the active strategy are
 /// filled with their strategy defaults so the flat struct is always fully
 /// populated.
-#[allow(deprecated)]
 pub(crate) fn flatten(config: &DetectorConfig) -> cc_config {
     let (strategy, chess_ring, on_refiner_reject) = match config.strategy {
         DetectionStrategy::Chess(c) => (
@@ -317,7 +317,6 @@ fn peak_fit_tag(mode: PeakFitMode) -> cc_peak_fit_t {
 /// When the descriptor's orientation fit was skipped (`axes` is `None`),
 /// `has_orientation` is `0` and `axes` is zeroed; otherwise `has_orientation`
 /// is `1` and `axes` carries the fitted directions.
-#[allow(deprecated)]
 pub(crate) fn corner_to_ffi(corner: &CornerDescriptor) -> cc_corner {
     let zero_axis = cc_axis {
         angle: 0.0,

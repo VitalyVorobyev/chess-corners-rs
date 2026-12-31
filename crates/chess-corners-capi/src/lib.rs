@@ -26,6 +26,8 @@
 //! can check against its own expectation to detect a header/library
 //! mismatch.
 
+// The C ABI offers the Radon detector and the deprecated settings until 3.0.
+#![allow(deprecated)]
 // Justified: the C ABI surface uses C-style `cc_*` type names (structs,
 // enums, typedefs) to match the generated header and the wider C/C++
 // naming convention consumers expect, rather than Rust's `CamelCase`.
@@ -52,23 +54,23 @@ use chess_corners::{Detector, DetectorConfig, MultiscaleConfig, Roi};
 pub type cc_strategy_t = u32;
 /// ChESS kernel detector.
 pub const CC_STRATEGY_CHESS: cc_strategy_t = 0;
-/// Whole-image Radon detector.
+/// Whole-image Radon detector. Deprecated: use `cc_config_thorough()`;
+/// <https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#213-replacing-the-radon-detector>
+/// says what to set for small squares.
 pub const CC_STRATEGY_RADON: cc_strategy_t = 1;
 
 /// Image-refiner tag stored in `cc_config::refiner`.
 ///
-/// Each detector places its corners with its own subpixel localizer (the
-/// ChESS center of mass, the Radon peak fit); an image refiner refines them
-/// further on the input image, for either strategy. `cc_config::refiner_radius`
+/// The detector places its corners at the center of mass of its response; an
+/// image refiner refines them on the input image. `cc_config::refiner_radius`
 /// sets its window; the rest of its tuning keeps the library defaults.
 pub type cc_image_refiner_t = u32;
-/// No image refiner (the zero-initialised value): each detector keeps its own
-/// localizer.
+/// No image refiner (the zero-initialised value).
 pub const CC_IMAGE_REFINER_NONE: cc_image_refiner_t = 0;
-/// Saddle-point refiner. Under ChESS it replaces the center of mass, starts
+/// Saddle-point refiner. It replaces the center of mass, starts
 /// from the integer peak and drops a corner it rejects (unless
-/// `cc_config::on_refiner_reject` keeps it); under Radon it
-/// starts from the peak fit, and a corner whose refinement does not
+/// `cc_config::on_refiner_reject` keeps it). Under the deprecated
+/// `CC_STRATEGY_RADON` it starts from the peak fit, and a corner whose refinement does not
 /// converge keeps its peak-fit position and covariance.
 pub const CC_IMAGE_REFINER_SADDLE_POINT: cc_image_refiner_t = 1;
 
@@ -106,13 +108,13 @@ pub const CC_UNCERTAINTY_PROPAGATED: cc_uncertainty_t = 1;
 
 /// ChESS sampling-ring tag stored in `cc_config::chess_ring`.
 ///
-/// Applies to the ChESS strategy only; ignored when `strategy` is
-/// `CC_STRATEGY_RADON`.
+/// Deprecated: 3.0 keeps the canonical ring only. For blurred boards lower the
+/// threshold instead.
 pub type cc_chess_ring_t = u32;
 /// Paper-default radius-5 ring (16 samples).
 pub const CC_CHESS_RING_CANONICAL: cc_chess_ring_t = 0;
 /// Radius-10 ring: a larger support window that samples farther from
-/// the candidate centre.
+/// the candidate centre. Deprecated, see `cc_chess_ring_t`.
 pub const CC_CHESS_RING_BROAD: cc_chess_ring_t = 1;
 
 /// What a ChESS detection does with a corner the image refiner rejects or
@@ -131,7 +133,7 @@ pub const CC_ON_REFINER_REJECT_KEEP_CENTER_OF_MASS: cc_on_refiner_reject_t = 1;
 /// Radon subpixel peak-fit tag stored in `cc_config::peak_fit`.
 ///
 /// Applies to the Radon strategy only; ignored when `strategy` is
-/// `CC_STRATEGY_CHESS`.
+/// `CC_STRATEGY_CHESS`. Deprecated with it, see `CC_STRATEGY_RADON`.
 pub type cc_peak_fit_t = u32;
 /// Parabolic fit on the raw response values.
 pub const CC_PEAK_FIT_PARABOLIC: cc_peak_fit_t = 0;
@@ -237,12 +239,10 @@ pub struct cc_result {
 /// representable here except some that keep their library defaults: the
 /// localizers' tuning, the saddle-point refiner's acceptance limits, and the
 /// pyramid's minimum level size and refinement radius. A zero-initialised
-/// `refiner` (`CC_IMAGE_REFINER_NONE`) keeps each detector's own localizer.
+/// `refiner` is `CC_IMAGE_REFINER_NONE`.
 ///
-/// Fields are grouped by applicability: `chess_ring` applies to the
-/// ChESS strategy only, while `ray_radius` / `image_upsample` /
-/// `response_blur_radius` / `peak_fit` apply to the Radon strategy only.
-/// Fields that do not apply to the active `strategy` are ignored.
+/// Fields that do not apply to the active `strategy` are ignored. A field
+/// marked deprecated goes in 3.0; leave it at the value of the preset.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct cc_config {
@@ -253,22 +253,24 @@ pub struct cc_config {
     /// per-frame maximum.
     pub threshold: f32,
     /// Non-maximum-suppression half-radius in working-resolution pixels.
+    /// Deprecated: 3.0 fixes it at 2.
     pub nms_radius: u32,
     /// Minimum positive-response neighbours required to accept a candidate:
     /// at most the `(2·nms_radius + 1)² − 1` the window holds.
+    /// Deprecated: 3.0 fixes it at 2.
     pub min_cluster_size: u32,
-    /// One of the `CC_IMAGE_REFINER_*` constants. Applies to either
-    /// strategy.
+    /// One of the `CC_IMAGE_REFINER_*` constants.
     pub refiner: cc_image_refiner_t,
     /// One of the `CC_ORIENTATION_*` constants.
     pub orientation_method: cc_orientation_method_t,
     /// `0` runs single-scale detection; any non-zero value enables
     /// coarse-to-fine detection on a pyramid of `pyramid_levels` levels.
+    /// Start from `cc_config_fast()`, which has it on with two levels.
     pub multiscale: u32,
     /// Cross-level duplicate-suppression radius in base-image pixels.
     /// After coarse-level seeds are refined into the base image, refined
     /// positions within this radius are merged into one output corner.
-    /// Finite and `>= 0`; `0` turns merging off.
+    /// Finite and `>= 0`; `0` turns merging off. Deprecated: 3.0 fixes it at 3 px.
     pub merge_radius: f32,
     /// Pre-pipeline integer upscale factor. `0` disables upscaling (the
     /// explicit off-state); `2`, `3`, or `4` upscale by that factor before
@@ -277,21 +279,24 @@ pub struct cc_config {
     /// pixel frame.
     pub upscale_factor: u32,
     /// One of the `CC_CHESS_RING_*` constants. Applies to the ChESS
-    /// strategy only; ignored for Radon.
+    /// strategy only. Deprecated, see `cc_chess_ring_t`.
     pub chess_ring: cc_chess_ring_t,
     /// Radon ray half-length in working-resolution pixels (ray has
     /// `2·ray_radius + 1` samples). Applies to the Radon strategy only;
     /// ignored for ChESS. Clamped to at least `1` by the core detector.
+    /// Deprecated, see `CC_STRATEGY_RADON`.
     pub ray_radius: u32,
     /// Radon image-level supersampling factor applied before ray
     /// integration (`1` or `2`). Applies to the Radon strategy only;
-    /// ignored for ChESS. Values `≥ 3` are clamped to `2`.
+    /// ignored for ChESS. Values `≥ 3` are clamped to `2`. Deprecated, see
+    /// `CC_STRATEGY_RADON`.
     pub image_upsample: u32,
     /// Half-size of the box blur applied to the Radon response map (`0`
     /// disables it). Applies to the Radon strategy only; ignored for ChESS.
+    /// Deprecated, see `CC_STRATEGY_RADON`.
     pub response_blur_radius: u32,
     /// One of the `CC_PEAK_FIT_*` constants. Applies to the Radon strategy
-    /// only; ignored for ChESS.
+    /// only; ignored for ChESS. Deprecated, see `CC_STRATEGY_RADON`.
     pub peak_fit: cc_peak_fit_t,
     /// The noise level of `CC_UNCERTAINTY_PROPAGATED`, which turns each
     /// corner's position covariance into px²: `0` estimates it from each
@@ -321,7 +326,7 @@ pub struct cc_config {
     /// preset (three for ChESS, two for Radon). Each level halves the
     /// resolution, and detection starts on the smallest; levels whose shorter
     /// side would fall below 128 px are left out. `1` and values above `255`
-    /// are `CC_ERR_INVALID_CONFIG`.
+    /// are `CC_ERR_INVALID_CONFIG`. Deprecated: 3.0 fixes it at 2.
     pub pyramid_levels: u32,
     /// Half-size of the saddle-point refiner's window in pixels. It has no
     /// effect while `refiner` is `CC_IMAGE_REFINER_NONE`. Otherwise it is `1`
@@ -371,8 +376,8 @@ pub extern "C" fn cc_config_default() -> cc_config {
     config_preset(DetectorConfig::default)
 }
 
-/// ChESS seeded at half resolution: the fastest level, for chessboard squares
-/// of 14 px and more, ChArUco squares of 80 px and more. See
+/// ChESS seeded at half resolution: the fastest level on large images, for
+/// chessboard squares of 14 px and more, ChArUco squares of 80 px and more. See
 /// <https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-which-config-do-i-need>
 #[no_mangle]
 pub extern "C" fn cc_config_fast() -> cc_config {
@@ -380,15 +385,16 @@ pub extern "C" fn cc_config_fast() -> cc_config {
 }
 
 /// ChESS at full resolution: the default level, for chessboard squares of 7 px
-/// and more, ChArUco squares of 40 px and more.
+/// and more, PuzzleBoard squares of 20 px and more, ChArUco squares of 40 px
+/// and more.
 #[no_mangle]
 pub extern "C" fn cc_config_balanced() -> cc_config {
     config_preset(DetectorConfig::balanced)
 }
 
 /// ChESS at double resolution: the slowest level, for chessboard squares of
-/// 5 px and more, ChArUco squares of 20 px and more. It finds smaller squares,
-/// not better positions.
+/// 5 px and more, ChArUco squares of 20 px and more. It finds smaller squares;
+/// its positions are better only beside markers and dots, and on small squares.
 #[no_mangle]
 pub extern "C" fn cc_config_thorough() -> cc_config {
     config_preset(DetectorConfig::thorough)
@@ -403,22 +409,31 @@ pub extern "C" fn cc_config_chess() -> cc_config {
 /// Three-level coarse-to-fine ChESS preset without an image refiner.
 ///
 /// Deprecated: use `cc_config_balanced()`, or `cc_config_fast()` for
-/// chessboards with squares of 14 px or more. To keep this exact configuration,
-/// set `multiscale = 1` in `cc_config_chess()`.
+/// chessboards with squares of 14 px or more.
 #[no_mangle]
 pub extern "C" fn cc_config_chess_multiscale() -> cc_config {
     config_preset(|| DetectorConfig::chess().with_multiscale(MultiscaleConfig::pyramid_default()))
 }
 
-/// Radon detector, for ChArUco squares of 10 to 20 px and for small, badly
-/// blurred chessboard squares. Slow.
+/// Radon detector.
+///
+/// Deprecated: use `cc_config_thorough()`, see `CC_STRATEGY_RADON`.
+#[deprecated(
+    since = "2.4.0",
+    note = "use cc_config_thorough(); see CC_STRATEGY_RADON"
+)]
 #[no_mangle]
 pub extern "C" fn cc_config_radon() -> cc_config {
     config_preset(DetectorConfig::radon)
 }
 
-/// Radon seeded at half resolution: faster than `cc_config_radon()`, for
-/// chessboard squares of 8 px and more.
+/// Radon seeded at half resolution.
+///
+/// Deprecated: use `cc_config_thorough()`, see `CC_STRATEGY_RADON`.
+#[deprecated(
+    since = "2.4.0",
+    note = "use cc_config_thorough(); see CC_STRATEGY_RADON"
+)]
 #[no_mangle]
 pub extern "C" fn cc_config_radon_multiscale() -> cc_config {
     config_preset(DetectorConfig::radon_multiscale)
@@ -528,7 +543,6 @@ unsafe fn write_corners(
         Ok(c) => c,
         Err(e) => return convert::map_error(&e),
     };
-    #[allow(deprecated)]
     let noise_sigma = detector.last_noise_sigma();
 
     // The lib allocates the array (as a `Box<[cc_corner]>`) so the matching
@@ -834,7 +848,6 @@ unsafe fn noise_impl(
     // SAFETY: the caller guarantees `pixels` is valid for `width * height`
     // bytes, which equals `len`.
     let pixels = unsafe { slice::from_raw_parts(pixels, len) };
-    #[allow(deprecated)]
     let sigma = match chess_corners::estimate_noise_sigma_u8(pixels, width, height) {
         Ok(s) => s,
         Err(e) => return convert::map_error(&e),
@@ -1220,7 +1233,6 @@ mod tests {
     }
 
     #[test]
-    #[allow(deprecated)]
     fn result_reports_the_noise_sigma() {
         let img = board();
         let (mut estimate, mut has) = (0.0f32, 0u32);
@@ -1286,7 +1298,6 @@ mod tests {
     }
 
     #[test]
-    #[allow(deprecated)]
     fn uncertainty_tag_is_validated_and_defaults_to_off() {
         for cfg in [
             cc_config_default(),
@@ -1333,7 +1344,6 @@ mod tests {
     }
 
     #[test]
-    #[allow(deprecated)]
     fn noise_sigma_is_read_only_under_propagated() {
         let mut cfg = cc_config_chess();
         assert_eq!(cfg.has_noise_sigma, 0);
@@ -1390,7 +1400,6 @@ mod tests {
     }
 
     #[test]
-    #[allow(deprecated)]
     fn noise_estimate_matches_the_facade() {
         let size = 96u32;
         let mut img = vec![0u8; (size * size) as usize];

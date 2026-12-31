@@ -1,20 +1,18 @@
 # Part V: Subpixel localization
 
-A detector's response peaks are not yet corner positions. ChESS finds
-its peaks on integer pixels; Radon finds them on a 2×-supersampled
-response map. Calibration, pose estimation and homography fitting need
+A detector's response peaks are not yet corner positions: ChESS finds
+them on integer pixels. Calibration, pose estimation and homography fitting need
 positions to a small fraction of a pixel, so every corner goes through
 a subpixel localization step.
 
 The library splits that step in two layers:
 
-1. **Each detector's own localizer**, which works on the detector's
+1. **The detector's own localizer**, which works on the detector's
    response map and is always there: the ChESS **center of mass**
-   (§5.3) and the Radon **peak fit** (§5.4).
+   (§5.3). The deprecated Radon detector has a **peak fit** instead (§5.4).
 2. An optional **image refiner**, which works on the input image
-   around each corner and does not care which detector found it:
-   **SaddlePoint** (§5.5). It is set once, on `DetectorConfig::refiner`,
-   and applies to whichever detector is active.
+   around each corner: **SaddlePoint** (§5.5), set on
+   `DetectorConfig::refiner`.
 
 ## 5.1 Why two layers
 
@@ -37,15 +35,8 @@ are cheap and need nothing but the map the detector already computed;
 the image refiner adds a fraction of a microsecond per corner. Every
 preset but `DetectorConfig::chess()` sets it.
 
-| | Response-map localizer (strategy config) | Image refiner (`DetectorConfig::refiner`) |
-|---|---|---|
-| ChESS | center of mass (`ChessConfig::center_of_mass`) | `None` · `SaddlePoint(SaddlePointConfig)` |
-| Radon | peak fit (`RadonConfig::peak_fit`) | `None` · `SaddlePoint(SaddlePointConfig)` |
-
-Every combination is valid: an image refiner reads only the image, so
-there is no refiner that needs a response map the active detector does
-not have. Where the image refiner starts, and what happens to a corner
-it cannot refine, follows the detector:
+Where the image refiner starts, and what happens to a corner it cannot refine,
+follows the detector:
 
 - **ChESS** — the image refiner *replaces* the center of mass. It
   starts from the integer response peak; a corner it rejects is dropped,
@@ -61,7 +52,7 @@ it cannot refine, follows the detector:
   finder may label one in place of a true corner. Remove them with a higher
   `threshold`. `Drop` is no substitute, because noise often looks like a
   small saddle that the refiner accepts.
-- **Radon** — the image refiner runs *on top of* the peak fit. It
+- **Radon** (deprecated) — the image refiner runs *on top of* the peak fit. It
   starts from the peak-fit position, and a corner it does not refine to
   convergence keeps its peak-fit position; no corner is dropped.
 
@@ -72,17 +63,11 @@ use chess_corners::{DetectorConfig, ImageRefiner};
 let cfg = DetectorConfig::chess();
 // ChESS with saddle-point refinement in place of the center of mass.
 let cfg = DetectorConfig::chess().with_refiner(ImageRefiner::saddle_point());
-// Radon peak fit, refined by the saddle point where it converges.
-let cfg = DetectorConfig::radon();
-// Radon peak fit alone.
-let cfg = DetectorConfig::radon().without_refiner();
-// Tune the ChESS center of mass itself.
-let cfg = DetectorConfig::chess().with_chess(|c| c.center_of_mass.radius = 3);
+// The other way round: a level without its refiner.
+let cfg = DetectorConfig::balanced().without_refiner();
 ```
 
-The image refiner survives a strategy switch (`with_chess` /
-`with_radon` leave it alone), so the same refinement can be compared
-across detectors with a one-line change. In JSON it is the top-level
+In JSON the refiner is the top-level
 `"refiner"` key: `null` for none, or `{"saddle_point": {...}}`; an absent
 key is the default, a saddle point with radius 3.
 
@@ -141,7 +126,7 @@ detector's seeds are positive response peaks, so it never hits this.
 |------------------|-------------------------------------------------|
 | Input            | ChESS response map                              |
 | Config           | `ChessConfig::center_of_mass` (`radius`)        |
-| Default `radius` | 2 (5×5 window)                                  |
+| `radius`         | 2 (5×5 window); changing it is deprecated       |
 | Typical cost     | ~20 ns per corner                              |
 | Strengths        | Cheapest option in the benchmark; closed-form   |
 | Weaknesses       | Centroid bias when the response is asymmetric;  |
@@ -152,7 +137,7 @@ image refiner is set it does not run.
 
 ## 5.4 Peak fit (Radon)
 
-The Radon localizer is part of peak detection itself: a closed-form
+The localizer of the deprecated Radon detector is part of peak detection itself: a closed-form
 3-point fit through the response maximum and its neighbours along each
 axis, on the supersampled response map (`RadonConfig::peak_fit`,
 Gaussian by default, parabolic as the alternative).
@@ -182,6 +167,10 @@ rejects:
 - `det > -det_margin` — the quadratic is a bowl or ridge, not a saddle.
 - `‖offset‖ > max_offset` — refined point outside the patch.
 
+The limits are 0.0001, 0.001 and 1.5 px. The settings that change them are
+deprecated: where another value finds more corners on real images, it adds false ones, or
+another preset finds more.
+
 | Property         | Value                                           |
 |------------------|-------------------------------------------------|
 | Input            | Image                                           |
@@ -202,11 +191,9 @@ The measurement-driven comparison lives in Part IX. In short:
 
 - `SaddlePoint` has the lowest mean error of the built-in refiners on
   clean and blurred synthetic frames and on real calibration images, and
-  is the default choice for calibration-grade work on either detector
-  ([Part IV §4.5](part-04-radon-detector.md#45-chess-and-radon-compared)
-  compares it with the Radon peak fit).
-- With no image refiner, ChESS's center of mass and Radon's peak fit
-  cost almost nothing beyond detection.
+  is the default choice for calibration-grade work.
+- With no image refiner, the center of mass costs almost nothing beyond
+  detection.
 
 Switching is a single-line change —
 `cfg.with_refiner(ImageRefiner::saddle_point())` or
@@ -216,5 +203,4 @@ from running every localizer on the same fixture at a single build.
 ---
 
 Next, [Part VI](part-06-orientation-methods.md) covers the orientation
-methods that produce the `axes` descriptor field,
-shared by both the ChESS and Radon pipelines.
+methods that produce the `axes` descriptor field.

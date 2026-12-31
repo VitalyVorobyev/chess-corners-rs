@@ -1,25 +1,23 @@
 # chess-corners-core
 
-Core primitives for computing ChESS / Radon responses and extracting
+Core primitives for computing ChESS responses and extracting
 subpixel chessboard corners.
 
 The crate exposes three orthogonal components via its crate root:
 
-- **Detection** — two independent feature-detector families share a
-  common output type:
-  - ChESS response (16-sample ring) at radii 5 and 10, NMS, cluster
-    filtering (`chess_response_u8`, `find_corners_u8`, and friends).
-  - Whole-image Duda-Frese localized Radon detector with
-    summed-area-table ray sums (`radon_response_u8`,
-    `detect_peaks_from_radon`, and friends).
-- **Subpixel localization** — each detector's own localizer (the ChESS
-  center of mass on the response map, configured by
-  `ChessParams::center_of_mass`; the Radon peak fit inside peak
-  detection) and the saddle-point image refiner for either detector
-  (`refine_corners_on_image`, `Refiner`, `RefinerKind`).
+- **Detection** — ChESS response (16-sample ring), NMS, cluster filtering
+  (`chess_response_u8`, `find_corners_u8`, and friends).
+- **Subpixel localization** — the center of mass on the response map, and
+  the saddle-point image refiner (`refine_corners_on_image`, `Refiner`,
+  `RefinerKind`).
 - **Orientation** — two-axis orientation fit at each detected corner:
   ring fit (16 samples) and disk fit (every pixel around the corner) (`describe_corners`,
   `OrientationMethod`).
+
+The Radon detector (`radon_response_u8`, `detect_peaks_from_radon`, and friends) is
+deprecated and goes in 3.0;
+[Replacing the Radon detector](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#213-replacing-the-radon-detector)
+says what to use instead.
 
 Rich corner descriptors carry both local grid axes, each with
 `fit_std_error`: the residual-based least-squares standard error of the

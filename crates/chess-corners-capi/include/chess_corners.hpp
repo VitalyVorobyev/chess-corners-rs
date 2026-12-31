@@ -172,21 +172,14 @@ private:
 
 /// Flat detector configuration mirroring `cc_config`.
 ///
-/// Start from a preset (`Config::fast()`, `Config::radon()`, ...) and tweak the
+/// Start from a preset (`Config::fast()`, `Config::thorough()`, ...) and tweak the
 /// public members. The default-constructed `Config` is `Config::balanced()`.
 ///
-/// `multiscale` switches coarse-to-fine detection on. `pyramid_levels` has no
-/// effect until then; it is the number of levels, `2` to `255`, or `0` for the
-/// strategy's preset (three for ChESS, two for Radon).
+/// `multiscale` switches coarse-to-fine detection on. Start from
+/// `Config::fast()`, which has it on with two levels.
 ///
-/// `chess_ring` applies to the ChESS strategy only; `ray_radius`,
-/// `image_upsample`, `response_blur_radius`, and `peak_fit` apply to the
-/// Radon strategy only. Fields that do not apply to the active `strategy`
-/// are ignored.
-///
-/// `refiner` is one of the `CC_IMAGE_REFINER_*` tags, for either strategy:
-/// `CC_IMAGE_REFINER_NONE` keeps the detector's own localizer (ChESS center of
-/// mass, Radon peak fit). `refiner_radius` is the half-size of the
+/// `refiner` is one of the `CC_IMAGE_REFINER_*` tags; `CC_IMAGE_REFINER_NONE`
+/// leaves corners at the center of mass of the response. `refiner_radius` is the half-size of the
 /// saddle-point window in pixels, `1` to `255`, or `0` for its default (`2`);
 /// it has no effect without a refiner.
 ///
@@ -197,6 +190,12 @@ private:
 ///
 /// `uncertainty` selects the position covariance and its noise level (see
 /// `Uncertainty`); every preset selects `Uncertainty::off()`. Deprecated.
+///
+/// Deprecated, because 3.0 fixes them at the values of the presets:
+/// `nms_radius` (2), `min_cluster_size` (2), `merge_radius` (3 px),
+/// `pyramid_levels` (2) and `chess_ring` (canonical). Deprecated with the Radon
+/// detector (see `CC_STRATEGY_RADON`): `ray_radius`, `image_upsample`,
+/// `response_blur_radius` and `peak_fit`.
 struct Config {
     cc_strategy_t strategy;
     float threshold;
@@ -270,29 +269,45 @@ struct Config {
 
     /// Default configuration: `balanced()`.
     static Config default_() noexcept { return from_c(cc_config_default()); }
-    /// ChESS seeded at half resolution: the fastest level, for chessboard
-    /// squares of 14 px and more, ChArUco squares of 80 px and more.
+    /// ChESS seeded at half resolution: the fastest level on large images,
+    /// for chessboard squares of 14 px and more, ChArUco squares of 80 px and more.
     static Config fast() noexcept { return from_c(cc_config_fast()); }
     /// ChESS at full resolution: the default level, for chessboard squares of
-    /// 7 px and more, ChArUco squares of 40 px and more.
+    /// 7 px and more, PuzzleBoard squares of 20 px and more, ChArUco squares of
+    /// 40 px and more.
     static Config balanced() noexcept { return from_c(cc_config_balanced()); }
     /// ChESS at double resolution: the slowest level, for chessboard squares
     /// of 5 px and more, ChArUco squares of 20 px and more. It finds smaller
-    /// squares, not better positions.
+    /// squares; its positions are better only beside markers and dots, and on
+    /// small squares.
     static Config thorough() noexcept { return from_c(cc_config_thorough()); }
     /// The ChESS detector alone: single-scale, with no image refiner.
     static Config chess() noexcept { return from_c(cc_config_chess()); }
     /// Three-level coarse-to-fine ChESS preset without an image refiner.
     [[deprecated(
         "use Config::balanced(), or Config::fast() for chessboards with squares of 14 px or "
-        "more; to keep this exact config, set multiscale = 1 in Config::chess()")]]
+        "more")]]
     static Config chess_multiscale() noexcept { return from_c(cc_config_chess_multiscale()); }
-    /// Radon detector, for ChArUco squares of 10 to 20 px and for small, badly
-    /// blurred chessboard squares. Slow.
+    // The C functions are deprecated too: warn the caller, not every file that
+    // includes this header.
+#if defined(_MSC_VER)
+#pragma warning(push)
+#pragma warning(disable : 4996)
+#elif defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#endif
+    /// Radon detector. Deprecated, see `CC_STRATEGY_RADON`.
+    [[deprecated("use Config::thorough(); see CC_STRATEGY_RADON")]]
     static Config radon() noexcept { return from_c(cc_config_radon()); }
-    /// Radon seeded at half resolution: faster than `radon()`, for chessboard
-    /// squares of 8 px and more.
+    /// Radon seeded at half resolution. Deprecated, see `CC_STRATEGY_RADON`.
+    [[deprecated("use Config::thorough(); see CC_STRATEGY_RADON")]]
     static Config radon_multiscale() noexcept { return from_c(cc_config_radon_multiscale()); }
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#elif defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
 
 private:
     // Tag used by the default constructor to build an uninitialized aggregate

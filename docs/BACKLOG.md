@@ -12,17 +12,15 @@ Open tasks. [`ROADMAP.md`](ROADMAP.md) says which of them are next.
 
 | ID | Pri | Problem | Done when |
 |---|---|---|---|
-| UQ-30 | P3 | Real-data truth is limited: stage poses repeat to about 0.1 mm, and a common error of about 0.06 px per axis and view remains ([data](reference/real-benchmark.md#what-a-calibration-residual-can-tell)). | A set with repeated captures, a better target or physical renders separates detector error from it. |
 | UQ-50 | P3 | SaddlePoint rejects strongly overexposed corners. On a rendered corner (blur σ 1) whose bright squares are at 1.5× full scale, `balanced` finds it at 11 of 18 rotations and center of mass at 18; at 1.8×, 3 and 10. | Clipped pixels are treated as missing in the refiner, or the book says to lower the exposure. |
 | UQ-14 | P3 | On 5 px squares without blur, center of mass can return the whole-pixel peak as an accepted corner, because one pixel holds all the positive response. Rare: `min_cluster_size` rejects most of them. | Such a corner is rejected, or the refiner's docs state the limit. |
+| UQ-51 | P3 | With a refiner radius of 2, sharp real images with small squares gain 29–84% of the error, but `max_offset` drops faint corners ([decision](DECISIONS.md#the-saddle-points-radius-stays-3-in-fast-and-balanced)). | A larger or radius-dependent `max_offset` is tested on real images at radius 2, before 3.0 fixes its value. |
 
 ## Detection
 
 | ID | Pri | Problem | Done when |
 |---|---|---|---|
-| ALGO-05 | P3 | With a pyramid, corners within about 14 px of the border at ½ and 28 px at ¼ are not seeded. | They are found, at no measurable cost for the frame. |
-| ALGO-06 | P3 | The default `merge_radius` of 3 input px merges neighbours on 3 px squares, which `upscale` resolves (recall .38 against .82 at 1.5). | Decided whether the default follows `upscale`. |
-| RADON-04 | P3 | On 4–6 px ChArUco squares upscaled Radon finds 71–92% within 0.5 px, at 3.7× the cost of default Radon. A smaller `ray_radius` is untested. | Measured; adopted or dropped. |
+| ALGO-05 | P3 | With a pyramid, corners within about 14 px of the border at ½ and 28 px at ¼ are not seeded. Searching strips along the border at full resolution would gain `fast()` 0.6–2.9 points of recall on real images (a private measurement, not in the [report](reference/real-benchmark.md)). | They are found, at no measurable cost for the frame. |
 
 ## API and bindings
 
@@ -30,8 +28,7 @@ Open tasks. [`ROADMAP.md`](ROADMAP.md) says which of them are next.
 |---|---|---|---|
 | API-15 | P2 | Images with a row stride are copied first: by the caller in Rust and Python, which rejects a sliced array, and by the detector handle in C, which copies all rows even for a small ROI (1920×1080, ROI of 100 px: 56 instead of 24 µs). | The facade and the bindings accept a stride without a copy. |
 | CPP-09 | P3 | The detection report and the searched response map (`diagnostics` in Rust) are not in C. | `cc_detection_report` and its C++ wrapper return the counts, or C users do not need them. |
-| API-16 | P2 | 3.0: `threshold` is an absolute response for ChESS and a fraction for Radon, in one field. | Each strategy config has its own, in JSON and every binding. |
-| API-17 | P2 | 3.0: remove what 2.2 deprecated: `chess_multiscale()` in every binding, WASM `ChessDetector.multiscale()`, `upscale_bilinear_u8`, `UpscaleBuffers`, `rescale_descriptors_to_input`; and what 2.3 deprecated: `radon_heatmap_u8`, `radon_heatmap_image`, the `chess_response*` and `radon_heatmap*` methods of the diagnostics in Rust, Python and WASM. | Removed, with a migration note. |
+| API-17 | P2 | 3.0: remove what 2.2 deprecated: `chess_multiscale()` in every binding, WASM `ChessDetector.multiscale()`, `upscale_bilinear_u8`, `UpscaleBuffers`, `rescale_descriptors_to_input`; and what 2.3 deprecated: `radon_heatmap_u8`, `radon_heatmap_image`, the `chess_response*` and `radon_heatmap*` methods of the diagnostics in Rust, Python and WASM; and what 2.4 deprecated: the Radon detector with its presets, settings, core items, `radon-sat-u32` feature, error variants and report fields, [the settings that become constants](DECISIONS.md#settings-that-never-win-become-constants-in-30), and `ChessRing`. | Removed, with a migration note. |
 | API-18 | P2 | 3.0: remove the position covariance and the noise estimate. Whole files: core `uncertainty.rs`, `uncertainty_eval.rs`, `noise.rs`, `tests/noise_estimate.rs`; facade `config/uncertainty.rs`, `noise.rs`, `tests/position_covariance.rs`, `benches/noise_estimate.rs`; the Python and WASM `config/uncertainty.rs`, the Python test, `tests/covariance.cpp`; `reference/uncertainty-model.md` except its held-out test; in `tools/`: `render_uncertainty_overlays.py` (two other render scripts import its helpers), `ablation`, `export_uq24`, `fit_systematic`, `fit_floor`. Parts: the peak-fit covariance in `detect/radon/`, the covariance in both refiners, `ChessError::InvalidNoiseSigma`, the C fields (new ABI version), the uncertainty benches and their gate, the demo's uncertainty view, book §8.1–8.6 with four images (Part V shows one of them). About 5,600 lines in whole files and 1,100 in shared ones. `sensitivity` in `saddle_point.rs` stays: convergence uses it. | Removed, with a migration note. |
 | CPP-05 | P3 | The vcpkg port packages 1.1.0 and was never installed ([port](releasing.md#vcpkg-port)). | Installed on three systems with both linkages at the current version. |
 | PY-01 | P3 | Python has no batch call. `Detector` already keeps its buffers between frames. | A batch call beats a Python loop by a useful margin, or the row is dropped. |

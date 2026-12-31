@@ -1,6 +1,9 @@
 //! The detection report and the searched response map describe the detection
 //! that `detect` runs.
 
+// It covers the deprecated Radon detector and settings too.
+#![allow(deprecated)]
+
 use chess_corners::diagnostics::{DetectionReport, SearchReport};
 use chess_corners::{
     Detector, DetectorConfig, ImageRefiner, MultiscaleConfig, OnRefinerReject, UpscaleConfig,

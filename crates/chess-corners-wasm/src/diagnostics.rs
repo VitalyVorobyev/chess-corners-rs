@@ -1,5 +1,8 @@
 //! The diagnostics of [`crate::ChessDetector`] as JavaScript objects.
 
+// The bindings offer the Radon detector and the deprecated settings until 3.0.
+#![allow(deprecated)]
+
 use chess_corners::diagnostics as rs;
 use wasm_bindgen::prelude::*;
 
@@ -105,6 +108,8 @@ impl SearchReport {
 
     /// Radon candidates dropped because the image around them is an edge and
     /// not a corner. Always 0 for ChESS.
+    ///
+    /// @deprecated Only the deprecated Radon detector counts it.
     #[wasm_bindgen(getter, js_name = removedNotSaddle)]
     pub fn removed_not_saddle(&self) -> usize {
         self.0.removed_not_saddle
@@ -121,6 +126,8 @@ impl SearchReport {
     /// Radon corners dropped because they passed the threshold of their window
     /// but not that of the whole image. Always 0 for ChESS and without a
     /// pyramid.
+    ///
+    /// @deprecated Only the deprecated Radon detector counts it.
     #[wasm_bindgen(getter, js_name = removedBelowFrameThreshold)]
     pub fn removed_below_frame_threshold(&self) -> usize {
         self.0.removed_below_frame_threshold

@@ -5,12 +5,14 @@
 //! farthest pixel any stage reads for such a corner, so that the pipeline sees
 //! there what it sees in the whole image.
 
+// Every setting widens the margin, the deprecated ones too.
+#![allow(deprecated)]
+
 use core::ops::Range;
 
 use chess_corners_core::{ChessDetector, DenseDetector, RadonDetector, Roi};
 
 use crate::multiscale::MIN_SEARCH;
-#[allow(deprecated)]
 use crate::{
     DetectionStrategy, DetectorConfig, ImageRefiner, MultiscaleConfig, NoiseLevel, Uncertainty,
 };
@@ -84,7 +86,6 @@ impl RoiCrop {
 }
 
 /// The noise level behind the position covariance is that of the whole image.
-#[allow(deprecated)]
 fn whole_image_noise(cfg: &mut DetectorConfig, img: &[u8], size: [usize; 2]) {
     let estimate = Uncertainty::Propagated {
         noise: NoiseLevel::Estimate,

@@ -9,9 +9,11 @@
 //! The checks run with a propagated covariance: the saddle-point refiner
 //! reports one only on a corner it converged on, which tells those apart.
 
+// It covers the deprecated Radon detector and settings too.
+#![allow(deprecated)]
+
 use std::collections::HashSet;
 
-#[allow(deprecated)]
 use chess_corners::{
     CornerDescriptor, Detector, DetectorConfig, ImageRefiner, MultiscaleConfig, NoiseLevel,
     OnRefinerReject, Uncertainty,
@@ -40,7 +42,6 @@ fn key(c: &CornerDescriptor) -> [u32; 2] {
 
 /// Center of mass alone, saddle point under `Drop`, saddle point under
 /// `KeepCenterOfMass`; all with a propagated covariance.
-#[allow(deprecated)]
 fn configs(base: DetectorConfig) -> [DetectorConfig; 3] {
     let base = base.with_uncertainty(Uncertainty::Propagated {
         noise: NoiseLevel::Known(1.0),
@@ -52,7 +53,6 @@ fn configs(base: DetectorConfig) -> [DetectorConfig; 3] {
 
 /// The `Drop` corners the image refiner converged on: those with a
 /// covariance.
-#[allow(deprecated)]
 fn converged_keys(dropped: &[CornerDescriptor]) -> HashSet<[u32; 2]> {
     dropped
         .iter()
@@ -200,7 +200,6 @@ fn drop_is_the_default_and_the_option_is_ignored_without_an_image_refiner() {
 }
 
 #[test]
-#[allow(deprecated)]
 fn kept_corners_carry_the_center_of_mass_covariance() {
     let img = load("mid.png");
     let [com_cfg, drop_cfg, keep_cfg] = configs(DetectorConfig::chess());

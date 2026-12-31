@@ -22,6 +22,10 @@ class ConfigError(ValueError): ...
 # ---------------------------------------------------------------------------
 
 class ChessRing(Enum):
+    """.. deprecated:: 2.4.0
+        3.0 keeps ``CANONICAL`` only; for blurred boards lower the threshold
+        instead."""
+
     CANONICAL = ...
     BROAD = ...
 
@@ -30,6 +34,9 @@ class OnRefinerReject(Enum):
     KEEP_CENTER_OF_MASS = ...
 
 class PeakFitMode(Enum):
+    """.. deprecated:: 2.4.0
+        It serves only the deprecated Radon detector."""
+
     PARABOLIC = ...
     GAUSSIAN = ...
 
@@ -95,6 +102,7 @@ class Uncertainty:
 
 class CenterOfMassConfig:
     radius: int
+    @deprecated("3.0 fixes it at 2: where another value finds more corners on real images, it adds false ones, or another preset finds more")
     def __init__(self) -> None: ...
     def to_dict(self) -> dict[str, Any]: ...
     @classmethod
@@ -107,9 +115,24 @@ class CenterOfMassConfig:
 
 class SaddlePointConfig:
     radius: int
-    det_margin: float
-    max_offset: float
-    min_abs_det: float
+    @property
+    @deprecated("3.0 fixes it at 0.001: where another value finds more corners on real images, it adds false ones, or another preset finds more")
+    def det_margin(self) -> float: ...
+    @det_margin.setter
+    @deprecated("3.0 fixes it at 0.001: where another value finds more corners on real images, it adds false ones, or another preset finds more")
+    def det_margin(self, value: float) -> None: ...
+    @property
+    @deprecated("3.0 fixes it at 1.5 px: where another value finds more corners on real images, it adds false ones, or another preset finds more")
+    def max_offset(self) -> float: ...
+    @max_offset.setter
+    @deprecated("3.0 fixes it at 1.5 px: where another value finds more corners on real images, it adds false ones, or another preset finds more")
+    def max_offset(self, value: float) -> None: ...
+    @property
+    @deprecated("3.0 fixes it at 0.0001: where another value finds more corners on real images, it adds false ones, or another preset finds more")
+    def min_abs_det(self) -> float: ...
+    @min_abs_det.setter
+    @deprecated("3.0 fixes it at 0.0001: where another value finds more corners on real images, it adds false ones, or another preset finds more")
+    def min_abs_det(self, value: float) -> None: ...
     def __init__(self) -> None: ...
     def to_dict(self) -> dict[str, Any]: ...
     @classmethod
@@ -127,6 +150,7 @@ class SaddlePointConfig:
 class DetectionParams:
     nms_radius: int
     min_cluster_size: int
+    @deprecated("3.0 fixes nms_radius and min_cluster_size at 2: where another value finds more corners on real images, it adds false ones, or another preset finds more")
     def __init__(self) -> None: ...
     def to_dict(self) -> dict[str, Any]: ...
     @classmethod
@@ -144,17 +168,34 @@ class DetectionParams:
 class MultiscaleConfig:
     kind: str
     # Pyramid-only fields raise AttributeError on the single_scale variant.
-    levels: int
-    min_size: int
-    refinement_radius: int
+    @property
+    @deprecated("3.0 fixes it at 2: where another value finds more corners on real images, it adds false ones, or another preset finds more; for one level use MultiscaleConfig.single_scale()")
+    def levels(self) -> int: ...
+    @levels.setter
+    @deprecated("3.0 fixes it at 2: where another value finds more corners on real images, it adds false ones, or another preset finds more; for one level use MultiscaleConfig.single_scale()")
+    def levels(self, value: int) -> None: ...
+    @property
+    @deprecated("3.0 fixes it at 128: where another value finds more corners on real images, it adds false ones, or another preset finds more")
+    def min_size(self) -> int: ...
+    @min_size.setter
+    @deprecated("3.0 fixes it at 128: where another value finds more corners on real images, it adds false ones, or another preset finds more")
+    def min_size(self, value: int) -> None: ...
+    @property
+    @deprecated("3.0 fixes it at 3: where another value finds more corners on real images, it adds false ones, or another preset finds more")
+    def refinement_radius(self) -> int: ...
+    @refinement_radius.setter
+    @deprecated("3.0 fixes it at 3: where another value finds more corners on real images, it adds false ones, or another preset finds more")
+    def refinement_radius(self, value: int) -> None: ...
     def __init__(self) -> None: ...
     @classmethod
     def single_scale(cls) -> "MultiscaleConfig": ...
     @classmethod
+    @deprecated("start from DetectorConfig.fast(), which searches a pyramid of two levels")
     def pyramid_default(cls) -> "MultiscaleConfig":
         """``pyramid()`` with every argument at its default."""
         ...
     @classmethod
+    @deprecated("start from DetectorConfig.fast(), which searches a pyramid of two levels; for one level use single_scale()")
     def pyramid(
         cls, *, levels: int = ..., min_size: int = ..., refinement_radius: int = ...
     ) -> "MultiscaleConfig": ...
@@ -198,9 +239,9 @@ class ImageRefiner:
     detector's own localizer. An immutable value, compared by value.
 
     On the ChESS detector it replaces the center of mass, starts from the
-    integer peak and drops corners it rejects. On the Radon detector it
-    starts from the peak fit and keeps the peak fit where it does not
-    converge. The saddle-point refiner reports a position covariance."""
+    integer peak and drops corners it rejects. On the deprecated Radon
+    detector it starts from the peak fit and keeps the peak fit where it does
+    not converge. The saddle-point refiner reports a position covariance."""
 
     @classmethod
     def saddle_point(cls, cfg: SaddlePointConfig | None = None) -> "ImageRefiner": ...
@@ -227,8 +268,18 @@ class ImageRefiner:
 # ---------------------------------------------------------------------------
 
 class ChessConfig:
-    ring: ChessRing
-    center_of_mass: CenterOfMassConfig
+    @property
+    @deprecated("3.0 keeps the canonical ring only; for blurred boards lower the threshold instead")
+    def ring(self) -> ChessRing: ...
+    @ring.setter
+    @deprecated("3.0 keeps the canonical ring only; for blurred boards lower the threshold instead")
+    def ring(self, value: ChessRing) -> None: ...
+    @property
+    @deprecated("3.0 fixes its radius at 2: where another value finds more corners on real images, it adds false ones, or another preset finds more")
+    def center_of_mass(self) -> CenterOfMassConfig: ...
+    @center_of_mass.setter
+    @deprecated("3.0 fixes its radius at 2: where another value finds more corners on real images, it adds false ones, or another preset finds more")
+    def center_of_mass(self, value: CenterOfMassConfig) -> None: ...
     on_refiner_reject: OnRefinerReject
     def __init__(self) -> None: ...
     def to_dict(self) -> dict[str, Any]: ...
@@ -241,10 +292,15 @@ class ChessConfig:
     def print(self, *, file: TextIO | None = ..., indent: int = ..., sort_keys: bool = ...) -> None: ...
 
 class RadonConfig:
+    """.. deprecated:: 2.4.0
+        Use :meth:`DetectorConfig.thorough`. Creating one raises a
+        ``DeprecationWarning``."""
+
     ray_radius: int
     image_upsample: int
     response_blur_radius: int
     peak_fit: PeakFitMode
+    @deprecated("use DetectorConfig.thorough(); section 2.1.3 of the book says what to set for small squares")
     def __init__(self) -> None: ...
     def to_dict(self) -> dict[str, Any]: ...
     @classmethod
@@ -262,11 +318,14 @@ class RadonConfig:
 class DetectionStrategy:
     kind: str
     chess: ChessConfig | None
-    radon: RadonConfig | None
+    @property
+    @deprecated("use DetectorConfig.thorough(); section 2.1.3 of the book says what to set for small squares")
+    def radon(self) -> RadonConfig | None: ...
     def __init__(self) -> None: ...
     @classmethod
     def from_chess(cls, strategy: ChessConfig) -> "DetectionStrategy": ...
     @classmethod
+    @deprecated("use DetectorConfig.thorough(); section 2.1.3 of the book says what to set for small squares")
     def from_radon(cls, strategy: RadonConfig) -> "DetectionStrategy": ...
     def to_dict(self) -> dict[str, Any]: ...
     @classmethod
@@ -284,11 +343,21 @@ class DetectionStrategy:
 class DetectorConfig:
     strategy: DetectionStrategy
     threshold: float
-    detection: DetectionParams
+    @property
+    @deprecated("3.0 fixes nms_radius and min_cluster_size at 2: where another value finds more corners on real images, it adds false ones, or another preset finds more")
+    def detection(self) -> DetectionParams: ...
+    @detection.setter
+    @deprecated("3.0 fixes nms_radius and min_cluster_size at 2: where another value finds more corners on real images, it adds false ones, or another preset finds more")
+    def detection(self, value: DetectionParams) -> None: ...
     multiscale: MultiscaleConfig
     upscale: UpscaleConfig
     orientation_method: Optional[OrientationMethod]
-    merge_radius: float
+    @property
+    @deprecated("3.0 fixes it at 3 px: where another value finds more corners on real images, it adds false ones, or another preset finds more")
+    def merge_radius(self) -> float: ...
+    @merge_radius.setter
+    @deprecated("3.0 fixes it at 3 px: where another value finds more corners on real images, it adds false ones, or another preset finds more")
+    def merge_radius(self, value: float) -> None: ...
     @property
     @deprecated(
         "the position covariance does not tell accurate corners from inaccurate ones; "
@@ -303,20 +372,23 @@ class DetectorConfig:
         ...
     @classmethod
     def fast(cls) -> "DetectorConfig":
-        """ChESS seeded at half resolution: the fastest level, for chessboard
-        squares of 14 px and more, ChArUco squares of 80 px and more. See
+        """ChESS seeded at half resolution: the fastest level on large
+        images, for chessboard squares of 14 px and more, ChArUco squares of
+        80 px and more. See
         https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-which-config-do-i-need"""
         ...
     @classmethod
     def balanced(cls) -> "DetectorConfig":
         """ChESS at full resolution: the default level, for chessboard squares
-        of 7 px and more, ChArUco squares of 40 px and more."""
+        of 7 px and more, PuzzleBoard squares of 20 px and more, ChArUco
+        squares of 40 px and more."""
         ...
     @classmethod
     def thorough(cls) -> "DetectorConfig":
         """ChESS at double resolution: the slowest level, for chessboard
         squares of 5 px and more, ChArUco squares of 20 px and more. It finds
-        smaller squares, not better positions."""
+        smaller squares; its positions are better only beside markers and
+        dots, and on small squares."""
         ...
     @classmethod
     def chess(cls) -> "DetectorConfig":
@@ -328,25 +400,32 @@ class DetectorConfig:
 
         .. deprecated:: 2.2.0
             Use :meth:`balanced`, or :meth:`fast` for chessboards with
-            squares of 14 px or more. To keep this exact config, use
-            ``chess().with_multiscale(MultiscaleConfig.pyramid_default())``.
-            Raises a ``DeprecationWarning``."""
+            squares of 14 px or more. Raises a ``DeprecationWarning``."""
         ...
     @classmethod
+    @deprecated("use DetectorConfig.thorough(); section 2.1.3 of the book says what to set for small squares")
     def radon(cls) -> "DetectorConfig":
-        """Radon detector, for ChArUco squares of 10 to 20 px and for small,
-        badly blurred chessboard squares. Slow."""
+        """Radon detector.
+
+        .. deprecated:: 2.4.0
+            Use :meth:`thorough`. Raises a ``DeprecationWarning``.
+            https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#213-replacing-the-radon-detector
+            says what to set for small squares."""
         ...
     @classmethod
+    @deprecated("use DetectorConfig.thorough(); section 2.1.3 of the book says what to set for small squares")
     def radon_multiscale(cls) -> "DetectorConfig":
-        """Radon seeded at half resolution: faster than :meth:`radon`, for
-        chessboard squares of 8 px and more."""
+        """Radon seeded at half resolution.
+
+        .. deprecated:: 2.4.0
+            Use :meth:`thorough`. Raises a ``DeprecationWarning``."""
         ...
     def with_threshold(self, threshold: float) -> "DetectorConfig": ...
     def with_multiscale(self, multiscale: MultiscaleConfig) -> "DetectorConfig": ...
     def with_upscale(self, upscale: UpscaleConfig) -> "DetectorConfig": ...
     def with_orientation_method(self, method: OrientationMethod) -> "DetectorConfig": ...
     def without_orientation(self) -> "DetectorConfig": ...
+    @deprecated("3.0 fixes it at 3 px: where another value finds more corners on real images, it adds false ones, or another preset finds more")
     def with_merge_radius(self, radius: float) -> "DetectorConfig": ...
     @deprecated(
         "the position covariance does not tell accurate corners from inaccurate ones; "
@@ -355,8 +434,13 @@ class DetectorConfig:
     def with_uncertainty(self, uncertainty: Uncertainty) -> "DetectorConfig": ...
     def with_refiner(self, refiner: ImageRefiner) -> "DetectorConfig": ...
     def without_refiner(self) -> "DetectorConfig": ...
-    def with_chess(self, **kwargs: Any) -> "DetectorConfig": ...
+    def with_chess(self, **kwargs: Any) -> "DetectorConfig":
+        """Change ``on_refiner_reject``. The other two arguments, ``ring`` and
+        ``center_of_mass``, are deprecated and raise a ``DeprecationWarning``."""
+        ...
+    @deprecated("use DetectorConfig.thorough(); section 2.1.3 of the book says what to set for small squares")
     def with_radon(self, **kwargs: Any) -> "DetectorConfig": ...
+    @deprecated("3.0 fixes nms_radius and min_cluster_size at 2: where another value finds more corners on real images, it adds false ones, or another preset finds more")
     def with_detection(self, **kwargs: Any) -> "DetectorConfig": ...
     def to_dict(self) -> dict[str, Any]: ...
     @classmethod
@@ -550,6 +634,7 @@ class SearchReport:
         neighbours have a positive response."""
         ...
     @property
+    @deprecated("only the deprecated Radon detector counts it")
     def removed_not_saddle(self) -> int:
         """Radon candidates dropped because the image around them is an edge
         and not a corner. Always 0 for ChESS."""
@@ -561,6 +646,7 @@ class SearchReport:
         instead; see ``at_fallback_position``."""
         ...
     @property
+    @deprecated("only the deprecated Radon detector counts it")
     def removed_below_frame_threshold(self) -> int:
         """Radon corners dropped because they passed the threshold of their
         window but not that of the whole image. Always 0 for ChESS and without

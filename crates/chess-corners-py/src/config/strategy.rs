@@ -1,6 +1,9 @@
 //! PyO3 wrappers for `ChessConfig`, `RadonConfig`, `DetectionParams`,
 //! and `DetectionStrategy`.
 
+// The Radon detector and the settings that become constants keep working until 3.0.
+#![allow(deprecated)]
+
 use chess_corners::{
     ChessConfig as RsChessConfig, ChessRing as RsChessRing, DetectionParams as RsDetectionParams,
     DetectionStrategy as RsDetectionStrategy, OnRefinerReject as RsOnRefinerReject,
@@ -9,11 +12,12 @@ use chess_corners::{
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyType};
 
+use super::deprecated::{warn, warn_radon, warn_ring, warn_unless_constant};
 use super::parse::{
     config_error, extract_int, extract_string, json_dumps, json_loads, reject_unknown_keys,
     require_dict, unknown_variant, ChessRing, OnRefinerReject, PeakFitMode,
 };
-use super::refiners::CenterOfMassConfig;
+use super::refiners::{warn_center_of_mass, CenterOfMassConfig};
 
 // ---------------------------------------------------------------------------
 // ChessConfig
@@ -56,22 +60,30 @@ impl ChessConfig {
         Self::from_rs(py, RsChessConfig::default())
     }
 
+    /// Deprecated, like `center_of_mass`: using it raises a
+    /// `DeprecationWarning`.
     #[getter]
-    fn ring(&self) -> PyResult<ChessRing> {
+    fn ring(&self, py: Python<'_>) -> PyResult<ChessRing> {
+        warn_ring(py)?;
         ChessRing::from_rs(self.ring)
     }
     #[setter]
-    fn set_ring(&mut self, v: ChessRing) {
+    fn set_ring(&mut self, py: Python<'_>, v: ChessRing) -> PyResult<()> {
+        warn_ring(py)?;
         self.ring = v.into();
+        Ok(())
     }
 
     #[getter]
-    fn center_of_mass(&self, py: Python<'_>) -> Py<CenterOfMassConfig> {
-        self.center_of_mass.clone_ref(py)
+    fn center_of_mass(&self, py: Python<'_>) -> PyResult<Py<CenterOfMassConfig>> {
+        warn_center_of_mass(py)?;
+        Ok(self.center_of_mass.clone_ref(py))
     }
     #[setter]
-    fn set_center_of_mass(&mut self, v: Py<CenterOfMassConfig>) {
+    fn set_center_of_mass(&mut self, py: Python<'_>, v: Py<CenterOfMassConfig>) -> PyResult<()> {
+        warn_center_of_mass(py)?;
         self.center_of_mass = v;
+        Ok(())
     }
 
     #[getter]
@@ -115,6 +127,9 @@ impl ChessConfig {
         let mut cfg = Self::from_rs(py, RsChessConfig::default())?;
         if let Some(s) = extract_string(&dict, "ring", "chess")? {
             cfg.ring = ChessRing::parse(&s, "chess.ring")?;
+            if cfg.ring != RsChessRing::default() {
+                warn_ring(py)?;
+            }
         }
         if let Some(value) = dict.get_item("center_of_mass")? {
             let cls = py.get_type::<CenterOfMassConfig>();
@@ -156,6 +171,8 @@ impl ChessConfig {
 // RadonConfig
 // ---------------------------------------------------------------------------
 
+/// The Radon detector's settings. Deprecated with the detector; creating one
+/// raises a `DeprecationWarning`.
 #[pyclass(module = "chess_corners")]
 pub struct RadonConfig {
     pub(crate) ray_radius: u32,
@@ -187,8 +204,9 @@ impl RadonConfig {
 #[pymethods]
 impl RadonConfig {
     #[new]
-    fn py_new() -> Self {
-        Self::from_rs(RsRadonConfig::default())
+    fn py_new(py: Python<'_>) -> PyResult<Self> {
+        warn_radon(py)?;
+        Ok(Self::from_rs(RsRadonConfig::default()))
     }
 
     #[getter]
@@ -262,6 +280,7 @@ impl RadonConfig {
         if let Some(s) = extract_string(&dict, "peak_fit", "radon")? {
             cfg.peak_fit = PeakFitMode::parse(&s, "radon.peak_fit")?;
         }
+        warn_radon(data.py())?;
         Ok(cfg)
     }
 
@@ -296,12 +315,25 @@ impl RadonConfig {
 // ---------------------------------------------------------------------------
 
 /// Shared non-maximum-suppression and peak-clustering thresholds applied
-/// by both the ChESS and Radon detectors. Lives on
-/// [`DetectorConfig.detection`](DetectorConfig); set it via attribute
-/// access or `DetectorConfig.with_detection(...)`.
+/// by both the ChESS and Radon detectors. Deprecated: 3.0 fixes both at 2.
+/// Creating one and `DetectorConfig.detection` raise a `DeprecationWarning`.
 #[pyclass(module = "chess_corners")]
 pub struct DetectionParams {
     pub(crate) inner: RsDetectionParams,
+}
+
+/// 3.0 fixes both parameters at the value the ChESS presets have.
+pub(crate) fn warn_detection(py: Python<'_>) -> PyResult<()> {
+    let fixed = RsDetectionParams::default();
+    warn(
+        py,
+        &format!(
+            "detection is deprecated: 3.0 fixes nms_radius at {} and min_cluster_size at {}; where \
+             another value finds more corners on real images, it adds false ones, or another \
+             preset finds more",
+            fixed.nms_radius, fixed.min_cluster_size
+        ),
+    )
 }
 
 impl DetectionParams {
@@ -317,8 +349,9 @@ impl DetectionParams {
 #[pymethods]
 impl DetectionParams {
     #[new]
-    fn py_new() -> Self {
-        Self::from_rs(RsDetectionParams::default())
+    fn py_new(py: Python<'_>) -> PyResult<Self> {
+        warn_detection(py)?;
+        Ok(Self::from_rs(RsDetectionParams::default()))
     }
 
     #[getter]
@@ -350,13 +383,22 @@ impl DetectionParams {
     pub(crate) fn from_dict(_cls: &Bound<'_, PyType>, data: &Bound<'_, PyAny>) -> PyResult<Self> {
         let dict = require_dict(data, "detection")?;
         reject_unknown_keys(&dict, &["nms_radius", "min_cluster_size"], "detection")?;
-        let mut cfg = Self::py_new();
+        let fixed = RsDetectionParams::default();
+        let mut cfg = Self::from_rs(fixed);
         if let Some(v) = extract_int(&dict, "nms_radius", "detection")? {
             cfg.inner.nms_radius = v;
         }
         if let Some(v) = extract_int(&dict, "min_cluster_size", "detection")? {
             cfg.inner.min_cluster_size = v;
         }
+        let (py, own) = (data.py(), cfg.inner);
+        warn_unless_constant(py, "nms_radius", own.nms_radius, fixed.nms_radius)?;
+        warn_unless_constant(
+            py,
+            "min_cluster_size",
+            own.min_cluster_size,
+            fixed.min_cluster_size,
+        )?;
         Ok(cfg)
     }
 
@@ -405,9 +447,8 @@ impl StrategyKind {
     }
 }
 
-/// Top-level detector dispatch. One of `chess(ChessConfig)` or
-/// `radon(RadonConfig)`. Carries all detector-specific tuning;
-/// settings that don't apply to the active detector are unreachable.
+/// The detector and its own settings: `chess(ChessConfig)`, or the deprecated
+/// `radon(RadonConfig)`.
 #[pyclass(module = "chess_corners")]
 pub struct DetectionStrategy {
     pub(crate) kind: StrategyKind,
@@ -463,12 +504,14 @@ impl DetectionStrategy {
     }
 
     /// Build a Radon-strategy dispatch carrying the given [`RadonConfig`].
+    /// Deprecated; raises a `DeprecationWarning`.
     #[classmethod]
     fn from_radon(
         _cls: &Bound<'_, PyType>,
         py: Python<'_>,
         strategy: Py<RadonConfig>,
     ) -> PyResult<Self> {
+        warn_radon(py)?;
         Ok(Self {
             kind: StrategyKind::Radon,
             chess: Py::new(py, ChessConfig::from_rs(py, RsChessConfig::default())?)?,
@@ -493,13 +536,14 @@ impl DetectionStrategy {
     }
 
     /// The carried `RadonConfig` when the active variant is `radon`,
-    /// otherwise `None`.
+    /// otherwise `None`. Deprecated; raises a `DeprecationWarning`.
     #[getter]
-    fn radon(&self, py: Python<'_>) -> Option<Py<RadonConfig>> {
-        match self.kind {
+    fn radon(&self, py: Python<'_>) -> PyResult<Option<Py<RadonConfig>>> {
+        warn_radon(py)?;
+        Ok(match self.kind {
             StrategyKind::Radon => Some(self.radon.clone_ref(py)),
             _ => None,
-        }
+        })
     }
 
     pub(crate) fn to_dict(&self, py: Python<'_>) -> PyResult<Py<PyDict>> {

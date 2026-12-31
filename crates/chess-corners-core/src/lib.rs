@@ -1,11 +1,11 @@
 #![cfg_attr(feature = "simd", feature(portable_simd))]
 #![warn(missing_docs)]
-//! Core primitives for ChESS/Radon response computation, subpixel
-//! refinement, and corner descriptors.
+//! Core primitives for the ChESS response, subpixel refinement, and corner
+//! descriptors.
 //!
 //! The crate exposes a deliberate low-level contract through its
 //! crate root: response computation ([`chess_response_u8`],
-//! [`chess_response_u8_patch`], [`radon_response_u8`]), corner
+//! [`chess_response_u8_patch`]), corner
 //! detection ([`find_corners_u8`], [`detect_corners_from_response`])
 //! and its individual stages — threshold + NMS via
 //! [`detect_peaks_from_response_with_refine_radius`] and subpixel
@@ -16,11 +16,12 @@
 //! orientation fit ([`fit_axes_at_point`], [`describe_corners`]), and
 //! the [`ImageView`] borrowed-buffer type. The detector pipeline
 //! composes three orthogonal stages — detection, refinement, and
-//! orientation fit — all reachable from the crate root.
+//! orientation fit — all reachable from the crate root. A second
+//! detector, Radon, is deprecated.
 //!
 //! Most users should work through the `chess-corners` facade crate rather than
 //! depending on `chess-corners-core` directly. Depend on this crate only when
-//! you need raw response maps, control over each stage, or the Radon detector primitives.
+//! you need raw response maps or control over each stage.
 //!
 //! # Features
 //!
@@ -80,8 +81,13 @@ use crate::detect::chess::ring::RingOffsets;
 pub use crate::params::ChessParams;
 
 pub use crate::detect::chess::response::{chess_response_u8, chess_response_u8_patch, Roi};
-pub use crate::detect::dense::{ChessBuffers, ChessDetector, DenseDetector, RadonDetector};
+pub use crate::detect::dense::{ChessBuffers, ChessDetector, DenseDetector};
+// Re-exporting a deprecated item counts as using it.
+#[allow(deprecated)]
+pub use crate::detect::dense::RadonDetector;
+#[allow(deprecated)]
 pub use crate::detect::radon::primitives::PeakFitMode;
+#[allow(deprecated)]
 pub use crate::detect::radon::{
     detect_peaks_from_radon, radon_response_u8, RadonBuffers, RadonDetectorParams,
     RadonResponseView,
@@ -93,17 +99,16 @@ pub use crate::detect::{
     CornerDescriptor, PeakRejects,
 };
 pub use crate::frame::FrameMap;
-// Re-exporting a deprecated item counts as using it.
 #[allow(deprecated)]
 pub use crate::noise::estimate_noise_sigma_u8;
 pub use crate::orientation::{
     describe_corners, fit_axes_at_point, AxisFitResult, OrientationMethod,
 };
 #[allow(deprecated)]
-pub use crate::refine::PositionCovariance;
+pub use crate::refine::{CenterOfMassConfig, PositionCovariance};
 pub use crate::refine::{
-    CenterOfMassConfig, CenterOfMassRefiner, CornerRefiner, RefineContext, RefineResult,
-    RefineStatus, Refiner, RefinerKind, SaddlePointConfig, SaddlePointRefiner,
+    CenterOfMassRefiner, CornerRefiner, RefineContext, RefineResult, RefineStatus, Refiner,
+    RefinerKind, SaddlePointConfig, SaddlePointRefiner,
 };
 pub use imageview::ImageView;
 

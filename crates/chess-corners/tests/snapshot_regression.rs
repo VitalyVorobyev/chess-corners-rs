@@ -46,6 +46,9 @@
 //!     --test snapshot_regression --all-features
 //! ```
 
+// It pins the deprecated three-level pyramid too.
+#![allow(deprecated)]
+
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 

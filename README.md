@@ -29,8 +29,8 @@ use the same `DetectorConfig` schema.
 
 | Stage | Options | More detail |
 |-------|---------|-------------|
-| Detector | `ChESS` ring response, `Radon` ray-sum response | [ChESS](book/src/part-03-chess-detector.md) · [atlas](https://vitavision.dev/atlas/chess-corners), [Radon](book/src/part-04-radon-detector.md) · [atlas](https://vitavision.dev/atlas/duda-radon-corners) |
-| Subpixel localization | Each detector's own localizer (ChESS center of mass, Radon peak fit), plus an optional `SaddlePoint` image refiner for either | [Localization](book/src/part-05-refiners.md) |
+| Detector | `ChESS` ring response | [ChESS](book/src/part-03-chess-detector.md) · [atlas](https://vitavision.dev/atlas/chess-corners) |
+| Subpixel localization | `SaddlePoint` image refiner, or the center of mass of the response | [Localization](book/src/part-05-refiners.md) |
 | Scale handling | Single-scale or coarse-to-fine 2× pyramid | [Multiscale](book/src/part-07-multiscale-and-pyramids.md) |
 | Benchmarks | Synthetic sweeps and pipeline timings | [Benchmarks](book/src/part-09-benchmarks.md) |
 
@@ -58,7 +58,7 @@ dependencies.
 
 ```toml
 [dependencies]
-chess-corners = "2.3"
+chess-corners = "2.4"
 image = "0.25"
 ```
 
@@ -78,10 +78,13 @@ for c in &corners {
 }
 ```
 
-`balanced()` is for chessboard squares of 7 px and more, and ChArUco squares of
-40 px and more. For smaller squares, video, a cluttered background, or missing
-corners see
+`balanced()` is for chessboard squares of 7 px and more, PuzzleBoard squares of
+20 px and more, and ChArUco squares of 40 px and more. For smaller squares,
+video, a cluttered background, or missing corners see
 **[Which config do I need?](book/src/part-02-using-the-detector.md#21-which-config-do-i-need)**
+
+The Radon detector is deprecated and goes in 3.0:
+[what replaces it](book/src/part-02-using-the-detector.md#213-replacing-the-radon-detector).
 
 ## Output
 
@@ -115,8 +118,10 @@ python tools/render_readme_warp_overlays.py
 
 ## Performance
 
-`fast()` takes 15 to 35% less time than `balanced()`, `thorough()` 4 to 8 times
-as long as `balanced()`, and `radon()` 3 to 4 times as long as `thorough()`.
+`fast()` saves time when the image is large for its number of corners: below, it takes 0.7 of the
+time of `balanced()` at 1024×576 and 0.8 at 2048×1536. On small photographs with many corners it took
+[up to 1.4 times as long](docs/reference/real-benchmark.md#presets). `thorough()` takes 5 to 8 times as
+long as `balanced()` on these images.
 
 <!-- level-timings:begin -->
 | Preset | small.png (720×540) | mid.png (1024×576) | large.png (2048×1536) |
@@ -124,8 +129,6 @@ as long as `balanced()`, and `radon()` 3 to 4 times as long as `thorough()`.
 | `fast()` | 0.14 ms, 3 corners | 0.38 ms, 77 corners | 3.08 ms, 548 corners |
 | `balanced()` | 0.74 ms, 163 corners | 0.57 ms, 77 corners | 3.68 ms, 584 corners |
 | `thorough()` | 3.43 ms, 193 corners | 4.59 ms, 85 corners | 25.96 ms, 588 corners |
-| `radon()` | 10.50 ms, 72 corners | 17.27 ms, 77 corners | 87.02 ms, 279 corners |
-| `radon_multiscale()` | 4.11 ms, 61 corners | 7.93 ms, 77 corners | 27.67 ms, 279 corners |
 
 Time of one `Detector::detect_u8` call, orientation fit included: median of 86 calls in a release build of 2.3.0 on Apple M4 Pro, 1 thread, crate features: `image`. A configuration that finds fewer corners also does less work on them.
 <!-- level-timings:end -->
@@ -217,7 +220,7 @@ names it.
 | `par_pyramid` | With `rayon`: parallel pyramid construction for images above about 4 megapixels |
 | `tracing` | Structured diagnostic spans |
 | `cli` | Builds the `chess-corners` binary |
-| `radon-sat-u32` | Uses `u32` Radon SATs, half the memory of the default `i64` |
+| `radon-sat-u32` | In `chess-corners-core`, deprecated with the Radon detector: `u32` summed-area tables, half the memory of the default `i64` |
 
 The `image` feature only wires up in-memory buffer types
 (`GrayImage`, `ImageBuffer`, `Luma`) — it does not enable any
@@ -249,7 +252,7 @@ book, and binding checks.
   Robust Detection of Chess-board Features*. Computer Vision and Image
   Understanding, 118:197–210.
   [arXiv:1301.5491](https://arxiv.org/abs/1301.5491).
-- Radon detector — Duda, A. & Frese, U. (2018). *Accurate Detection and
+- Radon detector (deprecated) — Duda, A. & Frese, U. (2018). *Accurate Detection and
   Localization of Checkerboard Corners for Calibration*. BMVC.
 
 Further reading on the vitavision.dev atlas:

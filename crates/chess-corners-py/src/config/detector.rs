@@ -1,23 +1,28 @@
 //! PyO3 wrapper for the top-level `DetectorConfig`.
 
-#[allow(deprecated)]
-use chess_corners::Uncertainty as RsUncertainty;
+// The Radon detector and the deprecated settings keep working until 3.0.
+#![allow(deprecated)]
+
 use chess_corners::{
     ChessConfig as RsChessConfig, DetectorConfig as RsDetectorConfig,
     ImageRefiner as RsImageRefiner, MultiscaleConfig as RsMultiscaleConfig,
     OrientationMethod as RsOrientationMethod, RadonConfig as RsRadonConfig,
+    Uncertainty as RsUncertainty,
 };
 use pyo3::exceptions::{PyDeprecationWarning, PyTypeError};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyString, PyType};
 
+use super::deprecated::{warn_constant, warn_radon, warn_ring, warn_unless_constant};
 use super::multiscale::MultiscaleConfig;
 use super::parse::{
     config_error, extract_float, json_dumps, json_loads, reject_unknown_keys, require_dict, to_f32,
     ChessRing, OnRefinerReject, OrientationMethod, PeakFitMode,
 };
-use super::refiners::{CenterOfMassConfig, ImageRefiner};
-use super::strategy::{ChessConfig, DetectionParams, DetectionStrategy, RadonConfig, StrategyKind};
+use super::refiners::{warn_center_of_mass, CenterOfMassConfig, ImageRefiner};
+use super::strategy::{
+    warn_detection, ChessConfig, DetectionParams, DetectionStrategy, RadonConfig, StrategyKind,
+};
 use super::uncertainty::{warn_deprecated, Uncertainty};
 use super::upscale::UpscaleConfig;
 
@@ -34,13 +39,16 @@ pub struct DetectorConfig {
     pub(crate) upscale: Py<UpscaleConfig>,
     pub(crate) orientation_method: Option<RsOrientationMethod>,
     pub(crate) merge_radius: f32,
-    #[allow(deprecated)]
     pub(crate) uncertainty: RsUncertainty,
     pub(crate) refiner: Option<RsImageRefiner>,
 }
 
+/// 3.0 fixes the merge radius at the value of every preset.
+fn warn_merge_radius(py: Python<'_>) -> PyResult<()> {
+    warn_constant(py, "merge_radius", RsDetectorConfig::default().merge_radius)
+}
+
 impl DetectorConfig {
-    #[allow(deprecated)]
     pub(crate) fn from_rs(py: Python<'_>, src: RsDetectorConfig) -> PyResult<Self> {
         Ok(Self {
             strategy: Py::new(py, DetectionStrategy::from_rs(py, src.strategy)?)?,
@@ -65,7 +73,6 @@ impl DetectorConfig {
     }
 
     /// Convert into the Rust facade's `DetectorConfig`.
-    #[allow(deprecated)]
     pub(crate) fn to_inner(&self, py: Python<'_>) -> RsDetectorConfig {
         let mut cfg = RsDetectorConfig::default();
         cfg.strategy = self.strategy.borrow(py).to_rs(py);
@@ -88,15 +95,16 @@ impl DetectorConfig {
         Self::build(py)
     }
 
-    /// ChESS seeded at half resolution: the fastest level, for chessboard
-    /// squares of 14 px and more, ChArUco squares of 80 px and more.
+    /// ChESS seeded at half resolution: the fastest level on large images, for
+    /// chessboard squares of 14 px and more, ChArUco squares of 80 px and more.
     #[classmethod]
     fn fast(_cls: &Bound<'_, PyType>, py: Python<'_>) -> PyResult<Self> {
         Self::from_rs(py, RsDetectorConfig::fast())
     }
 
     /// ChESS at full resolution: the default level, for chessboard squares of
-    /// 7 px and more, ChArUco squares of 40 px and more.
+    /// 7 px and more, PuzzleBoard squares of 20 px and more, ChArUco squares of
+    /// 40 px and more.
     #[classmethod]
     fn balanced(_cls: &Bound<'_, PyType>, py: Python<'_>) -> PyResult<Self> {
         Self::from_rs(py, RsDetectorConfig::balanced())
@@ -104,7 +112,8 @@ impl DetectorConfig {
 
     /// ChESS at double resolution: the slowest level, for chessboard squares of
     /// 5 px and more, ChArUco squares of 20 px and more. It finds smaller
-    /// squares, not better positions.
+    /// squares; its positions are better only beside markers and dots, and on
+    /// small squares.
     #[classmethod]
     fn thorough(_cls: &Bound<'_, PyType>, py: Python<'_>) -> PyResult<Self> {
         Self::from_rs(py, RsDetectorConfig::thorough())
@@ -119,14 +128,11 @@ impl DetectorConfig {
     /// Three-level coarse-to-fine ChESS preset without an image refiner.
     ///
     /// Deprecated: use `balanced()`, or `fast()` for chessboards with squares
-    /// of 14 px or more. To keep this exact config, use
-    /// `chess().with_multiscale(MultiscaleConfig.pyramid_default())`.
+    /// of 14 px or more.
     #[classmethod]
     #[pyo3(warn(
         message = "DetectorConfig.chess_multiscale() is deprecated: use DetectorConfig.balanced(), \
-                   or DetectorConfig.fast() for chessboards with squares of 14 px or more; \
-                   to keep this exact config, use \
-                   DetectorConfig.chess().with_multiscale(MultiscaleConfig.pyramid_default())",
+                   or DetectorConfig.fast() for chessboards with squares of 14 px or more",
         category = PyDeprecationWarning
     ))]
     fn chess_multiscale(_cls: &Bound<'_, PyType>, py: Python<'_>) -> PyResult<Self> {
@@ -136,17 +142,19 @@ impl DetectorConfig {
         )
     }
 
-    /// Radon detector, for ChArUco squares of 10 to 20 px and for small, badly
-    /// blurred chessboard squares. Slow.
+    /// Radon detector. Deprecated: use `thorough()`. Raises a
+    /// `DeprecationWarning`.
     #[classmethod]
     fn radon(_cls: &Bound<'_, PyType>, py: Python<'_>) -> PyResult<Self> {
+        warn_radon(py)?;
         Self::from_rs(py, RsDetectorConfig::radon())
     }
 
-    /// Radon seeded at half resolution: faster than `radon()`, for chessboard
-    /// squares of 8 px and more.
+    /// Radon seeded at half resolution. Deprecated: use `thorough()`. Raises a
+    /// `DeprecationWarning`.
     #[classmethod]
     fn radon_multiscale(_cls: &Bound<'_, PyType>, py: Python<'_>) -> PyResult<Self> {
+        warn_radon(py)?;
         Self::from_rs(py, RsDetectorConfig::radon_multiscale())
     }
 
@@ -190,7 +198,9 @@ impl DetectorConfig {
     }
 
     /// Return a new `DetectorConfig` with the merge radius replaced.
+    /// Deprecated; raises a `DeprecationWarning`.
     fn with_merge_radius(&self, py: Python<'_>, radius: f32) -> PyResult<Self> {
+        warn_merge_radius(py)?;
         let mut cfg = self.clone_inner(py)?;
         cfg.merge_radius = radius;
         Ok(cfg)
@@ -207,16 +217,15 @@ impl DetectorConfig {
     }
 
     /// Return a new `DetectorConfig` with the image refiner replaced:
-    /// `ImageRefiner.saddle_point(cfg=None)`. The refiner is independent of
-    /// the detector and survives `with_chess` / `with_radon`.
+    /// `ImageRefiner.saddle_point(cfg=None)`.
     fn with_refiner(&self, py: Python<'_>, refiner: ImageRefiner) -> PyResult<Self> {
         let mut cfg = self.clone_inner(py)?;
         cfg.refiner = Some(refiner.to_rs());
         Ok(cfg)
     }
 
-    /// Return a new `DetectorConfig` with no image refiner: each detector
-    /// keeps its own localizer (ChESS center of mass, Radon peak fit).
+    /// Return a new `DetectorConfig` with no image refiner: corners stay at
+    /// the center of mass of the detector response.
     fn without_refiner(&self, py: Python<'_>) -> PyResult<Self> {
         let mut cfg = self.clone_inner(py)?;
         cfg.refiner = None;
@@ -228,9 +237,9 @@ impl DetectorConfig {
     /// it is replaced with a default `ChessConfig` before applying kwargs.
     /// Top-level fields (threshold, multiscale, etc.) are preserved.
     ///
-    /// Accepted kwargs: `ring`, `center_of_mass` (a `CenterOfMassConfig`),
-    /// `on_refiner_reject` (an `OnRefinerReject`).
-    /// The shared NMS / clustering knobs are set with `with_detection`.
+    /// Accepted kwargs: `on_refiner_reject` (an `OnRefinerReject`), and the
+    /// deprecated `ring` and `center_of_mass` (a `CenterOfMassConfig`), which
+    /// raise a `DeprecationWarning`.
     #[pyo3(signature = (**kwargs))]
     fn with_chess(&self, py: Python<'_>, kwargs: Option<&Bound<'_, PyDict>>) -> PyResult<Self> {
         const CHESS_FIELDS: &[&str] = &["ring", "center_of_mass", "on_refiner_reject"];
@@ -255,10 +264,12 @@ impl DetectorConfig {
             }
             if let Some(v) = kw.get_item("center_of_mass")? {
                 chess.center_of_mass = v.extract::<Py<CenterOfMassConfig>>()?;
+                warn_center_of_mass(py)?;
             }
             if let Some(v) = kw.get_item("ring")? {
                 let ring: ChessRing = v.extract()?;
                 chess.ring = ring.into();
+                warn_ring(py)?;
             }
             if let Some(v) = kw.get_item("on_refiner_reject")? {
                 let policy: OnRefinerReject = v.extract()?;
@@ -283,8 +294,8 @@ impl DetectorConfig {
     /// `Detector` rejects a ChESS threshold above 1 under Radon.
     ///
     /// Accepted kwargs: `ray_radius`, `image_upsample`,
-    /// `response_blur_radius`, `peak_fit`. The shared NMS / clustering
-    /// knobs are set with `with_detection`.
+    /// `response_blur_radius`, `peak_fit`. Deprecated; raises a
+    /// `DeprecationWarning`.
     #[pyo3(signature = (**kwargs))]
     fn with_radon(&self, py: Python<'_>, kwargs: Option<&Bound<'_, PyDict>>) -> PyResult<Self> {
         const RADON_FIELDS: &[&str] = &[
@@ -294,6 +305,7 @@ impl DetectorConfig {
             "peak_fit",
         ];
 
+        warn_radon(py)?;
         let mut cfg = self.clone_inner(py)?;
 
         let base_radon = match cfg.strategy.borrow(py).kind {
@@ -340,11 +352,13 @@ impl DetectorConfig {
     /// from the provided keyword arguments. Top-level fields and the
     /// active strategy are preserved.
     ///
-    /// Accepted kwargs: `nms_radius`, `min_cluster_size`.
+    /// Accepted kwargs: `nms_radius`, `min_cluster_size`. Deprecated; raises a
+    /// `DeprecationWarning`.
     #[pyo3(signature = (**kwargs))]
     fn with_detection(&self, py: Python<'_>, kwargs: Option<&Bound<'_, PyDict>>) -> PyResult<Self> {
         const DETECTION_FIELDS: &[&str] = &["nms_radius", "min_cluster_size"];
 
+        warn_detection(py)?;
         let cfg = self.clone_inner(py)?;
         if let Some(kw) = kwargs {
             for key in kw.keys().iter() {
@@ -386,13 +400,17 @@ impl DetectorConfig {
         self.threshold = v;
     }
 
+    /// Deprecated. Using it raises a `DeprecationWarning`.
     #[getter]
-    fn detection(&self, py: Python<'_>) -> Py<DetectionParams> {
-        self.detection.clone_ref(py)
+    fn detection(&self, py: Python<'_>) -> PyResult<Py<DetectionParams>> {
+        warn_detection(py)?;
+        Ok(self.detection.clone_ref(py))
     }
     #[setter]
-    fn set_detection(&mut self, v: Py<DetectionParams>) {
+    fn set_detection(&mut self, py: Python<'_>, v: Py<DetectionParams>) -> PyResult<()> {
+        warn_detection(py)?;
         self.detection = v;
+        Ok(())
     }
 
     #[getter]
@@ -424,13 +442,17 @@ impl DetectorConfig {
         self.orientation_method = v.map(Into::into);
     }
 
+    /// Deprecated. Using it raises a `DeprecationWarning`.
     #[getter]
-    fn merge_radius(&self) -> f32 {
-        self.merge_radius
+    fn merge_radius(&self, py: Python<'_>) -> PyResult<f32> {
+        warn_merge_radius(py)?;
+        Ok(self.merge_radius)
     }
     #[setter]
-    fn set_merge_radius(&mut self, v: f32) {
+    fn set_merge_radius(&mut self, py: Python<'_>, v: f32) -> PyResult<()> {
+        warn_merge_radius(py)?;
         self.merge_radius = v;
+        Ok(())
     }
 
     /// Deprecated, see `Uncertainty`. Reading it raises a
@@ -550,6 +572,8 @@ impl DetectorConfig {
         }
         if let Some(v) = extract_float(&dict, "merge_radius", "config")? {
             cfg.merge_radius = v;
+            let constant = RsDetectorConfig::default().merge_radius;
+            warn_unless_constant(py, "merge_radius", v, constant)?;
         }
         if let Some(value) = dict.get_item("uncertainty")? {
             let cls = py.get_type::<Uncertainty>();

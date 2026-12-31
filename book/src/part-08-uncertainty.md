@@ -450,8 +450,7 @@ covariance carries best.
   corners; the re-centred position can then be worse than the single
   integer-grid fit, and the covariance does not see this. With 4 px
   cells under a 60° shear, 19% of Radon's saddle-point corners move more
-  than 0.5 px off with a confident covariance; keep Radon's default peak
-  fit there.
+  than 0.5 px off with a confident covariance.
 - **Low signal-to-noise.** When the scatter itself reaches about 0.3 px,
   first-order propagation understates it by up to 1.5× in variance, and
   some detections land more than half a pixel from any true corner; no

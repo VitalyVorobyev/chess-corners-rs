@@ -9,6 +9,9 @@
 //! base-image coordinates, and beats the ChESS default on a hostile
 //! fixture.
 
+// The whole detector is deprecated.
+#![allow(deprecated)]
+
 use chess_corners::{DetectionStrategy, Detector, DetectorConfig};
 use chess_corners_testutil::{aa_chessboard, expected_corner_count, hostile_chessboard};
 

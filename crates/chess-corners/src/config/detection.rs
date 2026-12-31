@@ -30,6 +30,10 @@ use super::{
 ///
 /// The defaults match the ChESS presets; the Radon presets raise
 /// `nms_radius` to `4` to suit the wider Radon response peak.
+#[deprecated(
+    since = "2.4.0",
+    note = "3.0 fixes both values at 2: where another value finds more corners on real images, it adds false ones, or another preset finds more"
+)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
@@ -92,6 +96,10 @@ pub enum DetectionStrategy {
     /// ChESS kernel detection with optional coarse-to-fine multiscale.
     Chess(ChessConfig),
     /// Whole-image Radon (Duda-Frese) detection.
+    #[deprecated(
+        since = "2.4.0",
+        note = "use `DetectorConfig::thorough()`; section 2.1.3 of the book says what to set for small squares"
+    )]
     Radon(RadonConfig),
 }
 
@@ -115,28 +123,21 @@ impl Default for DetectionStrategy {
 ///   image needs.
 /// - [`chess`](DetectorConfig::chess) is the ChESS detector with its own
 ///   subpixel localizer and nothing else.
-/// - [`radon`](DetectorConfig::radon) and
-///   [`radon_multiscale`](DetectorConfig::radon_multiscale) are the Radon
-///   detector.
 ///
 /// [guide]: https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-which-config-do-i-need
 ///
-/// The detector translates the config into the low-level [`ChessParams`] /
-/// [`RadonDetectorParams`] consumed by `chess-corners-core` at the detection
-/// boundary.
+/// The detector translates the config into the low-level [`ChessParams`]
+/// consumed by `chess-corners-core` at the detection boundary.
 ///
 /// # Common knobs
 ///
 /// These fields are the primary surface for most callers:
 ///
-/// - [`strategy`](DetectorConfig::strategy) — choose ChESS or Radon and
-///   configure its parameters.
 /// - [`threshold`](DetectorConfig::threshold) — control how many corners are
-///   returned: lower → more candidates, higher → fewer and stronger. ChESS
-///   reads it as an absolute response floor; Radon as a fraction of the
-///   per-frame maximum.
-/// - [`multiscale`](DetectorConfig::multiscale) — enable coarse-to-fine
-///   pyramid detection (`Pyramid`) or keep it off (`SingleScale`).
+///   returned: lower → more candidates, higher → fewer and stronger.
+/// - [`multiscale`](DetectorConfig::multiscale) — search a half-resolution
+///   copy first. On in [`fast`](DetectorConfig::fast), off (`SingleScale`)
+///   in the other levels.
 /// - [`upscale`](DetectorConfig::upscale) — pre-pipeline integer bilinear
 ///   upscaling for low-resolution inputs where corners have fewer than 5 px
 ///   of ring support. `Disabled` by default.
@@ -145,13 +146,8 @@ impl Default for DetectionStrategy {
 ///   [`chess`](DetectorConfig::chess) sets the saddle-point one.
 /// - [`orientation_method`](DetectorConfig::orientation_method) — how corner
 ///   axis orientations are estimated when building descriptors.
-///
-/// # Advanced tuning
-///
-/// - [`detection`](DetectorConfig::detection) — shared NMS / clustering
-///   thresholds applied by both strategies. See [`DetectionParams`].
-/// - [`merge_radius`](DetectorConfig::merge_radius) — duplicate-suppression
-///   radius across pyramid levels. See the field docs below.
+/// - [`strategy`](DetectorConfig::strategy) — what happens to a corner the
+///   refiner rejects ([`ChessConfig::on_refiner_reject`]).
 ///
 /// # Deserialization
 ///
@@ -184,10 +180,15 @@ pub struct DetectorConfig {
     pub threshold: f32,
     /// Shared non-maximum-suppression and peak-clustering thresholds.
     /// Honoured by both strategies. See [`DetectionParams`].
+    #[deprecated(
+        since = "2.4.0",
+        note = "3.0 fixes both values at 2: where another value finds more corners on real images, it adds false ones, or another preset finds more"
+    )]
     pub detection: DetectionParams,
     /// Coarse-to-fine multiscale configuration. `SingleScale` skips
     /// the pyramid entirely; `Pyramid` detects seeds on a coarse level and
-    /// refines them into the base image. Honoured by both strategies.
+    /// refines them into the base image. For a pyramid start from
+    /// [`fast`](Self::fast). Honoured by both strategies.
     pub multiscale: MultiscaleConfig,
     /// Pre-pipeline integer bilinear upscaling for low-resolution inputs.
     /// `Disabled` skips the stage; `Fixed(k)` upscales by the unitless
@@ -213,6 +214,10 @@ pub struct DetectorConfig {
     /// the same physical corner, decrease if distinct corners get merged.
     /// Boards with squares of about 3 px need a radius of half a square.
     /// `0` turns merging off.
+    #[deprecated(
+        since = "2.4.0",
+        note = "3.0 fixes it at 3 px: where another value finds more corners on real images, it adds false ones, or another preset finds more"
+    )]
     #[cfg_attr(feature = "schemars", schemars(range(min = 0.0)))]
     #[cfg_attr(feature = "schemars", schemars(extend("x-unit" = "px")))]
     pub merge_radius: f32,
@@ -247,15 +252,17 @@ fn saddle_point(radius: i32) -> ImageRefiner {
 }
 
 impl DetectorConfig {
-    /// ChESS seeded at half resolution: the fastest level, for chessboard
-    /// squares of 14 px and more, ChArUco squares of 80 px and more.
+    /// ChESS seeded at half resolution: the fastest level on large images, for
+    /// chessboard squares of 14 px and more, ChArUco squares of 80 px and more.
     ///
     /// Corners are found on a half-resolution copy of the image and refined at
     /// full resolution in a small window around each one, by the saddle-point
     /// refiner (radius 3).
     ///
-    /// An image whose shorter side is below 256 px has no room for the
-    /// half-resolution level and is searched at full resolution.
+    /// The gain is largest on images of several megapixels. On small images
+    /// with many corners it can take longer than [`Self::balanced`]. An image
+    /// whose shorter side is below 256 px has no room for the half-resolution
+    /// level and is searched at full resolution.
     ///
     /// [Which config do I need?](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-which-config-do-i-need)
     /// gives the accuracy and false corners of each level.
@@ -274,7 +281,8 @@ impl DetectorConfig {
     }
 
     /// ChESS at full resolution: the default level, for chessboard squares of
-    /// 7 px and more, ChArUco squares of 40 px and more.
+    /// 7 px and more, PuzzleBoard squares of 20 px and more, ChArUco squares of
+    /// 40 px and more.
     ///
     /// Corners are found on the image as it is and refined by the saddle-point
     /// refiner (radius 3).
@@ -310,7 +318,8 @@ impl DetectorConfig {
     /// to the board's grid.
     ///
     /// The detector processes 4× the pixels of [`Self::balanced`]. It finds
-    /// smaller squares, not better positions; see
+    /// smaller squares; its positions are better only beside markers and dots,
+    /// and on small squares. See
     /// [Which config do I need?](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-which-config-do-i-need).
     pub fn thorough() -> Self {
         Self {
@@ -343,8 +352,7 @@ impl DetectorConfig {
     #[deprecated(
         since = "2.2.0",
         note = "use `DetectorConfig::balanced()`, or `DetectorConfig::fast()` for chessboards with \
-                squares of 14 px or more; to keep this exact config, use \
-                `DetectorConfig::chess().with_multiscale(MultiscaleConfig::pyramid_default())`"
+                squares of 14 px or more"
     )]
     pub fn chess_multiscale() -> Self {
         Self {
@@ -355,17 +363,18 @@ impl DetectorConfig {
 
     /// Whole-image Radon detector preset, with the saddle-point refiner at its
     /// default radius (2). A corner the refiner does not converge on keeps its
-    /// peak-fit position, so the refiner loses no corner. See
-    /// [Which config do I need?](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-which-config-do-i-need)
-    /// for when it finds more than the ChESS levels, and
-    /// [`Self::radon_multiscale`] for a faster variant.
+    /// peak-fit position, so the refiner loses no corner.
     ///
     /// The threshold is a fraction of the frame's strongest response. Next to a
     /// sharp corner it therefore drops corners blurred by more than about
-    /// σ 1 px, or with about half the contrast or less. Use a ChESS level for
-    /// squares it can resolve; for smaller ones in uneven light, lower
-    /// [`threshold`](Self::threshold) to `0.14`, which also returns
-    /// more false corners.
+    /// σ 1 px, or with about half the contrast or less.
+    ///
+    /// [Replacing the Radon detector](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#213-replacing-the-radon-detector)
+    /// says what to use instead, and for which images nothing is equal.
+    #[deprecated(
+        since = "2.4.0",
+        note = "use `DetectorConfig::thorough()`; section 2.1.3 of the book says what to set for small squares"
+    )]
     pub fn radon() -> Self {
         Self {
             strategy: DetectionStrategy::Radon(RadonConfig::default()),
@@ -381,13 +390,17 @@ impl DetectorConfig {
 
     /// Two-level coarse-to-fine Radon preset. It takes a fraction of the time
     /// of [`Self::radon`] and finds the same corners on chessboard squares of
-    /// about 8 px and up.
+    /// about 8 px and up. [`Self::thorough`] replaces it.
     ///
     /// It seeds at half resolution and no lower: a Radon peak on the coarse
     /// level can sit up to its ray length off the corner, and that ray covers
     /// twice as many input pixels per extra level. At quarter resolution the
     /// offset outgrows the refinement window, and boards whose cells hold
     /// fine detail (ChArUco markers) no longer show their corners at all.
+    #[deprecated(
+        since = "2.4.0",
+        note = "use `DetectorConfig::thorough()`; section 2.1.3 of the book says what to set for small squares"
+    )]
     pub fn radon_multiscale() -> Self {
         Self {
             multiscale: MultiscaleConfig::pyramid(2, 128, 3),
@@ -419,6 +432,10 @@ impl DetectorConfig {
     /// Start from [`Self::radon`], or set a fraction with
     /// [`Self::with_threshold`] too: a ChESS config's absolute threshold is
     /// kept and, above `1`, rejected by [`Self::validate`].
+    #[deprecated(
+        since = "2.4.0",
+        note = "use `DetectorConfig::thorough()`; section 2.1.3 of the book says what to set for small squares"
+    )]
     pub fn with_radon<F: FnOnce(&mut RadonConfig)>(mut self, f: F) -> Self {
         let mut radon = match self.strategy {
             DetectionStrategy::Radon(r) => r,
@@ -470,6 +487,10 @@ impl DetectorConfig {
         self
     }
     /// Replace the merge radius for cross-level duplicate suppression.
+    #[deprecated(
+        since = "2.4.0",
+        note = "3.0 fixes it at 3 px: where another value finds more corners on real images, it adds false ones, or another preset finds more"
+    )]
     pub fn with_merge_radius(mut self, radius: f32) -> Self {
         self.merge_radius = radius;
         self
@@ -488,6 +509,10 @@ impl DetectorConfig {
     /// Apply `f` to the shared [`DetectionParams`] (NMS / clustering
     /// thresholds honoured by both strategies) and return the updated
     /// config.
+    #[deprecated(
+        since = "2.4.0",
+        note = "3.0 fixes both values at 2: where another value finds more corners on real images, it adds false ones, or another preset finds more"
+    )]
     pub fn with_detection<F: FnOnce(&mut DetectionParams)>(mut self, f: F) -> Self {
         f(&mut self.detection);
         self
@@ -528,6 +553,7 @@ impl DetectorConfig {
     /// Radon-specific fields fall back to their
     /// [`RadonDetectorParams::default()`] values; callers should route
     /// through [`Self::chess_params`] instead.
+    #[deprecated(since = "2.4.0", note = "it serves only the deprecated Radon detector")]
     pub fn radon_detector_params(&self) -> RadonDetectorParams {
         let mut params = RadonDetectorParams::default();
         params.nms_radius = self.detection.nms_radius;

@@ -24,8 +24,8 @@ if det.angles is not None:
 print(cfg)
 ```
 
-`balanced()` is for chessboard squares of 7 px and more, and ChArUco squares of
-40 px and more.
+`balanced()` is for chessboard squares of 7 px and more, PuzzleBoard squares of
+20 px and more, and ChArUco squares of 40 px and more.
 **[Which config do I need?](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-which-config-do-i-need)**
 lists the other cases: smaller squares, video, a cluttered background, missing
 corners.
@@ -66,22 +66,19 @@ The rows are sorted deterministically by `response` descending, then `x`, then `
 
 ## Public config API
 
-`DetectorConfig` is strategy-typed: detector-specific tuning lives
-inside a `DetectionStrategy` variant. Top-level fields are
-`threshold`, `detection`, `multiscale`, `upscale`, `orientation_method`,
-`merge_radius` and `refiner`.
-
 Start from a preset:
 
-| Preset | Detector | Chessboard squares | ChArUco squares |
+| Preset | Searches | Chessboard squares | ChArUco squares |
 |--------|----------|-------------------:|----------------:|
-| `fast()` | ChESS at half resolution | 14 px and more | 80 px and more |
-| `balanced()` (the default) | ChESS at full resolution | 7 px and more | 40 px and more |
-| `thorough()` | ChESS at double resolution | 5 px and more | 20 px and more |
-| `radon()` | Radon | small and badly blurred | 10 to 20 px |
+| `fast()` | half resolution first | 14 px and more | 80 px and more |
+| `balanced()` (the default) | full resolution | 7 px and more | 40 px and more |
+| `thorough()` | double resolution | 5 px and more | 20 px and more |
 
-`radon_multiscale()` is a faster Radon for chessboard squares of 8 px and more,
-and `chess()` is ChESS with its own subpixel localizer and no image refiner.
+`chess()` has the detector's own subpixel localizer and no image refiner.
+`fast()` saves time on large images; on small ones with many corners it
+can be slower than `balanced()`. PuzzleBoard squares below 20 px need
+`thorough()`. For smaller squares see
+[Which config do I need?](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-which-config-do-i-need)
 
 Assign to a field, or use a `with_*` method, which returns a changed copy:
 
@@ -92,24 +89,20 @@ cfg.threshold = 100.0  # cluttered background
 cfg = chess_corners.DetectorConfig.fast().without_orientation()  # video
 ```
 
-Start Radon from `radon()`. It reads `threshold` as a fraction of the frame's
-maximum response, so `Detector` rejects a ChESS config whose strategy was only
-switched to Radon. The [configuration reference](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#22-configuration-reference)
+The [configuration reference](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#22-configuration-reference)
 gives the unit of every field and says which ones to leave alone.
 
-Each detector has its own localizer: the center of mass on
-the ChESS response (tuned by `cfg.strategy.chess.center_of_mass`) or the
-peak fit on the Radon response. `cfg.refiner` replaces it with an image
-refiner, which every preset but `chess()` sets: `ImageRefiner.saddle_point(cfg=None)`, set with `with_refiner(...)` / `cfg.refiner = ...` and cleared with
-`without_refiner()` / `cfg.refiner = None`. It is independent of the
-detector, so it survives `with_chess` / `with_radon`.
+Every preset but `chess()` places the corners with an image refiner,
+`ImageRefiner.saddle_point(cfg=None)`. Set it with `with_refiner(...)` or
+`cfg.refiner = ...`, and clear it with `without_refiner()` or `cfg.refiner = None`:
+the corners then stay at the center of mass of the detector response. The refiner
+drops corners it rejects, unless
+`with_chess(on_refiner_reject=OnRefinerReject.KEEP_CENTER_OF_MASS)` gives the
+corners it rejects or does not converge on their center-of-mass position.
 
-On ChESS the refiner starts from the integer peak and drops corners it
-rejects, unless `with_chess(on_refiner_reject=OnRefinerReject.KEEP_CENTER_OF_MASS)`
-gives the corners it rejects or does not converge on their center-of-mass position; on Radon it starts from the peak fit and keeps the peak fit where
-it does not converge. Its tuning is reachable via the `payload` property
-(a copy; rebuild the refiner to change it). The default radius of
-`SaddlePointConfig` is 2, while `fast()` and `balanced()` use 3:
+`cfg.refiner.payload` is a copy of its settings; rebuild the refiner to change
+them. The default radius of `SaddlePointConfig` is 2, while `fast()` and
+`balanced()` use 3:
 
 ```python
 scfg = chess_corners.SaddlePointConfig()
@@ -122,10 +115,8 @@ assert cfg.refiner.payload.radius == 5
 
 Tagged classes:
 
-- `MultiscaleConfig`: `MultiscaleConfig.single_scale()` /
-  `MultiscaleConfig.pyramid(levels=, min_size=, refinement_radius=)`;
-  read `cfg.multiscale.kind` and (when `pyramid`) `levels`,
-  `min_size`, `refinement_radius`.
+- `MultiscaleConfig`: `MultiscaleConfig.single_scale()`, or the pyramid of
+  `DetectorConfig.fast()`; read `cfg.multiscale.kind`.
 - `UpscaleConfig`: `UpscaleConfig.disabled()` /
   `UpscaleConfig.fixed(factor)`; read `cfg.upscale.kind` and (when
   `fixed`) `factor`.
@@ -134,14 +125,24 @@ Tagged classes:
 
 Enums:
 
-- `ChessRing`: `CANONICAL`, `BROAD`
-- `PeakFitMode`: `PARABOLIC`, `GAUSSIAN`
+- `OnRefinerReject`: `DROP`, `KEEP_CENTER_OF_MASS`
 - `OrientationMethod`: `RING_FIT`, `DISK_FIT`; disable the fit entirely
   with `cfg.without_orientation()` (then `det.angles` and
   `det.fit_std_errors` are `None`)
 
-`ChessRing.BROAD` uses the wider radius-10 detector sampling pattern.
-Descriptors always sample at the detector ring radius.
+## Deprecated
+
+Using one of these raises a `DeprecationWarning` that names the replacement. They
+work until 3.0:
+
+- the Radon detector: `radon()`, `radon_multiscale()`, `with_radon()`,
+  `RadonConfig`. Use `thorough()`; [Replacing the Radon
+  detector](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#213-replacing-the-radon-detector)
+  says what to set for small squares.
+- settings that become constants: `merge_radius`, `detection`, the numbers of the
+  pyramid, `strategy.chess.ring` and `strategy.chess.center_of_mass`, and
+  `det_margin`, `max_offset` and `min_abs_det` of `SaddlePointConfig`.
+- the position covariance: `uncertainty`, `position_covariance`, `noise_sigma`.
 
 ## JSON helpers and printing
 
@@ -177,16 +178,14 @@ keys that differ from `DetectorConfig.balanced()`:
 { "threshold": 100.0, "orientation_method": null }
 ```
 
-For Radon, start from the output of `DetectorConfig.radon().to_json()`.
-
 Every key is optional, and an absent key takes the value of
 `DetectorConfig.balanced()`. So an absent `refiner` is the saddle-point refiner
 with radius 3; `null` is none.
 
 Unknown keys, and integers outside a field's range, are rejected with a
 `ConfigError` that names the key. `Detector(cfg)` and `apply_config(cfg)`
-raise `ConfigError` for values that make no sense, such as a Radon
-threshold above `1`.
+raise `ConfigError` for values that make no sense, such as a negative
+threshold.
 
 ## Example runners
 

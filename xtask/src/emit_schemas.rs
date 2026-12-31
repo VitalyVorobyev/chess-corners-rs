@@ -149,6 +149,8 @@ pub fn run(workspace_root: &Path, check: bool) -> Result<()> {
 }
 
 #[cfg(test)]
+// The schema covers the Radon detector and the deprecated settings until 3.0.
+#[allow(deprecated)]
 mod tests {
     use super::*;
     use chess_corners::UpscaleConfig;

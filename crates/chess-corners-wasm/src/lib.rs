@@ -1,7 +1,7 @@
-//! WebAssembly bindings for the ChESS / Radon corner detector.
+//! WebAssembly bindings for the ChESS corner detector.
 //!
 //! Construct a typed [`DetectorConfig`] (with nested [`DetectionStrategy`],
-//! [`ChessConfig`] / [`RadonConfig`], [`ImageRefiner`],
+//! [`ChessConfig`], [`ImageRefiner`],
 //! [`MultiscaleConfig`], [`UpscaleConfig`]), then pass it to
 //! [`ChessDetector::with_config`]. The typed config tree is the single
 //! source of truth for every detector knob.
@@ -13,14 +13,11 @@
 //! works without a round-trip:
 //!
 //! ```ignore
-//! cfg.strategy.chess.ring = ChessRing.Broad;             // propagates
-//! cfg.strategy.chess.centerOfMass.radius = 3;            // propagates
-//! cfg.detection.nmsRadius = 3;                           // propagates
-//! cfg.multiscale = MultiscaleConfig.pyramid(4, 64, 3);   // propagates
+//! cfg.strategy.chess.onRefinerReject = OnRefinerReject.KeepCenterOfMass; // propagates
+//! cfg.multiscale = MultiscaleConfig.singleScale();                       // propagates
 //! ```
 //!
-//! The optional image refiner is a detector-independent value set with a
-//! builder:
+//! The optional image refiner is a value set with a builder:
 //!
 //! ```ignore
 //! const refined = cfg.withRefiner(ImageRefiner.saddlePoint());
@@ -40,6 +37,9 @@
 //! The config surface itself is built from typed getters/setters and factory
 //! constructors rather than a free-form options object, so only declared
 //! properties affect the configuration.
+
+// The bindings offer the Radon detector and the deprecated settings until 3.0.
+#![allow(deprecated)]
 
 pub mod config;
 mod diagnostics;
@@ -82,7 +82,6 @@ pub fn default_detector_config_json_alias() -> Result<String, JsError> {
 ///
 /// @deprecated It serves only the deprecated `Uncertainty` setting.
 #[wasm_bindgen]
-#[allow(deprecated)]
 pub fn estimate_noise_sigma(
     pixels: &[u8],
     width: u32,
@@ -160,7 +159,7 @@ fn roi(bounds: [i32; 4]) -> Result<Roi, String> {
         .ok_or_else(|| format!("ROI must satisfy 0 <= x0 < x1 and 0 <= y0 < y1, got {bounds:?}"))
 }
 
-/// Stateful ChESS / Radon corner detector for use from JavaScript.
+/// Stateful corner detector for use from JavaScript.
 ///
 /// Holds configuration and reusable pyramid buffers so that repeated
 /// calls (e.g. from a webcam feed) avoid re-allocating intermediate
@@ -214,8 +213,7 @@ impl ChessDetector {
     ///
     /// @deprecated Use `new ChessDetector()`, or
     /// `ChessDetector.withConfig(DetectorConfig.fast())` for chessboards with
-    /// squares of 14 px or more. To keep this exact config, use
-    /// `ChessDetector.withConfig(DetectorConfig.chess().withMultiscale(MultiscaleConfig.pyramidDefault()))`.
+    /// squares of 14 px or more.
     pub fn multiscale() -> Self {
         Self {
             inner: RsDetector::new(DetectorConfig::chess_multiscale().snapshot())
@@ -468,7 +466,6 @@ impl ChessDetector {
     /// The ChESS response at input resolution, whatever the config searches.
     ///
     /// @deprecated Use `diagnosticsResponseMap`.
-    #[allow(deprecated)]
     pub fn diagnostics_response(
         &mut self,
         pixels: &[u8],
@@ -559,7 +556,6 @@ impl ChessDetector {
     /// whatever the strategy and pyramid of the config.
     ///
     /// @deprecated Use `diagnosticsResponseMap`.
-    #[allow(deprecated)]
     pub fn diagnostics_radon_heatmap(
         &mut self,
         pixels: &[u8],
@@ -683,7 +679,6 @@ impl ChessDetector {
 
 impl ChessDetector {
     /// Detect in `roi`, or in the whole image.
-    #[allow(deprecated)]
     fn detect_in(
         &mut self,
         pixels: &[u8],
@@ -724,7 +719,6 @@ const COVARIANCE_STRIDE: usize = 3;
 
 /// Append each corner's position covariance as `[xx, xy, yy]` (`NaN` when
 /// absent) to `out`.
-#[allow(deprecated)]
 fn flatten_covariances(corners: &[chess_corners::CornerDescriptor], out: &mut Vec<f32>) {
     for c in corners {
         match c.position_covariance {
@@ -770,7 +764,6 @@ impl DetectorConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[allow(deprecated)]
     use chess_corners::{CornerDescriptor, PositionCovariance};
 
     #[test]
@@ -787,7 +780,6 @@ mod tests {
     }
 
     #[test]
-    #[allow(deprecated)]
     fn covariances_flatten_with_nan_for_absent() {
         let mut with = CornerDescriptor::without_axes(1.0, 2.0, 3.0);
         with.position_covariance = Some(PositionCovariance::new(0.5, 0.1, 0.25));

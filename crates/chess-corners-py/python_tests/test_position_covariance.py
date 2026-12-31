@@ -1,13 +1,15 @@
 import json
-import warnings
 
 import numpy as np
 import pytest
 
 import chess_corners
 
-# The feature is deprecated: every use below warns.
-pytestmark = pytest.mark.filterwarnings("ignore:the position covariance:DeprecationWarning")
+# The covariance and the Radon detector are deprecated: every use below warns.
+pytestmark = [
+    pytest.mark.filterwarnings("ignore:the position covariance:DeprecationWarning"),
+    pytest.mark.filterwarnings("ignore:the Radon detector:DeprecationWarning"),
+]
 
 
 def _noisy_board(size: int = 128, cell: int = 8, sigma: float = 2.0) -> np.ndarray:
@@ -55,17 +57,11 @@ def test_saddle_point_reports_position_covariance():
 
 
 @pytest.mark.parametrize(
-    "cfg",
-    [
-        chess_corners.DetectorConfig.fast(),
-        chess_corners.DetectorConfig.balanced(),
-        chess_corners.DetectorConfig.thorough(),
-        chess_corners.DetectorConfig.chess(),
-        chess_corners.DetectorConfig.radon(),
-        chess_corners.DetectorConfig.radon_multiscale(),
-    ],
+    "preset",
+    ["fast", "balanced", "thorough", "chess", "radon", "radon_multiscale"],
 )
-def test_covariance_is_off_by_default(cfg):
+def test_covariance_is_off_by_default(preset):
+    cfg = getattr(chess_corners.DetectorConfig, preset)()
     assert cfg.uncertainty == chess_corners.Uncertainty.off()
     det = chess_corners.Detector(cfg).detect(_noisy_board())
     assert len(det) > 0
@@ -234,21 +230,6 @@ def test_detections_report_the_frame_noise_sigma(make):
     quiet = chess_corners.Detector(off).detect(img)
     assert len(quiet) > 0
     assert quiet.noise_sigma is None
-
-
-def test_code_that_does_not_use_the_covariance_never_warns(capsys):
-    config = chess_corners.DetectorConfig
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
-        for cfg in (config(), config.fast(), config.balanced(), config.thorough(), config.radon()):
-            detector = chess_corners.Detector(cfg)
-            detections = detector.detect(_noisy_board())
-            repr(detections), len(detections), detections.xy, detections.fit_std_errors
-            detector.apply_config(detector.config())
-            assert config.from_dict(cfg.to_dict()).to_json() == cfg.to_json()
-            repr(cfg), str(cfg), cfg.pretty()
-            cfg.print()
-            cfg.with_threshold(20.0).with_chess().without_refiner()
 
 
 @pytest.mark.parametrize(

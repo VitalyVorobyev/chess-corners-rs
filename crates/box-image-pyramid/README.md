@@ -49,7 +49,13 @@ Level `L` is the average over blocks of 2^L x 2^L base pixels, apart from roundi
 to whole gray levels at each step. Such an average weakens fine detail but does
 not remove it, and what is left shows up as a coarser pattern. For example,
 stripes at 3/8 cycle per pixel appear in level 1 as stripes at 1/8 cycle per
-input pixel, with 0.38 of their amplitude (-8 dB). If fine periodic texture must
+input pixel, with 0.38 of their amplitude (-8 dB).
+
+For finding chessboard corners this costs little. On photographs of calibration
+boards, three wider filters in place of the 2x2 mean gained at most 1.8 points of recall
+in the best class of images and lost up to 1.1 in the worst, and none moved a corner
+([benchmark](https://github.com/VitalyVorobyev/chess-corners-rs/blob/main/docs/reference/real-benchmark.md#pyramid)).
+If fine periodic texture must
 be suppressed, use a resampling crate with a wider kernel.
 
 ## Example

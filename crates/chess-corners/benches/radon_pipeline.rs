@@ -17,7 +17,9 @@
 //!   uncertainty tiers, named in the id: `<image>/off`, `<image>/propagated`.
 //!   Skipped with a stderr note if the file is missing.
 
-#[allow(deprecated)]
+// The whole detector is deprecated.
+#![allow(deprecated)]
+
 use chess_corners::{Detector, DetectorConfig, NoiseLevel, Uncertainty};
 use chess_corners_testutil::synth_chessboard;
 use criterion::{criterion_group, criterion_main, Criterion, Throughput};
@@ -44,7 +46,6 @@ fn bench_radon_pipeline_synth(c: &mut Criterion) {
     group.finish();
 }
 
-#[allow(deprecated)]
 fn bench_radon_pipeline_real(c: &mut Criterion) {
     let mut group = c.benchmark_group("radon_pipeline_real");
     for name in ["small.png", "mid.png", "large.png"] {

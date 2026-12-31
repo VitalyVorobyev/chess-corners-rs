@@ -1,3 +1,6 @@
+// The CLI offers the deprecated ring until 3.0.
+#![allow(deprecated)]
+
 use anyhow::Result;
 use chess_corners::{ChessRing, OnRefinerReject};
 use clap::{Parser, Subcommand};
@@ -43,20 +46,24 @@ enum Commands {
         config: PathBuf,
         /// Detector configuration by speed/accuracy level: `fast` for chessboard
         /// squares of 14 px and more (ChArUco: 80 px), `balanced` (the library
-        /// default) for 7 px (40 px), `thorough` for 5 px (20 px). Not allowed
-        /// when the config file has a "detector" block.
+        /// default) for 7 px (PuzzleBoard: 20 px, ChArUco: 40 px), `thorough` for
+        /// 5 px (ChArUco: 20 px). Not allowed when the config file has a
+        /// "detector" block.
         #[arg(long, value_enum)]
         level: Option<Level>,
         /// Override pyramid levels (1 => single scale, >=2 => multiscale).
+        /// Deprecated: for a pyramid use --level fast, which has 2 levels; for a
+        /// single scale leave this out.
         #[arg(long)]
         pyramid_levels: Option<u8>,
-        /// Override pyramid min size.
+        /// Override pyramid min size. Deprecated: 3.0 fixes it at 128.
         #[arg(long)]
         pyramid_min_size: Option<u32>,
-        /// Override refinement radius (coarse pixels).
+        /// Override refinement radius (coarse pixels). Deprecated: 3.0 fixes it
+        /// at 3.
         #[arg(long)]
         refinement_radius: Option<u32>,
-        /// Override merge radius.
+        /// Override merge radius. Deprecated: 3.0 fixes it at 3 px.
         #[arg(long)]
         merge_radius: Option<f32>,
         /// Output JSON path override.
@@ -67,28 +74,29 @@ enum Commands {
         output_png: Option<PathBuf>,
         /// Acceptance threshold override. ChESS reads it as an absolute
         /// floor on the raw response (non-negative, native score units);
-        /// Radon as a fraction in `[0, 1]` of the per-frame response
-        /// maximum.
+        /// the deprecated Radon detector as a fraction in `[0, 1]` of the
+        /// per-frame response maximum.
         #[arg(long)]
         threshold: Option<f32>,
-        /// Override the ChESS ring (`canonical` or `broad`). Has no
-        /// effect on the Radon strategy.
+        /// Override the ChESS ring (`canonical` or `broad`). Deprecated: 3.0
+        /// keeps the canonical ring only; for blurred boards lower the
+        /// threshold instead.
         #[arg(long)]
         chess_ring: Option<String>,
-        /// NMS radius override (applied to whichever strategy is active).
+        /// NMS radius override. Deprecated: 3.0 fixes it at 2.
         #[arg(long)]
         nms_radius: Option<u32>,
-        /// Min cluster size override (applied to whichever strategy is active).
+        /// Min cluster size override. Deprecated: 3.0 fixes it at 2.
         #[arg(long)]
         min_cluster_size: Option<u32>,
         /// Override the image refiner (`none`, or `saddle_point` with its
-        /// default radius of 2). Applies to either strategy; `none` keeps the detector's own subpixel
+        /// default radius of 2); `none` keeps the detector's own subpixel
         /// localizer.
         #[arg(long)]
         refiner: Option<String>,
         /// What a ChESS detection does with a corner the image refiner
         /// rejects or does not converge on (`drop` or `keep_center_of_mass`).
-        /// Has no effect on the Radon strategy or without an image refiner.
+        /// Has no effect without an image refiner.
         #[arg(long)]
         on_refiner_reject: Option<String>,
         /// Integer upscale factor (2, 3, or 4). If set, enables
