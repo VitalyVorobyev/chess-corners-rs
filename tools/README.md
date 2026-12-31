@@ -16,6 +16,7 @@ Every script has `--help`; its docstring says what it reads and writes.
 |------|---------|
 | `check_doc_versions.py` | Install-snippet versions in the docs against the workspace version (CI; `--fix` rewrites). |
 | `profile.sh` | `cargo-flamegraph` / `samply` wrapper for the hot paths. |
+| `corner_bench/` | Recall, false corners and localization of any `DetectorConfig` on real images from a manifest; see its [README](corner_bench/README.md) and the [results](../docs/reference/real-benchmark.md). |
 | `perf/` | Criterion regression gate of `bench-gate.yml`; see its [README](perf/README.md). |
 | `render_level_timings.py` | Writes a `levels_report` JSON to the run-time tables of the README, book Part IX and the performance page. |
 | `render_book_overlays.py` | `{small,mid,large}_chess.png`: detector overlays of the test images. |
@@ -31,7 +32,7 @@ Every script has `--help`; its docstring says what it reads and writes.
 | `refiner_robustness/export_uq24.py` | Exports its boards for the tests in `uncertainty_eval.rs`. |
 | `refiner_robustness/fit_systematic.py` | Fits the gain and spread tables of the position covariance. |
 | `refiner_robustness/real_validation/common.py` | Module: data layout and helpers of the scripts below, which need a private data set. |
-| `refiner_robustness/real_validation/{detect,calibrate,analyze}.py` | The three stages of the [real-data validation](../docs/reference/real-data-validation.md). |
-| `refiner_robustness/real_validation/levels.py` | Recall and run time of the presets on real images. |
+| `refiner_robustness/real_validation/{detect,calibrate,analyze}.py` | Split a [calibration residual](../docs/reference/real-benchmark.md#what-a-calibration-residual-can-tell) into lens, board and localizer. |
+| `refiner_robustness/real_validation/levels.py` | The recall and error tables of book §2.1.2. For new measurements use `corner_bench/`. |
 | `refiner_robustness/real_validation/fit_floor.py` | Fits the floor of the position covariance. |
 | `refiner_robustness/real_validation/ablation.py` | Scores simpler covariance models on the records of `uncertainty_eval.rs`. |

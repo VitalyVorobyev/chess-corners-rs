@@ -90,7 +90,7 @@ Table: 27 views per camera, 22×22 ChArUco, squares of ~90 px.
 | table cam2 | .365/.366 | .406/.408 | **.348/.349** | .353/.354 | .349/.349 | .360/.361 |
 
 The residual also holds board and lens error, so it orders the methods but does not size
-their errors. [Real-data validation](real-data-validation.md) does that for one set.
+their errors. [Splitting it up](real-benchmark.md#what-a-calibration-residual-can-tell) does that for one set.
 
 **Förstner** fails because of its model. Its response to a shift of the corner collapses with
 blur (gain 0.73, 0.53, 0.22, −0.09 at blur σ 0.5, 1, 1.5, 2; SaddlePoint stays at 0.70–0.94).
