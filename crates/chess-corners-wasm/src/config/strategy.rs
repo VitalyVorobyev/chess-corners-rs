@@ -79,8 +79,8 @@ impl ChessConfig {
     /// a wrapper that shares its cell with this config; edits propagate
     /// without a round-trip.
     ///
-    /// @deprecated 3.0 fixes its radius at 2: on real images no other value did
-    /// better.
+    /// @deprecated 3.0 fixes its radius at 2: where another value finds more
+    /// corners on real images, it adds false ones, or another preset finds more.
     #[wasm_bindgen(getter, js_name = centerOfMass)]
     pub fn center_of_mass(&self) -> CenterOfMassConfig {
         CenterOfMassConfig::from_cell(Rc::clone(&self.center_of_mass))
@@ -253,8 +253,9 @@ impl RadonConfig {
 /// parent's cells; edits chained as `cfg.detection.nmsRadius = 3`
 /// propagate without a round-trip.
 ///
-/// @deprecated 3.0 fixes `nmsRadius` and `minClusterSize` at 2: on real images no
-/// other values did better.
+/// @deprecated 3.0 fixes `nmsRadius` and `minClusterSize` at 2: where another value
+/// finds more corners on real images, it adds false ones, or another preset finds
+/// more.
 #[wasm_bindgen]
 #[derive(Clone, Debug)]
 pub struct DetectionParams {

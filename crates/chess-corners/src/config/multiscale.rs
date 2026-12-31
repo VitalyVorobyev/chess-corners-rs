@@ -31,7 +31,7 @@ pub enum MultiscaleConfig {
         /// downsample.
         #[deprecated(
             since = "2.4.0",
-            note = "3.0 fixes it at 2: on real images no other value did better"
+            note = "3.0 fixes it at 2: where another value finds more corners on real images, it adds false ones, or another preset finds more; for one level use `MultiscaleConfig::SingleScale`"
         )]
         #[cfg_attr(feature = "schemars", schemars(range(min = 1)))]
         #[cfg_attr(feature = "schemars", schemars(extend("deprecated" = false)))]
@@ -42,7 +42,7 @@ pub enum MultiscaleConfig {
         /// resolution, as under `SingleScale`.
         #[deprecated(
             since = "2.4.0",
-            note = "3.0 fixes it at 128: on real images no other value did better"
+            note = "3.0 fixes it at 128: where another value finds more corners on real images, it adds false ones, or another preset finds more"
         )]
         #[cfg_attr(feature = "schemars", schemars(extend("x-unit" = "px")))]
         #[cfg_attr(feature = "schemars", schemars(extend("deprecated" = false)))]
@@ -53,7 +53,7 @@ pub enum MultiscaleConfig {
         /// around the seed.
         #[deprecated(
             since = "2.4.0",
-            note = "3.0 fixes it at 3: on real images no other value did better"
+            note = "3.0 fixes it at 3: where another value finds more corners on real images, it adds false ones, or another preset finds more"
         )]
         #[cfg_attr(feature = "schemars", schemars(extend("x-unit" = "px")))]
         #[cfg_attr(feature = "schemars", schemars(extend("deprecated" = false)))]
@@ -80,7 +80,7 @@ impl MultiscaleConfig {
     /// Pyramid with caller-supplied parameters.
     #[deprecated(
         since = "2.4.0",
-        note = "start from `DetectorConfig::fast()`, which searches a pyramid of two levels"
+        note = "start from `DetectorConfig::fast()`, which searches a pyramid of two levels; for one level use `MultiscaleConfig::SingleScale`"
     )]
     pub const fn pyramid(levels: u8, min_size: usize, refinement_radius: u32) -> Self {
         Self::Pyramid {

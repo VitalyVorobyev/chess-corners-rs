@@ -32,7 +32,7 @@ use super::{
 /// `nms_radius` to `4` to suit the wider Radon response peak.
 #[deprecated(
     since = "2.4.0",
-    note = "3.0 fixes both values at 2: on real images no others did better"
+    note = "3.0 fixes both values at 2: where another value finds more corners on real images, it adds false ones, or another preset finds more"
 )]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
@@ -182,7 +182,7 @@ pub struct DetectorConfig {
     /// Honoured by both strategies. See [`DetectionParams`].
     #[deprecated(
         since = "2.4.0",
-        note = "3.0 fixes both values at 2: on real images no others did better"
+        note = "3.0 fixes both values at 2: where another value finds more corners on real images, it adds false ones, or another preset finds more"
     )]
     pub detection: DetectionParams,
     /// Coarse-to-fine multiscale configuration. `SingleScale` skips
@@ -216,7 +216,7 @@ pub struct DetectorConfig {
     /// `0` turns merging off.
     #[deprecated(
         since = "2.4.0",
-        note = "3.0 fixes it at 3 px: on real images no other value did better"
+        note = "3.0 fixes it at 3 px: where another value finds more corners on real images, it adds false ones, or another preset finds more"
     )]
     #[cfg_attr(feature = "schemars", schemars(range(min = 0.0)))]
     #[cfg_attr(feature = "schemars", schemars(extend("x-unit" = "px")))]
@@ -281,7 +281,8 @@ impl DetectorConfig {
     }
 
     /// ChESS at full resolution: the default level, for chessboard squares of
-    /// 7 px and more, ChArUco squares of 40 px and more.
+    /// 7 px and more, PuzzleBoard squares of 20 px and more, ChArUco squares of
+    /// 40 px and more.
     ///
     /// Corners are found on the image as it is and refined by the saddle-point
     /// refiner (radius 3).
@@ -317,7 +318,8 @@ impl DetectorConfig {
     /// to the board's grid.
     ///
     /// The detector processes 4× the pixels of [`Self::balanced`]. It finds
-    /// smaller squares, not better positions; see
+    /// smaller squares; its positions are better only beside markers and dots,
+    /// and on small squares. See
     /// [Which config do I need?](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-which-config-do-i-need).
     pub fn thorough() -> Self {
         Self {
@@ -487,7 +489,7 @@ impl DetectorConfig {
     /// Replace the merge radius for cross-level duplicate suppression.
     #[deprecated(
         since = "2.4.0",
-        note = "3.0 fixes it at 3 px: on real images no other value did better"
+        note = "3.0 fixes it at 3 px: where another value finds more corners on real images, it adds false ones, or another preset finds more"
     )]
     pub fn with_merge_radius(mut self, radius: f32) -> Self {
         self.merge_radius = radius;
@@ -509,7 +511,7 @@ impl DetectorConfig {
     /// config.
     #[deprecated(
         since = "2.4.0",
-        note = "3.0 fixes both values at 2: on real images no others did better"
+        note = "3.0 fixes both values at 2: where another value finds more corners on real images, it adds false ones, or another preset finds more"
     )]
     pub fn with_detection<F: FnOnce(&mut DetectionParams)>(mut self, f: F) -> Self {
         f(&mut self.detection);

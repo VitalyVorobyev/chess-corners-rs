@@ -78,9 +78,9 @@ for c in &corners {
 }
 ```
 
-`balanced()` is for chessboard squares of 7 px and more, and ChArUco squares of
-40 px and more. For smaller squares, video, a cluttered background, or missing
-corners see
+`balanced()` is for chessboard squares of 7 px and more, PuzzleBoard squares of
+20 px and more, and ChArUco squares of 40 px and more. For smaller squares,
+video, a cluttered background, or missing corners see
 **[Which config do I need?](book/src/part-02-using-the-detector.md#21-which-config-do-i-need)**
 
 The Radon detector is deprecated and goes in 3.0:
@@ -118,10 +118,10 @@ python tools/render_readme_warp_overlays.py
 
 ## Performance
 
-`fast()` saves time on large images only: it takes about 0.8 of the time of
-`balanced()` on many, a quarter to a half on some, and up to 1.4 times as long on small
-images with many corners. `thorough()` takes 2 to 8 times as long as `balanced()`.
-([Measured](docs/reference/real-benchmark.md#presets) on photographs of calibration boards.)
+`fast()` saves time when the image is large for its number of corners: below, it takes 0.7 of the
+time of `balanced()` at 1024×576 and 0.8 at 2048×1536. On small photographs with many corners it took
+[up to 1.4 times as long](docs/reference/real-benchmark.md#presets). `thorough()` takes 5 to 8 times as
+long as `balanced()` on these images.
 
 <!-- level-timings:begin -->
 | Preset | small.png (720×540) | mid.png (1024×576) | large.png (2048×1536) |

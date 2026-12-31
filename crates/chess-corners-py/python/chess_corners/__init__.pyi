@@ -102,7 +102,7 @@ class Uncertainty:
 
 class CenterOfMassConfig:
     radius: int
-    @deprecated("3.0 fixes it at 2: on real images no other value did better")
+    @deprecated("3.0 fixes it at 2: where another value finds more corners on real images, it adds false ones, or another preset finds more")
     def __init__(self) -> None: ...
     def to_dict(self) -> dict[str, Any]: ...
     @classmethod
@@ -116,22 +116,22 @@ class CenterOfMassConfig:
 class SaddlePointConfig:
     radius: int
     @property
-    @deprecated("3.0 fixes it at 0.001: on real images no other value did better")
+    @deprecated("3.0 fixes it at 0.001: where another value finds more corners on real images, it adds false ones, or another preset finds more")
     def det_margin(self) -> float: ...
     @det_margin.setter
-    @deprecated("3.0 fixes it at 0.001: on real images no other value did better")
+    @deprecated("3.0 fixes it at 0.001: where another value finds more corners on real images, it adds false ones, or another preset finds more")
     def det_margin(self, value: float) -> None: ...
     @property
-    @deprecated("3.0 fixes it at 1.5 px: on real images no other value did better")
+    @deprecated("3.0 fixes it at 1.5 px: where another value finds more corners on real images, it adds false ones, or another preset finds more")
     def max_offset(self) -> float: ...
     @max_offset.setter
-    @deprecated("3.0 fixes it at 1.5 px: on real images no other value did better")
+    @deprecated("3.0 fixes it at 1.5 px: where another value finds more corners on real images, it adds false ones, or another preset finds more")
     def max_offset(self, value: float) -> None: ...
     @property
-    @deprecated("3.0 fixes it at 0.0001: on real images no other value did better")
+    @deprecated("3.0 fixes it at 0.0001: where another value finds more corners on real images, it adds false ones, or another preset finds more")
     def min_abs_det(self) -> float: ...
     @min_abs_det.setter
-    @deprecated("3.0 fixes it at 0.0001: on real images no other value did better")
+    @deprecated("3.0 fixes it at 0.0001: where another value finds more corners on real images, it adds false ones, or another preset finds more")
     def min_abs_det(self, value: float) -> None: ...
     def __init__(self) -> None: ...
     def to_dict(self) -> dict[str, Any]: ...
@@ -150,7 +150,7 @@ class SaddlePointConfig:
 class DetectionParams:
     nms_radius: int
     min_cluster_size: int
-    @deprecated("3.0 fixes nms_radius and min_cluster_size at 2: on real images no other values did better")
+    @deprecated("3.0 fixes nms_radius and min_cluster_size at 2: where another value finds more corners on real images, it adds false ones, or another preset finds more")
     def __init__(self) -> None: ...
     def to_dict(self) -> dict[str, Any]: ...
     @classmethod
@@ -169,22 +169,22 @@ class MultiscaleConfig:
     kind: str
     # Pyramid-only fields raise AttributeError on the single_scale variant.
     @property
-    @deprecated("3.0 fixes it at 2: on real images no other value did better")
+    @deprecated("3.0 fixes it at 2: where another value finds more corners on real images, it adds false ones, or another preset finds more; for one level use MultiscaleConfig.single_scale()")
     def levels(self) -> int: ...
     @levels.setter
-    @deprecated("3.0 fixes it at 2: on real images no other value did better")
+    @deprecated("3.0 fixes it at 2: where another value finds more corners on real images, it adds false ones, or another preset finds more; for one level use MultiscaleConfig.single_scale()")
     def levels(self, value: int) -> None: ...
     @property
-    @deprecated("3.0 fixes it at 128: on real images no other value did better")
+    @deprecated("3.0 fixes it at 128: where another value finds more corners on real images, it adds false ones, or another preset finds more")
     def min_size(self) -> int: ...
     @min_size.setter
-    @deprecated("3.0 fixes it at 128: on real images no other value did better")
+    @deprecated("3.0 fixes it at 128: where another value finds more corners on real images, it adds false ones, or another preset finds more")
     def min_size(self, value: int) -> None: ...
     @property
-    @deprecated("3.0 fixes it at 3: on real images no other value did better")
+    @deprecated("3.0 fixes it at 3: where another value finds more corners on real images, it adds false ones, or another preset finds more")
     def refinement_radius(self) -> int: ...
     @refinement_radius.setter
-    @deprecated("3.0 fixes it at 3: on real images no other value did better")
+    @deprecated("3.0 fixes it at 3: where another value finds more corners on real images, it adds false ones, or another preset finds more")
     def refinement_radius(self, value: int) -> None: ...
     def __init__(self) -> None: ...
     @classmethod
@@ -195,7 +195,7 @@ class MultiscaleConfig:
         """``pyramid()`` with every argument at its default."""
         ...
     @classmethod
-    @deprecated("start from DetectorConfig.fast(), which searches a pyramid of two levels")
+    @deprecated("start from DetectorConfig.fast(), which searches a pyramid of two levels; for one level use single_scale()")
     def pyramid(
         cls, *, levels: int = ..., min_size: int = ..., refinement_radius: int = ...
     ) -> "MultiscaleConfig": ...
@@ -275,10 +275,10 @@ class ChessConfig:
     @deprecated("3.0 keeps the canonical ring only; for blurred boards lower the threshold instead")
     def ring(self, value: ChessRing) -> None: ...
     @property
-    @deprecated("3.0 fixes its radius at 2: on real images no other value did better")
+    @deprecated("3.0 fixes its radius at 2: where another value finds more corners on real images, it adds false ones, or another preset finds more")
     def center_of_mass(self) -> CenterOfMassConfig: ...
     @center_of_mass.setter
-    @deprecated("3.0 fixes its radius at 2: on real images no other value did better")
+    @deprecated("3.0 fixes its radius at 2: where another value finds more corners on real images, it adds false ones, or another preset finds more")
     def center_of_mass(self, value: CenterOfMassConfig) -> None: ...
     on_refiner_reject: OnRefinerReject
     def __init__(self) -> None: ...
@@ -344,19 +344,19 @@ class DetectorConfig:
     strategy: DetectionStrategy
     threshold: float
     @property
-    @deprecated("3.0 fixes nms_radius and min_cluster_size at 2: on real images no other values did better")
+    @deprecated("3.0 fixes nms_radius and min_cluster_size at 2: where another value finds more corners on real images, it adds false ones, or another preset finds more")
     def detection(self) -> DetectionParams: ...
     @detection.setter
-    @deprecated("3.0 fixes nms_radius and min_cluster_size at 2: on real images no other values did better")
+    @deprecated("3.0 fixes nms_radius and min_cluster_size at 2: where another value finds more corners on real images, it adds false ones, or another preset finds more")
     def detection(self, value: DetectionParams) -> None: ...
     multiscale: MultiscaleConfig
     upscale: UpscaleConfig
     orientation_method: Optional[OrientationMethod]
     @property
-    @deprecated("3.0 fixes it at 3 px: on real images no other value did better")
+    @deprecated("3.0 fixes it at 3 px: where another value finds more corners on real images, it adds false ones, or another preset finds more")
     def merge_radius(self) -> float: ...
     @merge_radius.setter
-    @deprecated("3.0 fixes it at 3 px: on real images no other value did better")
+    @deprecated("3.0 fixes it at 3 px: where another value finds more corners on real images, it adds false ones, or another preset finds more")
     def merge_radius(self, value: float) -> None: ...
     @property
     @deprecated(
@@ -380,13 +380,15 @@ class DetectorConfig:
     @classmethod
     def balanced(cls) -> "DetectorConfig":
         """ChESS at full resolution: the default level, for chessboard squares
-        of 7 px and more, ChArUco squares of 40 px and more."""
+        of 7 px and more, PuzzleBoard squares of 20 px and more, ChArUco
+        squares of 40 px and more."""
         ...
     @classmethod
     def thorough(cls) -> "DetectorConfig":
         """ChESS at double resolution: the slowest level, for chessboard
         squares of 5 px and more, ChArUco squares of 20 px and more. It finds
-        smaller squares, not better positions."""
+        smaller squares; its positions are better only beside markers and
+        dots, and on small squares."""
         ...
     @classmethod
     def chess(cls) -> "DetectorConfig":
@@ -423,7 +425,7 @@ class DetectorConfig:
     def with_upscale(self, upscale: UpscaleConfig) -> "DetectorConfig": ...
     def with_orientation_method(self, method: OrientationMethod) -> "DetectorConfig": ...
     def without_orientation(self) -> "DetectorConfig": ...
-    @deprecated("3.0 fixes it at 3 px: on real images no other value did better")
+    @deprecated("3.0 fixes it at 3 px: where another value finds more corners on real images, it adds false ones, or another preset finds more")
     def with_merge_radius(self, radius: float) -> "DetectorConfig": ...
     @deprecated(
         "the position covariance does not tell accurate corners from inaccurate ones; "
@@ -438,7 +440,7 @@ class DetectorConfig:
         ...
     @deprecated("use DetectorConfig.thorough(); section 2.1.3 of the book says what to set for small squares")
     def with_radon(self, **kwargs: Any) -> "DetectorConfig": ...
-    @deprecated("3.0 fixes nms_radius and min_cluster_size at 2: on real images no other values did better")
+    @deprecated("3.0 fixes nms_radius and min_cluster_size at 2: where another value finds more corners on real images, it adds false ones, or another preset finds more")
     def with_detection(self, **kwargs: Any) -> "DetectorConfig": ...
     def to_dict(self) -> dict[str, Any]: ...
     @classmethod

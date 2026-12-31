@@ -30,8 +30,8 @@ pub(crate) fn warn_constant(py: Python<'_>, name: &str, constant: impl Display) 
     warn(
         py,
         &format!(
-            "{name} is deprecated: 3.0 fixes it at {constant}; on real images no other value did \
-             better"
+            "{name} is deprecated: 3.0 fixes it at {constant}; where another value finds more \
+             corners on real images, it adds false ones, or another preset finds more"
         ),
     )
 }

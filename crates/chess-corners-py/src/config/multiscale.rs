@@ -53,7 +53,24 @@ fn warn_pyramid(py: Python<'_>) -> PyResult<()> {
     )
 }
 
+/// What a pyramid of one level says.
+fn warn_one_level(py: Python<'_>) -> PyResult<()> {
+    warn(
+        py,
+        "a pyramid with levels = 1 is deprecated: use MultiscaleConfig.single_scale(), or \
+         \"single_scale\" in a dict or JSON",
+    )
+}
+
 impl MultiscaleConfig {
+    /// What reading or setting `levels` says.
+    fn warn_levels(py: Python<'_>, levels: u8) -> PyResult<()> {
+        if levels == 1 {
+            return warn_one_level(py);
+        }
+        warn_constant(py, "levels", Self::fixed()?.levels)
+    }
+
     /// The pyramid of `DetectorConfig.fast()`, whose numbers become constants.
     fn fixed() -> PyResult<Self> {
         Self::from_rs(RsDetectorConfig::fast().multiscale)
@@ -119,7 +136,8 @@ impl MultiscaleConfig {
     }
 
     /// Pyramid variant: build an image pyramid and refine coarse seeds
-    /// into the base image. Deprecated: start from `DetectorConfig.fast()`.
+    /// into the base image. Deprecated: start from `DetectorConfig.fast()`, or for
+    /// one level use `single_scale()`.
     /// Raises a `DeprecationWarning`.
     #[classmethod]
     #[pyo3(signature = (*, levels=3, min_size=128, refinement_radius=3))]
@@ -129,7 +147,11 @@ impl MultiscaleConfig {
         min_size: usize,
         refinement_radius: u32,
     ) -> PyResult<Self> {
-        warn_pyramid(cls.py())?;
+        if levels == 1 {
+            warn_one_level(cls.py())?;
+        } else {
+            warn_pyramid(cls.py())?;
+        }
         Ok(Self {
             kind: MultiscaleKind::Pyramid,
             levels,
@@ -152,7 +174,7 @@ impl MultiscaleConfig {
     fn levels(&self, py: Python<'_>) -> PyResult<u8> {
         match self.kind {
             MultiscaleKind::Pyramid => {
-                warn_constant(py, "levels", Self::fixed()?.levels)?;
+                Self::warn_levels(py, self.levels)?;
                 Ok(self.levels)
             }
             MultiscaleKind::SingleScale => Err(pyo3::exceptions::PyAttributeError::new_err(
@@ -164,7 +186,7 @@ impl MultiscaleConfig {
     fn set_levels(&mut self, py: Python<'_>, v: u8) -> PyResult<()> {
         match self.kind {
             MultiscaleKind::Pyramid => {
-                warn_constant(py, "levels", Self::fixed()?.levels)?;
+                Self::warn_levels(py, v)?;
                 self.levels = v;
                 Ok(())
             }
@@ -295,6 +317,10 @@ impl MultiscaleConfig {
                 cfg.refinement_radius = v;
             }
             let (py, fixed) = (data.py(), Self::fixed()?);
+            if cfg.levels == 1 {
+                warn_one_level(py)?;
+                return Ok(cfg);
+            }
             warn_unless_constant(py, "levels", cfg.levels, fixed.levels)?;
             warn_unless_constant(py, "min_size", cfg.min_size, fixed.min_size)?;
             warn_unless_constant(

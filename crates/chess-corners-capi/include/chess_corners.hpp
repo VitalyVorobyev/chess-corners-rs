@@ -273,11 +273,13 @@ struct Config {
     /// for chessboard squares of 14 px and more, ChArUco squares of 80 px and more.
     static Config fast() noexcept { return from_c(cc_config_fast()); }
     /// ChESS at full resolution: the default level, for chessboard squares of
-    /// 7 px and more, ChArUco squares of 40 px and more.
+    /// 7 px and more, PuzzleBoard squares of 20 px and more, ChArUco squares of
+    /// 40 px and more.
     static Config balanced() noexcept { return from_c(cc_config_balanced()); }
     /// ChESS at double resolution: the slowest level, for chessboard squares
     /// of 5 px and more, ChArUco squares of 20 px and more. It finds smaller
-    /// squares, not better positions.
+    /// squares; its positions are better only beside markers and dots, and on
+    /// small squares.
     static Config thorough() noexcept { return from_c(cc_config_thorough()); }
     /// The ChESS detector alone: single-scale, with no image refiner.
     static Config chess() noexcept { return from_c(cc_config_chess()); }

@@ -46,12 +46,14 @@ enum Commands {
         config: PathBuf,
         /// Detector configuration by speed/accuracy level: `fast` for chessboard
         /// squares of 14 px and more (ChArUco: 80 px), `balanced` (the library
-        /// default) for 7 px (40 px), `thorough` for 5 px (20 px). Not allowed
-        /// when the config file has a "detector" block.
+        /// default) for 7 px (PuzzleBoard: 20 px, ChArUco: 40 px), `thorough` for
+        /// 5 px (ChArUco: 20 px). Not allowed when the config file has a
+        /// "detector" block.
         #[arg(long, value_enum)]
         level: Option<Level>,
         /// Override pyramid levels (1 => single scale, >=2 => multiscale).
-        /// Deprecated: use --level fast, which has 2 levels.
+        /// Deprecated: for a pyramid use --level fast, which has 2 levels; for a
+        /// single scale leave this out.
         #[arg(long)]
         pyramid_levels: Option<u8>,
         /// Override pyramid min size. Deprecated: 3.0 fixes it at 128.

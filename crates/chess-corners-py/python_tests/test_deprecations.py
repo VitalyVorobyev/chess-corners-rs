@@ -64,6 +64,12 @@ def _set(target, name, value):
         (lambda: chess_corners.RadonConfig(), "thorough"),
         (lambda: DetectorConfig.from_dict({"strategy": {"radon": {}}}), "thorough"),
         (lambda: MultiscaleConfig.pyramid(levels=3), "fast"),
+        (lambda: MultiscaleConfig.pyramid(levels=1), r"single_scale\(\)"),
+        (
+            lambda: MultiscaleConfig.from_dict({"pyramid": {"levels": 1, "min_size": 64}}),
+            r"single_scale\(\)",
+        ),
+        (lambda: _set(DetectorConfig.fast().multiscale, "levels", 1), r"single_scale\(\)"),
         (lambda: MultiscaleConfig.pyramid_default(), "fast"),
         (lambda: DetectorConfig.fast().multiscale.levels, "fixes it at 2"),
         (lambda: _set(DetectorConfig.fast().multiscale, "min_size", 64), "fixes it at 128"),

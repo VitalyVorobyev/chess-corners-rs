@@ -32,14 +32,14 @@ pub struct ChessParams {
     /// Non-maximum suppression radius (in pixels).
     #[deprecated(
         since = "2.4.0",
-        note = "3.0 fixes it at 2: on real images no other value did better"
+        note = "3.0 fixes it at 2: where another value finds more corners on real images, it adds false ones, or another preset finds more"
     )]
     pub nms_radius: u32,
     /// Minimum count of positive-response neighbors in NMS window
     /// to accept a corner (rejects isolated noise).
     #[deprecated(
         since = "2.4.0",
-        note = "3.0 fixes it at 2: on real images no other value did better"
+        note = "3.0 fixes it at 2: where another value finds more corners on real images, it adds false ones, or another preset finds more"
     )]
     pub min_cluster_size: u32,
     /// ChESS's subpixel localizer: the response-weighted center of mass
@@ -48,7 +48,7 @@ pub struct ChessParams {
     /// replaces it.
     #[deprecated(
         since = "2.4.0",
-        note = "3.0 fixes its radius at 2: on real images no other value did better"
+        note = "3.0 fixes its radius at 2: where another value finds more corners on real images, it adds false ones, or another preset finds more"
     )]
     pub center_of_mass: CenterOfMassConfig,
     /// Orientation-fit method used to estimate the two grid axes at

@@ -78,8 +78,7 @@ pub(crate) fn cell<T>(value: T) -> Cell<T> {
 /// ChESS sampling ring radius. Mirrors [`chess_corners::ChessRing`].
 ///
 /// `Canonical` (= 0): paper-default radius-5 ring (16 samples).
-/// `Broad` (= 1): radius-10 ring; useful for low-resolution / heavily
-/// blurred imagery where the canonical ring under-samples.
+/// `Broad` (= 1): radius-10 ring.
 ///
 /// @deprecated 3.0 keeps the canonical ring only; for blurred boards lower the
 /// threshold instead.

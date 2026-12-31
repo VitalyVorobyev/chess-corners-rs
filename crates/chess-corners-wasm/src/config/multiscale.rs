@@ -84,7 +84,7 @@ impl MultiscaleConfig {
     /// (positional arguments).
     ///
     /// @deprecated Start from `DetectorConfig.fast()`, which searches a pyramid of two
-    /// levels.
+    /// levels. For one level use `MultiscaleConfig.singleScale()`.
     pub fn pyramid(levels: u8, min_size: u32, refinement_radius: u32) -> Self {
         Self {
             kind: cell(MultiscaleKind::Pyramid),
@@ -103,7 +103,9 @@ impl MultiscaleConfig {
     /// Number of pyramid levels (≥ 1). Throws when `kind ==
     /// "single_scale"`.
     ///
-    /// @deprecated 3.0 fixes it at 2: on real images no other value did better.
+    /// @deprecated 3.0 fixes it at 2: where another value finds more corners on
+    /// real images, it adds false ones, or another preset finds more. For one level
+    /// use `MultiscaleConfig.singleScale()`.
     #[wasm_bindgen(getter)]
     pub fn levels(&self) -> Result<u8, JsValue> {
         match *self.kind.borrow() {
@@ -129,7 +131,8 @@ impl MultiscaleConfig {
     /// Minimum short-edge length in pixels. Throws when `kind ==
     /// "single_scale"`.
     ///
-    /// @deprecated 3.0 fixes it at 128 px: on real images no other value did better.
+    /// @deprecated 3.0 fixes it at 128 px: where another value finds more corners
+    /// on real images, it adds false ones, or another preset finds more.
     #[wasm_bindgen(getter, js_name = minSize)]
     pub fn min_size(&self) -> Result<u32, JsValue> {
         match *self.kind.borrow() {
@@ -155,7 +158,8 @@ impl MultiscaleConfig {
     /// Refinement ROI half-radius in coarse-level pixels. Throws when
     /// `kind == "single_scale"`.
     ///
-    /// @deprecated 3.0 fixes it at 3: on real images no other value did better.
+    /// @deprecated 3.0 fixes it at 3: where another value finds more corners on
+    /// real images, it adds false ones, or another preset finds more.
     #[wasm_bindgen(getter, js_name = refinementRadius)]
     pub fn refinement_radius(&self) -> Result<u32, JsValue> {
         match *self.kind.borrow() {

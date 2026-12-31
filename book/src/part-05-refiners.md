@@ -168,7 +168,8 @@ rejects:
 - `‖offset‖ > max_offset` — refined point outside the patch.
 
 The limits are 0.0001, 0.001 and 1.5 px. The settings that change them are
-deprecated: on real images no other value passed the test.
+deprecated: where another value finds more corners on real images, it adds false ones, or
+another preset finds more.
 
 | Property         | Value                                           |
 |------------------|-------------------------------------------------|

@@ -66,10 +66,12 @@ the reference is not independent enough to judge the error; empty times were not
 | error, balanced, px | | 0.025 | 0.091 | 0.41 | 0.050 | 0.058 | 0.064 | 0.048 |
 | thorough, % | | −8 [−12, −4] | −85 [−86, −82] | −52 [−58, −45]† | −28 [−33, −24]† | −37 [−42, −32]† | +45 [37, 51] | −12 [−15, −10]† |
 | radon, % | | −8 [−12, −4] | −85 [−86, −82] | −53 [−59, −46]† | −23 [−26, −20]† | −37 [−44, −31]† | −15 [−17, −14] | −13 [−14, −12] |
-| time, fast | 0.79 | 0.76 | 0.24 | 0.99 | | 1.37 | | 1.19 |
+| time, fast | 0.79 | 0.76 | 0.24 ‡ | 0.99 | | 1.37 | | 1.19 |
 | time, thorough | 7.4 | 3.5 | 2.7 | 7.8 | | 1.8 | | 3.1 |
 | time, thorough, factor 4 | 28.6 | 12.4 | 4.7 | 13.2 | | 5.4 | | 10.1 |
 | time, radon | 26.7 | 11.7 | 7.8 | 13.9 | | 7.5 | | 8.9 |
+
+‡ Says nothing about speed: `fast()` finds only 5% of the corners here.
 
 `fast()` has the error of `balanced()` to within 1%. The others differ from it mainly because they refine in a window of
 radius 2, not 3; see [below](#refiner-and-radius). On the blurred ChArUco, `radon()` is compared on the few sharp corners it

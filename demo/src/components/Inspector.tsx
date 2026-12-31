@@ -89,7 +89,7 @@ export function Inspector(p: InspectorProps) {
                 annotation={
                   <InfoHint>
                     By the size of the squares in the image. Chessboard: Fast 14 px, Balanced 7 px, Thorough 5 px and more. ChArUco: 80, 40 and
-                    20 px and more.
+                    20 px and more. PuzzleBoard squares below 20 px need Thorough.
                   </InfoHint>
                 }
               >

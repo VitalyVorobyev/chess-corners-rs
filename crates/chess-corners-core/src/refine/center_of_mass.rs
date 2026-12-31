@@ -44,7 +44,7 @@ const SYSTEMATIC: SystematicModel = SystematicModel {
 /// centered at the rounded seed position.
 #[deprecated(
     since = "2.4.0",
-    note = "3.0 fixes its radius at 2: on real images no other value did better"
+    note = "3.0 fixes its radius at 2: where another value finds more corners on real images, it adds false ones, or another preset finds more"
 )]
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]

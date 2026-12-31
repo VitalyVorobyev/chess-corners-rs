@@ -180,11 +180,11 @@ boundaries.
 ## 9.8 Whole-pipeline run time
 
 [Which config do I need?](part-02-using-the-detector.md#21-which-config-do-i-need) compares what the
-levels cost and find. `fast()` saves time on large images only: it takes about 0.8 of the time of
-`balanced()` on many, a quarter to a half on some, and up to 1.4 times as long on small
-images with many corners. `thorough()` takes 2 to 8 times as long as `balanced()`.
-These ratios are from the
-[benchmark on real images](https://github.com/VitalyVorobyev/chess-corners-rs/blob/main/docs/reference/real-benchmark.md#presets).
+levels cost and find. `fast()` saves time when the image is large for its number of corners:
+in the table it takes 0.7 of the time of `balanced()` at 1024×576 and 0.8 at 2048×1536. On
+small photographs with many corners it took
+[up to 1.4 times as long](https://github.com/VitalyVorobyev/chess-corners-rs/blob/main/docs/reference/real-benchmark.md#presets).
+`thorough()` takes 5 to 8 times as long as `balanced()` on these images.
 Past the search, `fast()` and `balanced()` do the same work on every corner.
 
 <!-- level-timings:begin -->

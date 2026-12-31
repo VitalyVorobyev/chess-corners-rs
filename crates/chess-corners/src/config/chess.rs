@@ -55,7 +55,7 @@ pub struct ChessConfig {
     /// the image refiner then starts from the integer peak instead.
     #[deprecated(
         since = "2.4.0",
-        note = "3.0 fixes its radius at 2: on real images no other value did better"
+        note = "3.0 fixes its radius at 2: where another value finds more corners on real images, it adds false ones, or another preset finds more"
     )]
     pub center_of_mass: CenterOfMassConfig,
     /// What happens to a corner the image refiner

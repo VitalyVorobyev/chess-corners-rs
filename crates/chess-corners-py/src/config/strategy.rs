@@ -328,8 +328,9 @@ pub(crate) fn warn_detection(py: Python<'_>) -> PyResult<()> {
     warn(
         py,
         &format!(
-            "detection is deprecated: 3.0 fixes nms_radius at {} and min_cluster_size at {}; on \
-             real images no other values did better",
+            "detection is deprecated: 3.0 fixes nms_radius at {} and min_cluster_size at {}; where \
+             another value finds more corners on real images, it adds false ones, or another \
+             preset finds more",
             fixed.nms_radius, fixed.min_cluster_size
         ),
     )

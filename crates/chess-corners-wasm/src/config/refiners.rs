@@ -19,7 +19,8 @@ use super::{cell, Cell};
 
 /// Window of the detector's own localizer.
 ///
-/// @deprecated 3.0 fixes the radius at 2: on real images no other value did better.
+/// @deprecated 3.0 fixes the radius at 2: where another value finds more corners on
+/// real images, it adds false ones, or another preset finds more.
 #[wasm_bindgen]
 #[derive(Clone, Debug)]
 pub struct CenterOfMassConfig {
@@ -90,7 +91,8 @@ impl SaddlePointConfig {
 
     /// Relative margin of the determinant test.
     ///
-    /// @deprecated 3.0 fixes it at 0.001: on real images no other value did better.
+    /// @deprecated 3.0 fixes it at 0.001: where another value finds more corners on
+    /// real images, it adds false ones, or another preset finds more.
     #[wasm_bindgen(getter, js_name = detMargin)]
     pub fn det_margin(&self) -> f32 {
         self.cell.borrow().det_margin
@@ -102,7 +104,8 @@ impl SaddlePointConfig {
 
     /// Largest shift from the start position, in pixels.
     ///
-    /// @deprecated 3.0 fixes it at 1.5 px: on real images no other value did better.
+    /// @deprecated 3.0 fixes it at 1.5 px: where another value finds more corners
+    /// on real images, it adds false ones, or another preset finds more.
     #[wasm_bindgen(getter, js_name = maxOffset)]
     pub fn max_offset(&self) -> f32 {
         self.cell.borrow().max_offset
@@ -114,7 +117,8 @@ impl SaddlePointConfig {
 
     /// Smallest determinant of the surface fit.
     ///
-    /// @deprecated 3.0 fixes it at 0.0001: on real images no other value did better.
+    /// @deprecated 3.0 fixes it at 0.0001: where another value finds more corners
+    /// on real images, it adds false ones, or another preset finds more.
     #[wasm_bindgen(getter, js_name = minAbsDet)]
     pub fn min_abs_det(&self) -> f32 {
         self.cell.borrow().min_abs_det

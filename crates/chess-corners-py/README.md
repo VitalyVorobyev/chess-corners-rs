@@ -24,8 +24,8 @@ if det.angles is not None:
 print(cfg)
 ```
 
-`balanced()` is for chessboard squares of 7 px and more, and ChArUco squares of
-40 px and more.
+`balanced()` is for chessboard squares of 7 px and more, PuzzleBoard squares of
+20 px and more, and ChArUco squares of 40 px and more.
 **[Which config do I need?](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-which-config-do-i-need)**
 lists the other cases: smaller squares, video, a cluttered background, missing
 corners.
@@ -76,7 +76,8 @@ Start from a preset:
 
 `chess()` has the detector's own subpixel localizer and no image refiner.
 `fast()` saves time on large images; on small ones with many corners it
-can be slower than `balanced()`. For smaller squares see
+can be slower than `balanced()`. PuzzleBoard squares below 20 px need
+`thorough()`. For smaller squares see
 [Which config do I need?](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-which-config-do-i-need)
 
 Assign to a field, or use a `with_*` method, which returns a changed copy:

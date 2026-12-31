@@ -385,15 +385,16 @@ pub extern "C" fn cc_config_fast() -> cc_config {
 }
 
 /// ChESS at full resolution: the default level, for chessboard squares of 7 px
-/// and more, ChArUco squares of 40 px and more.
+/// and more, PuzzleBoard squares of 20 px and more, ChArUco squares of 40 px
+/// and more.
 #[no_mangle]
 pub extern "C" fn cc_config_balanced() -> cc_config {
     config_preset(DetectorConfig::balanced)
 }
 
 /// ChESS at double resolution: the slowest level, for chessboard squares of
-/// 5 px and more, ChArUco squares of 20 px and more. It finds smaller squares,
-/// not better positions.
+/// 5 px and more, ChArUco squares of 20 px and more. It finds smaller squares;
+/// its positions are better only beside markers and dots, and on small squares.
 #[no_mangle]
 pub extern "C" fn cc_config_thorough() -> cc_config {
     config_preset(DetectorConfig::thorough)

@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>chess-corners-rs · Performance</title>
-<meta name="description" content="Per-image, per-stage corner-detection timing matrix for chess-corners-rs (ChESS and Radon detectors, all refiners and orientation methods), measured on public sample images." />
+<meta name="description" content="Per-image, per-stage corner-detection timing matrix for chess-corners-rs (ChESS and the deprecated Radon detector, all refiners and orientation methods), measured on public sample images." />
 <link rel="icon" type="image/svg+xml" href="../img/vv-logo.svg" />
 <style>
   :root {
@@ -98,7 +98,7 @@
   <header class="top">
     <h1>Performance</h1>
     <div class="sub">Where the milliseconds go, measured per image on the public sample frames — not generic
-      aggregates. Each frame is run as a matrix of detector configurations (ChESS and Radon, every refiner and
+      aggregates. Each frame is run as a matrix of detector configurations (ChESS and the deprecated Radon, every refiner and
       orientation method), decomposed into four stages. On corner-dense frames the per-corner orientation fit,
       not the dense response, dominates the wall-clock cost.</div>
   </header>
@@ -222,7 +222,7 @@ function renderImageCard(img) {
   if (img.overlays) {
     const toggle = el("div", "toggle");
     const bChess = el("button", "on"); bChess.textContent = "ChESS overlay";
-    const bRadon = el("button"); bRadon.textContent = "Radon overlay";
+    const bRadon = el("button"); bRadon.textContent = "Radon overlay (deprecated)";
     const fig = el("img", "preview");
     fig.src = img.overlays.chess; fig.alt = img.label + " ChESS overlay"; fig.loading = "lazy";
     bChess.onclick = () => {

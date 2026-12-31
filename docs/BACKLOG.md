@@ -20,7 +20,7 @@ Open tasks. [`ROADMAP.md`](ROADMAP.md) says which of them are next.
 
 | ID | Pri | Problem | Done when |
 |---|---|---|---|
-| ALGO-05 | P3 | With a pyramid, corners within about 14 px of the border at ½ and 28 px at ¼ are not seeded. Searching strips along the border at full resolution would gain `fast()` 0.6–2.9 points of recall on real images. | They are found, at no measurable cost for the frame. |
+| ALGO-05 | P3 | With a pyramid, corners within about 14 px of the border at ½ and 28 px at ¼ are not seeded. Searching strips along the border at full resolution would gain `fast()` 0.6–2.9 points of recall on real images (a private measurement, not in the [report](reference/real-benchmark.md)). | They are found, at no measurable cost for the frame. |
 
 ## API and bindings
 

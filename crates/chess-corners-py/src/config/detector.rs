@@ -103,7 +103,8 @@ impl DetectorConfig {
     }
 
     /// ChESS at full resolution: the default level, for chessboard squares of
-    /// 7 px and more, ChArUco squares of 40 px and more.
+    /// 7 px and more, PuzzleBoard squares of 20 px and more, ChArUco squares of
+    /// 40 px and more.
     #[classmethod]
     fn balanced(_cls: &Bound<'_, PyType>, py: Python<'_>) -> PyResult<Self> {
         Self::from_rs(py, RsDetectorConfig::balanced())
@@ -111,7 +112,8 @@ impl DetectorConfig {
 
     /// ChESS at double resolution: the slowest level, for chessboard squares of
     /// 5 px and more, ChArUco squares of 20 px and more. It finds smaller
-    /// squares, not better positions.
+    /// squares; its positions are better only beside markers and dots, and on
+    /// small squares.
     #[classmethod]
     fn thorough(_cls: &Bound<'_, PyType>, py: Python<'_>) -> PyResult<Self> {
         Self::from_rs(py, RsDetectorConfig::thorough())

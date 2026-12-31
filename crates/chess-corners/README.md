@@ -44,7 +44,8 @@ lists the common cases with one line of code each.
 
 - `DetectorConfig::fast()`, `balanced()` (the default) and `thorough()` are the
   ChESS detector at three levels, for chessboard squares of 14, 7 and 5 px and
-  more, and ChArUco squares of 80, 40 and 20 px and more.
+  more, and ChArUco squares of 80, 40 and 20 px and more. PuzzleBoard squares
+  below 20 px need `thorough()`.
 - `DetectorConfig::chess()` is ChESS at full resolution without an image
   refiner. Every other preset refines the corners with the saddle-point fit.
 - `DetectorConfig::radon()` and `DetectorConfig::radon_multiscale()` are deprecated.

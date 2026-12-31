@@ -113,7 +113,7 @@ int main() {
 
 `Config` has the same presets as the other languages: `fast()`, `balanced()`,
 `thorough()` and `chess()`. `balanced()` is for chessboard squares of 7 px and
-more, and ChArUco squares of 40 px and more;
+more, PuzzleBoard squares of 20 px and more, and ChArUco squares of 40 px and more;
 [Which config do I need?](part-02-using-the-detector.md#21-which-config-do-i-need)
 lists the other cases. Its fields are public, so a preset can be changed before
 detection:

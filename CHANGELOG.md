@@ -15,13 +15,15 @@ images as photographed. No other value of the settings below wins: where one fin
 false ones, or another preset finds still more.
 
 - The Radon detector: `radon()`, `radon_multiscale()`, the Radon strategy with its settings, the
-  `radon-sat-u32` feature and the Radon items of `chess-corners-core`. Use `thorough()`; for ChArUco squares of
-  about 8 to 14 px with `upscale` 4 and refiner radius 1. Evenly blurred ChArUco boards have no equal replacement:
+  `radon-sat-u32` feature and the Radon items of `chess-corners-core`. Use `thorough()`; for sharp ChArUco
+  squares of about 8 to 14 px, and only there, with `upscale` 4 and refiner radius 1. Evenly blurred ChArUco
+  boards have no equal replacement:
   [Replacing the Radon detector](book/src/part-02-using-the-detector.md#213-replacing-the-radon-detector).
 - Settings that become constants. Remove them from your code; the value in brackets is the one that stays:
   `nms_radius` (2), `min_cluster_size` (2), `merge_radius` (3), the pyramid's `levels` (2), `min_size` (128) and
   `refinement_radius` (3), the saddle point's `max_offset` (1.5), `det_margin` (0.001) and `min_abs_det` (0.0001),
-  `center_of_mass.radius` (2). For a pyramid, start from `fast()`.
+  `center_of_mass.radius` (2). For a pyramid, start from `fast()`; instead of
+  one level, use the single scale.
 - The broad ring, `ChessRing::Broad`, and with it the `ring` setting. On strongly blurred images lower the
   threshold to 30 instead.
 

@@ -78,8 +78,8 @@ for (let i = 0; i < corners.length; i += 7) {
 }
 ```
 
-The default is for chessboard squares of 7 px and more, and ChArUco squares of
-40 px and more.
+The default is for chessboard squares of 7 px and more, PuzzleBoard squares of
+20 px and more, and ChArUco squares of 40 px and more.
 **[Which config do I need?](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-which-config-do-i-need)**
 lists the other cases: smaller squares, video, a cluttered background, missing
 corners.
@@ -155,7 +155,7 @@ Construct one with a preset and tweak only the fields you need:
 
 `chess()` has the detector's own subpixel localizer and no image refiner.
 `fast()` saves time on large images; on small ones with many corners it can be
-slower than `balanced()`.
+slower than `balanced()`. PuzzleBoard squares below 20 px need `thorough()`.
 
 ```ts
 import init, {

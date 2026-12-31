@@ -15,21 +15,25 @@ says how to measure it), on the kind of board, and on whether the image is sharp
 Choose by all three: a wrong choice gives no error, only fewer corners or wrong
 ones.
 
-| Square | Chessboard, PuzzleBoard | ChArUco, sharp | ChArUco, blurred |
-|--------|-------------------------|----------------|------------------|
-| 40 px or more | `balanced()` | `balanced()` | `balanced()` |
-| 20 to 40 px | `balanced()` | `thorough()` | `thorough()` |
-| 14 to 20 px | `balanced()` | `thorough()`, refiner radius 1 | `thorough()`, refiner radius 1; loses corners from a blur of about σ 1 px |
-| 8 to 14 px | `balanced()` | `thorough()`, `upscale` 4, refiner radius 1 | none is good: improve the focus |
-| 5 to 8 px | `thorough()`, `threshold` 15, refiner radius 1 | none is good: move closer | none is good: move closer |
+| Square | Chessboard | PuzzleBoard | ChArUco, sharp | ChArUco, blurred |
+|--------|------------|-------------|----------------|------------------|
+| 40 px or more | `balanced()` | `balanced()` | `balanced()` | `balanced()` |
+| 20 to 40 px | `balanced()` | `balanced()` | `thorough()` | `thorough()` |
+| 14 to 20 px | `balanced()` | `thorough()` | `thorough()`, refiner radius 1 | `thorough()`, refiner radius 1; loses corners from a blur of about σ 1 px |
+| 8 to 14 px | `balanced()` | `thorough()` | `thorough()`, `upscale` 4, refiner radius 1 | none is good: improve the focus |
+| 5 to 8 px | `thorough()`, `threshold` 15, refiner radius 1 | the same as for a chessboard | none is good: move closer | none is good: move closer |
 
 - **`upscale` 4 belongs in its one cell.** On ChArUco squares of 87 px it loses 18
   points of recall against `thorough()`, on blurred boards 28 to 32 points, and on
   other sharp boards of small squares it adds 20 to 170 false corners per 100 real
   ones.
-- **Do not take a slower level for blur.** On photographs with defocus and squares of
-  20 to 80 px, `thorough()` finds 12 to 16 points fewer than `balanced()`. Squares must
-  be 10 px at a blur of σ 2.5 px and 20 px at σ 5 px.
+- **The dots of a PuzzleBoard lie close to its corners**, so small squares need
+  `thorough()`. On photographs with squares of 11 to 20 px it finds 2 points more than
+  `balanced()` with 37% less error, and adds 1.6 false corners per 100.
+- **Do not take a slower level for blur** on chessboards and PuzzleBoards, nor on ChArUco
+  squares of 40 px or more. On defocused photographs `thorough()` finds 15.5 points fewer
+  than `balanced()` on PuzzleBoard squares of 20 to 40 px, and 12.5 fewer on ChArUco
+  squares of 40 to 80 px. Chessboard squares must be 10 px at a blur of σ 2.5 px and 20 px at σ 5 px.
 - The numbers come from the [benchmark on real images](https://github.com/VitalyVorobyev/chess-corners-rs/blob/main/docs/reference/real-benchmark.md).
   [§2.1.2](#212-charuco-boards-need-larger-squares) explains the ChArUco columns and
   [§2.1.3](#213-replacing-the-radon-detector) the small squares.
@@ -38,9 +42,9 @@ Some cases need one more change:
 
 | Your case | Use | Why |
 |-----------|-----|-----|
-| Best positions, for calibration | the config of the table | A slower level is not more accurate ([§2.1.4](#214-accuracy)). |
-| Sharp PuzzleBoard or ChArUco, squares below about 40 px, with `balanced()` | `.with_refiner(ImageRefiner::saddle_point())` | It sets the refiner radius to 2, not 3. The smaller window stays clear of dots and markers: on photographs the error falls by 29 to 83%. Not for faint or blurred images, where it loses corners and accuracy. `thorough()` has radius 2 already. |
-| Real-time video | `fast()` `.without_orientation()` | Chessboard squares of 14 px or more, ChArUco 80 px; with smaller ones, `balanced().without_orientation()`. `fast()` saves time on large images only ([§2.1.1](#211-the-three-levels)). Keep the axes if you use them. Create one `Detector` and use it for every frame, so that its buffers are allocated once. |
+| Best positions, for calibration | the config of the table | On a plain chessboard a slower level is not more accurate. Beside markers and dots, and on small squares, `thorough()` is ([§2.1.4](#214-accuracy)). |
+| Sharp PuzzleBoard with squares of 20 to 40 px; or `thorough()` is too slow for smaller ones, or for sharp ChArUco squares of 20 to 40 px | `balanced()` `.with_refiner(ImageRefiner::saddle_point())` | It sets the refiner radius to 2, not 3. The smaller window stays clear of dots and markers: on photographs the error falls by 29 to 83%. Not for faint or blurred images, where it loses corners and accuracy. `thorough()` has radius 2 already. |
+| Real-time video | `fast()` `.without_orientation()` | Chessboard squares of 14 px or more, ChArUco 80 px; with smaller ones, `balanced().without_orientation()`. `fast()` does not save time on every image ([§2.1.1](#211-the-three-levels)). Keep the axes if you use them. Create one `Detector` and use it for every frame, so that its buffers are allocated once. |
 | Cluttered background | `.with_threshold(100.0)` | It costs no corners at normal contrast. If your squares are large enough, `fast()` reports still fewer false corners. |
 | It found nothing, or too little | | Follow [§2.1.5](#215-it-found-nothing). |
 | It found too many | | Follow [§2.1.6](#216-it-found-too-many). |
@@ -56,15 +60,20 @@ corners unless it says otherwise.
 
 | Level | Looks for corners at | Smallest chessboard square | Smallest ChArUco square | Run time | False corners |
 |-------|----------------------|---------------------------:|------------------------:|----------|--------------:|
-| `fast()` | half resolution | 14 px | 80 px | 0.8 times `balanced()` on many large images, 1/4 to 1/2 on some; up to 1.4 times on small images with many corners | 90 |
+| `fast()` | half resolution | 14 px | 80 px | 0.7 times `balanced()` at 1024×576, 0.8 at 2048×1536 | 90 |
 | `balanced()` (default) | full resolution | 7 px | 40 px | the reference | 1200 |
-| `thorough()` | double resolution | 5 px | 20 px | 2–8 times `balanced()` | 5200 |
+| `thorough()` | double resolution | 5 px | 20 px | 5–8 times `balanced()` | 5200 |
 
 At these chessboard sizes a level finds at least 99% of the corners of every
 board tested (aligned, rotated and sheared), sharp or under a Gaussian blur of
 σ 1.5 px; at σ 2.5 px the sizes are 14, 10 and 8 px. False corners are counted
 per megapixel of a busy texture without a board. They compare the levels and do
 not predict your scene.
+
+The run times are ratios from [§9.8](part-09-benchmarks.md#98-whole-pipeline-run-time),
+measured on three sample images. The levels do the same work on each corner they
+find, so `fast()` gains most where the image is large and the corners are few. On small
+photographs with many corners it took up to 1.4 times as long as `balanced()`.
 
 **Measuring your squares.** Open the image with the smallest board at its
 original resolution. Count the pixels between two neighbouring corners where
@@ -140,7 +149,7 @@ the eighth with the settings below. What to use instead depends on the board:
 | Chessboard, PuzzleBoard | `thorough()`. For squares below about 8 px also `threshold` 15 and refiner radius 1. On PuzzleBoard squares of 5 px, `radon()` finds 82% of the corners, `thorough()` 60%, and 94% with these two settings. |
 | Sharp ChArUco, squares of about 8 to 14 px | `thorough()` with `upscale` 4 and refiner radius 1 ([code](#212-charuco-boards-need-larger-squares)). At 11 px both find 99% of the corners; `radon()` adds 16 false corners per 100, this config 1.4. It returns more corners inside the markers, though. Use it nowhere else: it adds false corners and loses blurred ones. |
 | Evenly blurred ChArUco without white insets | **Nothing equal**, see below. |
-| Any, with `radon_multiscale()` | `thorough()`, about as fast at 12 megapixels. |
+| Any, with `radon_multiscale()` | `thorough()`, about as fast: 26.0 against 27.7 ms on the 2048×1536 sample image ([release 2.3.0](https://github.com/VitalyVorobyev/chess-corners-rs/blob/v2.3.0/README.md#performance)). |
 
 **Where you lose corners.** On evenly blurred ChArUco boards without white squares
 printed inside the black ones, `radon()` finds 2 to 18 points more than
@@ -170,7 +179,15 @@ axis. What changes that:
 - **Contrast.** With 40 gray levels between dark and light and noise of σ 5, the
   error is about 0.13 px for every level.
 
-Better focus and light improve a calibration; a slower level does not.
+- **Markers, dots and small squares.** On sharp photographs `thorough()` has 28 to 85%
+  less error than `balanced()` on ChArUco squares of 11 to 40 px and PuzzleBoard squares of
+  11 to 20 px. The reason is its smaller refiner window, which stays clear of what lies next
+  to the corner. `balanced()` with a refiner radius of 2 gains as much on the corners
+  that it finds.
+
+So on a plain chessboard better focus and light improve a calibration, and a slower
+level does not. On the blurred ChArUco boards of the benchmark, with squares of 40 to
+80 px, `thorough()` even has 45% more error.
 
 ### 2.1.5 It found nothing
 
@@ -183,7 +200,8 @@ these steps in order:
    Scale 16-bit images so that they use the whole range from 0 to 255.
 3. **Measure the squares** and compare them with the tables. If they are too
    small, change the config as the table in [§2.1](#21-which-config-do-i-need) says.
-4. **If the squares are large but blurred**, use `balanced()`, not `thorough()`.
+4. **If the squares are blurred**, use `balanced()`, not `thorough()`, wherever the
+   table does not ask for `thorough()`.
    Then improve the focus.
 5. **If dark and light differ by about 40 gray levels or less**, lower
    `threshold`: to `30` for `balanced()` and `fast()`, and below `30` for
@@ -299,7 +317,8 @@ All other fields are the same in every preset, except that `thorough()` sets
 | `strategy.chess.on_refiner_reject` (`with_chess`) | `Drop` | Whether a corner the refiner rejects is dropped or keeps its center-of-mass position. | No |
 
 **Deprecated.** These settings work until 3.0, which fixes them at the values of the
-presets. On real images no other value did better, so leave them alone:
+presets. Leave them alone: where another value finds more corners on real images, it adds
+false ones, or another preset finds more.
 
 | Field | 3.0 fixes it at | Meaning |
 |-------|-----------------|---------|

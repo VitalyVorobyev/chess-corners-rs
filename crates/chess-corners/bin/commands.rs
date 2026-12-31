@@ -87,6 +87,7 @@ impl ConfigFile {
             output_png: self.output_png,
             log_level: self.log_level,
             detector,
+            implied_levels: false,
         })
     }
 }
@@ -103,6 +104,9 @@ pub struct DetectionConfig {
     )]
     pub log_level: Option<String>,
     pub detector: DetectorConfig,
+    /// `--pyramid-min-size` or `--refinement-radius` switched the pyramid on,
+    /// so nobody chose its number of levels.
+    pub implied_levels: bool,
 }
 
 /// CLI overrides applied on top of the detector configuration the JSON file or
@@ -182,14 +186,15 @@ const REPLACING_RADON: &str = "https://vitalyvorobyev.github.io/chess-corners-rs
 fn no_longer_constant<T: PartialEq + Display>(name: &str, value: T, constant: T) -> Option<String> {
     (value != constant).then(|| {
         format!(
-            "the \"{name}\" setting is deprecated: 3.0 fixes it at {constant}. On real images no \
-             other value did better"
+            "the \"{name}\" setting is deprecated: 3.0 fixes it at {constant}. Where another value \
+             finds more corners on real images, it adds false ones, or another preset finds more"
         )
     })
 }
 
 /// What to tell a user whose config relies on something deprecated.
-fn deprecation_warnings(cfg: &DetectorConfig) -> Vec<String> {
+/// `implied_levels` is [`DetectionConfig::implied_levels`].
+fn deprecation_warnings(cfg: &DetectorConfig, implied_levels: bool) -> Vec<String> {
     let mut warnings = Vec::new();
     if cfg.uncertainty != Uncertainty::Off {
         warnings.push(
@@ -218,13 +223,28 @@ fn deprecation_warnings(cfg: &DetectorConfig) -> Vec<String> {
         },
     ) = (cfg.multiscale, fixed.multiscale)
     {
-        warnings.extend(no_longer_constant("levels", levels, l));
-        warnings.extend(no_longer_constant("min_size", min_size, m));
-        warnings.extend(no_longer_constant(
-            "refinement_radius",
-            refinement_radius,
-            r,
-        ));
+        if implied_levels {
+            warnings.push(
+                "--pyramid-min-size and --refinement-radius are deprecated, and here they switch \
+                 a pyramid on: use `--level fast` for a pyramid, or leave them out"
+                    .to_string(),
+            );
+        } else if levels == 1 {
+            warnings.push(
+                "a pyramid with \"levels\" 1 is deprecated: for a single scale write \
+                 \"multiscale\": \"single_scale\" in the config file, or leave out \
+                 --pyramid-levels and `--level fast`"
+                    .to_string(),
+            );
+        } else {
+            warnings.extend(no_longer_constant("levels", levels, l));
+            warnings.extend(no_longer_constant("min_size", min_size, m));
+            warnings.extend(no_longer_constant(
+                "refinement_radius",
+                refinement_radius,
+                r,
+            ));
+        }
     }
     if let Some(ImageRefiner::SaddlePoint(own)) = cfg.refiner {
         let fixed = SaddlePointConfig::default();
@@ -275,7 +295,7 @@ fn deprecation_warnings(cfg: &DetectorConfig) -> Vec<String> {
 /// stage did.
 pub fn run_detection(cfg: DetectionConfig, report: bool) -> Result<()> {
     let mut detector = Detector::new(cfg.detector).context("invalid detector config")?;
-    for warning in deprecation_warnings(&cfg.detector) {
+    for warning in deprecation_warnings(&cfg.detector, cfg.implied_levels) {
         // Not through the logger: `log_level` could hide it.
         eprintln!("warning: {warning}");
     }
@@ -378,6 +398,7 @@ pub fn apply_overrides(cfg: &mut DetectionConfig, overrides: DetectionOverrides)
     if pyramid_levels.is_some() || pyramid_min_size.is_some() || refinement_radius.is_some() {
         if cfg.detector.multiscale == MultiscaleConfig::SingleScale {
             cfg.detector.multiscale = MultiscaleConfig::pyramid_default();
+            cfg.implied_levels = pyramid_levels.is_none();
         }
         if let MultiscaleConfig::Pyramid {
             levels,
@@ -495,6 +516,7 @@ mod tests {
             output_png: None,
             log_level: None,
             detector,
+            implied_levels: false,
         }
     }
 
@@ -534,6 +556,7 @@ mod tests {
             output_png: None,
             log_level: None,
             detector: DetectorConfig::chess(),
+            implied_levels: false,
         };
         apply_overrides(
             &mut cfg,
@@ -579,6 +602,7 @@ mod tests {
             output_png: None,
             log_level: None,
             detector,
+            implied_levels: false,
         }
     }
 
@@ -619,6 +643,7 @@ mod tests {
                 output_png: Some(dir.join(format!("{name}.png"))),
                 log_level: None,
                 detector,
+                implied_levels: false,
             },
             true,
         )?;
@@ -675,14 +700,55 @@ mod tests {
         .unwrap();
         assert_ne!(algorithm_only, DetectorConfig::default());
         for detector in [cfg.detector, algorithm_only] {
-            assert_eq!(deprecation_warnings(&detector), [""; 0]);
+            assert_eq!(deprecation_warnings(&detector, false), [""; 0]);
         }
     }
 
     #[test]
     fn a_config_that_repeats_the_constants_does_not_warn() {
         for (_, preset) in LEVELS {
-            assert_eq!(deprecation_warnings(&preset()), [""; 0]);
+            assert_eq!(deprecation_warnings(&preset(), false), [""; 0]);
+        }
+    }
+
+    #[test]
+    fn one_level_is_sent_to_a_single_scale() {
+        let json = r#"{"image": "a.png", "detector": {"multiscale":
+            {"pyramid": {"levels": 1, "min_size": 64, "refinement_radius": 4}}}}"#;
+        let from_file = config_file(json).resolve(None).unwrap();
+        let mut from_flag = config_file(r#"{"image": "a.png"}"#).resolve(None).unwrap();
+        apply_overrides(
+            &mut from_flag,
+            DetectionOverrides {
+                pyramid_levels: Some(1),
+                ..empty_overrides()
+            },
+        );
+        for cfg in [from_file, from_flag] {
+            let warnings = deprecation_warnings(&cfg.detector, cfg.implied_levels);
+            assert_eq!(warnings.len(), 1, "{warnings:?}");
+            assert!(warnings[0].contains("single_scale"), "{warnings:?}");
+        }
+    }
+
+    #[test]
+    fn pyramid_flags_do_not_warn_about_levels_nobody_set() {
+        for flags in [
+            DetectionOverrides {
+                pyramid_min_size: Some(64),
+                ..empty_overrides()
+            },
+            DetectionOverrides {
+                refinement_radius: Some(3),
+                ..empty_overrides()
+            },
+        ] {
+            let mut cfg = config_file(r#"{"image": "a.png"}"#).resolve(None).unwrap();
+            apply_overrides(&mut cfg, flags);
+            let warnings = deprecation_warnings(&cfg.detector, cfg.implied_levels);
+            assert_eq!(warnings.len(), 1, "{warnings:?}");
+            assert!(!warnings[0].contains("levels"), "{warnings:?}");
+            assert!(warnings[0].contains("--level fast"), "{warnings:?}");
         }
     }
 
@@ -714,7 +780,7 @@ mod tests {
         ] {
             let json = format!(r#"{{"image": "a.png", "detector": {{{detector}}}}}"#);
             let cfg = config_file(&json).resolve(None).unwrap();
-            let warnings = deprecation_warnings(&cfg.detector);
+            let warnings = deprecation_warnings(&cfg.detector, cfg.implied_levels);
             assert_eq!(warnings.len(), needles.len(), "{warnings:?}");
             for (warning, needle) in warnings.iter().zip(needles) {
                 assert!(warning.contains(needle), "{warning}");

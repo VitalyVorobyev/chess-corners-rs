@@ -120,7 +120,8 @@ impl DetectorConfig {
     }
 
     /// ChESS at full resolution: the default level, for chessboard squares of
-    /// 7 px and more, ChArUco squares of 40 px and more.
+    /// 7 px and more, PuzzleBoard squares of 20 px and more, ChArUco squares of
+    /// 40 px and more.
     /// JS: `DetectorConfig.balanced()`.
     pub fn balanced() -> Self {
         Self::from_value(RsDetectorConfig::balanced())
@@ -128,7 +129,8 @@ impl DetectorConfig {
 
     /// ChESS at double resolution: the slowest level, for chessboard squares of
     /// 5 px and more, ChArUco squares of 20 px and more. It finds smaller
-    /// squares, not better positions.
+    /// squares; its positions are better only beside markers and dots, and on
+    /// small squares.
     /// JS: `DetectorConfig.thorough()`.
     pub fn thorough() -> Self {
         Self::from_value(RsDetectorConfig::thorough())
@@ -256,7 +258,8 @@ impl DetectorConfig {
     /// Return a copy of this config with the merge radius replaced.
     /// JS: `cfg.withMergeRadius(5.0)`.
     ///
-    /// @deprecated 3.0 fixes it at 3 px: on real images no other value did better.
+    /// @deprecated 3.0 fixes it at 3 px: where another value finds more corners on
+    /// real images, it adds false ones, or another preset finds more.
     #[wasm_bindgen(js_name = withMergeRadius)]
     pub fn with_merge_radius(&self, radius: f32) -> Self {
         let mut out = self.deep_clone();
@@ -423,8 +426,9 @@ impl DetectorConfig {
     /// Unknown keys throw `Error("unexpected option: '<key>'")`.
     /// JS: `cfg.withDetection({ nmsRadius: 4, minClusterSize: 2 })`.
     ///
-    /// @deprecated 3.0 fixes `nmsRadius` and `minClusterSize` at 2: on real images no
-    /// other values did better.
+    /// @deprecated 3.0 fixes `nmsRadius` and `minClusterSize` at 2: where another
+    /// value finds more corners on real images, it adds false ones, or another
+    /// preset finds more.
     #[wasm_bindgen(js_name = withDetection)]
     pub fn with_detection(&self, opts: &js_sys::Object) -> Result<DetectorConfig, JsValue> {
         let out = self.deep_clone();
@@ -480,8 +484,9 @@ impl DetectorConfig {
     /// the same cells as the parent; edits propagate without a
     /// round-trip.
     ///
-    /// @deprecated 3.0 fixes `nmsRadius` and `minClusterSize` at 2: on real images no
-    /// other values did better.
+    /// @deprecated 3.0 fixes `nmsRadius` and `minClusterSize` at 2: where another
+    /// value finds more corners on real images, it adds false ones, or another
+    /// preset finds more.
     #[wasm_bindgen(getter)]
     pub fn detection(&self) -> DetectionParams {
         self.detection.clone()
@@ -524,7 +529,8 @@ impl DetectorConfig {
 
     /// Duplicate-suppression radius in pixels.
     ///
-    /// @deprecated 3.0 fixes it at 3 px: on real images no other value did better.
+    /// @deprecated 3.0 fixes it at 3 px: where another value finds more corners on
+    /// real images, it adds false ones, or another preset finds more.
     #[wasm_bindgen(getter, js_name = mergeRadius)]
     pub fn merge_radius(&self) -> f32 {
         *self.merge_radius.borrow()

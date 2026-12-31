@@ -82,7 +82,7 @@ pub struct SaddlePointConfig {
     /// Advanced tuning.
     #[deprecated(
         since = "2.4.0",
-        note = "3.0 fixes it at 0.001: on real images no other value did better"
+        note = "3.0 fixes it at 0.001: where another value finds more corners on real images, it adds false ones, or another preset finds more"
     )]
     #[cfg_attr(feature = "schemars", schemars(range(min = 0.0)))]
     pub det_margin: f32,
@@ -93,7 +93,7 @@ pub struct SaddlePointConfig {
     /// Advanced tuning.
     #[deprecated(
         since = "2.4.0",
-        note = "3.0 fixes it at 1.5 px: on real images no other value did better"
+        note = "3.0 fixes it at 1.5 px: where another value finds more corners on real images, it adds false ones, or another preset finds more"
     )]
     #[cfg_attr(feature = "schemars", schemars(range(min = 0.0)))]
     #[cfg_attr(feature = "schemars", schemars(extend("x-unit" = "px")))]
@@ -105,7 +105,7 @@ pub struct SaddlePointConfig {
     /// Advanced tuning.
     #[deprecated(
         since = "2.4.0",
-        note = "3.0 fixes it at 0.0001: on real images no other value did better"
+        note = "3.0 fixes it at 0.0001: where another value finds more corners on real images, it adds false ones, or another preset finds more"
     )]
     #[cfg_attr(feature = "schemars", schemars(range(min = 0.0)))]
     pub min_abs_det: f32,
