@@ -68,6 +68,20 @@ of 19 synthetic conditions and on all four real sets. The exception is strong sh
 Evidence: [re-centring](reference/refiner-accuracy.md#re-centring),
 [other optics and real images](reference/refiner-accuracy.md#other-optics-and-real-images). [UQ-07, UQ-22, UQ-23]
 
+### The saddle point's radius stays 3 in `fast()` and `balanced()`
+By judgement, against the rule of the benchmark. On sharp real images with squares of 11 to 40 px, radius 2
+lowers the error by 29–84%, but on plain sharp boards both give 0.014 px: the gain comes from markers, dots and
+small squares next to the corner, which a window of 7×7 pixels reaches. The smaller window pays on blurred and
+faint images: +45–48% error on the real blurred ChArUco, and on synthetic boards with noise σ 5 a recall of 97.3%
+instead of 99.6% at a contrast of 40 gray levels and 67% instead of 76% at 20. A default has to hold up on
+images nobody has looked at; the [book](../book/src/part-02-using-the-detector.md#21-which-config-do-i-need) says
+when to set 2.
+The corners are lost because the first fit on the smaller window is noisier and lands beyond `max_offset`, 1.5 px.
+Reopens with a larger or radius-dependent `max_offset`, tested on real images at radius 2. On the synthetic boards
+2.5 px finds 99.6% and 74.6% of those corners, but `small.png` then returns 114 corners inside markers instead of 32.
+`max_offset` still becomes a constant: 3.0 can choose its value without a change of the API.
+Evidence: [refiner and radius](reference/real-benchmark.md#refiner-and-radius). [UQ-51]
+
 ### The default ChESS threshold is 60; `thorough()` and `chess()` keep 30
 At 30, `balanced()` returned three false corners on `mid.png`, which has 77: paper and
 board-edge texture. At 60 it returns the 77 and 45% fewer corners on texture. The cost is faint

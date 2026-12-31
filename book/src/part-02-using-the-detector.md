@@ -39,6 +39,7 @@ Some cases need one more change:
 | Your case | Use | Why |
 |-----------|-----|-----|
 | Best positions, for calibration | the config of the table | A slower level is not more accurate ([§2.1.4](#214-accuracy)). |
+| Sharp PuzzleBoard or ChArUco, squares below about 40 px, with `balanced()` | `.with_refiner(ImageRefiner::saddle_point())` | It sets the refiner radius to 2, not 3. The smaller window stays clear of dots and markers: on photographs the error falls by 29 to 83%. Not for faint or blurred images, where it loses corners and accuracy. `thorough()` has radius 2 already. |
 | Real-time video | `fast()` `.without_orientation()` | Chessboard squares of 14 px or more, ChArUco 80 px; with smaller ones, `balanced().without_orientation()`. `fast()` saves time on large images only ([§2.1.1](#211-the-three-levels)). Keep the axes if you use them. Create one `Detector` and use it for every frame, so that its buffers are allocated once. |
 | Cluttered background | `.with_threshold(100.0)` | It costs no corners at normal contrast. If your squares are large enough, `fast()` reports still fewer false corners. |
 | It found nothing, or too little | | Follow [§2.1.5](#215-it-found-nothing). |
@@ -292,7 +293,7 @@ All other fields are the same in every preset, except that `thorough()` sets
 |-------|---------------|---------|------------|
 | `threshold` | absolute response, 60 | A candidate must exceed it. Higher gives fewer corners. | Yes |
 | `upscale` | factor 2, 3 or 4 | Search on an enlarged copy. A factor above 2 loses blurred corners. | 4 for small ChArUco squares only ([§2.1](#21-which-config-do-i-need)) |
-| `refiner` | saddle point, `radius` 3 px of the input image | Refines each corner on the image. `None` keeps the detector's own position. | `radius` 1 for small squares, 5 for defocused images ([§2.1.4](#214-accuracy)) |
+| `refiner` | saddle point, `radius` 3 px of the input image | Refines each corner on the image. `None` keeps the detector's own position. | `radius` 2 for sharp PuzzleBoards and ChArUco boards with squares below about 40 px ([§2.1](#21-which-config-do-i-need)), 1 for small ChArUco squares ([§2.1.2](#212-charuco-boards-need-larger-squares)), 5 for defocused images ([§2.1.4](#214-accuracy)) |
 | `orientation_method` | `RingFit` | How the two axes are fitted. `without_orientation()` skips the fit. | `RingFit` to find a board, `DiskFit` when you use the angles themselves, off if you do not use the axes ([Part VI](part-06-orientation-methods.md#65-choosing-a-method)) |
 | `multiscale` | off | Search on a half-resolution copy, then refine on the image. | Through a preset: `fast()` has it on |
 | `strategy.chess.on_refiner_reject` (`with_chess`) | `Drop` | Whether a corner the refiner rejects is dropped or keeps its center-of-mass position. | No |
