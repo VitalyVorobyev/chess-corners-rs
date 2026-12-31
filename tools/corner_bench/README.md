@@ -2,9 +2,14 @@
 
 Measures how well a `DetectorConfig` finds and locates corners on real images of calibration
 targets. Synthetic images are exact but kind; these are not, so the difficulty is to know where the
-corners really are. The images stay outside the repository: a manifest names them.
+corners really are. The images stay outside the repository: a manifest names them. What came out for
+the presets and settings is in [real-benchmark](../../docs/reference/real-benchmark.md).
 
 ## Run it
+
+For your own data you need images of a ChArUco board or PuzzleBoard and a [manifest](#manifest). With
+fewer than five poses every difference is only a hint. Best add a rig file from another target, a second run of the same poses (for
+`scatter`), and images without any chessboard, whose detections are all false.
 
 ```bash
 cd tools/corner_bench
@@ -32,6 +37,14 @@ $BENCH time $M my_configs.json $OUT 15 rig-puzzle-a && uv run score.py $M $OUT t
 `detect` skips what is stored for the same binary, config, target and images. After a rebuild
 everything is run again, and the scorer refuses to compare detections of two builds, or a name that
 stands for two configs. It also refuses a reference that was made from other inputs or other code.
+
+**Memory.** `detect` holds one image per thread, and the corners of one config for these images. The
+rest is on disk, so more configs or images do not need more. A run that is stopped leaves `.part`
+files, which nothing reads; start it again and it continues with the configs that are not complete.
+What a thread needs depends on the detector. On images of 3 and 12 megapixels, `radon()` takes about
+1 and 4 GB, `thorough()` 0.13 and 0.5 GB, and with `upscale` 4 0.5 and 1.9 GB. Set
+`RAYON_NUM_THREADS` so that this fits. The scorer loads all configs of a command: compare a few at a
+time.
 
 The runner is not part of the repository's workspace: it takes calib-targets from crates.io and
 replaces the chess-corners it depends on with this checkout. It does not compile if the version no
@@ -119,7 +132,8 @@ reliable, and the difference is marked as a hint.
 }]}
 ```
 
-Unknown keys are an error.
+Unknown keys are an error. `cell`, `cover_mm`, `fit_window`, `cameras` and `scales` may be left out; without
+`poses`, every capture has its own.
 
 - `cell`: captures that are scored together. `poses`: captures with the same value and `view` show the
   board in the same pose. `role`: free text to select by, as in `rig-puzzle/tuning`.

@@ -9,13 +9,16 @@
 //! ```
 //!
 //! `detect` skips an output whose key (this binary, config, variant, manifest
-//! entry, image sizes and dates) has not changed. `--set` runs a variant that
-//! the detector reads from an environment variable; `+VALUE` is added to the
-//! names of the configs. Formats: `../README.md`.
+//! entry, image sizes and dates) has not changed. A file under its final name is
+//! complete: a run that is stopped leaves `.part` files, which the next one starts
+//! again. `--set` runs a variant that the detector reads from an environment
+//! variable; `+VALUE` is added to the names of the configs. Formats: `../README.md`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
+use std::fs::{File, OpenOptions};
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::io::{BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -275,6 +278,56 @@ fn write(path: &Path, value: &Value) -> Result<()> {
     Ok(std::fs::rename(part, path)?)
 }
 
+/// The key of a stored output. A cut-off file does not parse, so it has none.
+fn stored_key(path: &Path) -> Option<String> {
+    #[derive(Deserialize)]
+    struct Stored {
+        key: String,
+    }
+    let file = BufReader::new(File::open(path).ok()?);
+    Some(serde_json::from_reader::<_, Stored>(file).ok()?.key)
+}
+
+/// An output that grows image by image beside its place, and moves there when it is complete.
+struct Output<'a> {
+    config: &'a Named,
+    path: PathBuf,
+    part: PathBuf,
+    /// What follows the last image.
+    tail: String,
+}
+
+impl<'a> Output<'a> {
+    /// `frame` is the whole output with an empty list of images. Its keys stay in this order,
+    /// because `sources` in `reference.py` hashes the bytes from `images` to `key`.
+    fn begin(config: &'a Named, path: PathBuf, frame: &Value) -> Result<Self> {
+        std::fs::create_dir_all(path.parent().expect("has a parent"))?;
+        let part = path.with_extension("part");
+        let frame = frame.to_string();
+        let at = frame.find(r#""images":[]"#).expect("has images") + r#""images":["#.len();
+        std::fs::write(&part, &frame[..at])?;
+        let tail = frame[at..].to_owned();
+        Ok(Self {
+            config,
+            path,
+            part,
+            tail,
+        })
+    }
+
+    /// Opened for each call: a file per config would exceed the limit of open files.
+    fn append(&self, bytes: &[u8]) -> Result<()> {
+        let mut file = OpenOptions::new().append(true).open(&self.part)?;
+        Ok(file.write_all(bytes)?)
+    }
+
+    fn finish(&self) -> Result<()> {
+        self.append(self.tail.as_bytes())?;
+        Ok(std::fs::rename(&self.part, &self.path)?)
+    }
+}
+
+/// Holds one image per thread and their results for one config at a time.
 fn detect(captures: &[Capture], configs: &[Named], variant: &str, out: &Path) -> Result<()> {
     let binary = hash(std::fs::read(std::env::current_exe()?)?);
     for capture in captures {
@@ -285,7 +338,7 @@ fn detect(captures: &[Capture], configs: &[Named], variant: &str, out: &Path) ->
             files.push((meta.len(), meta.modified()?));
         }
         for &scale in &capture.scales {
-            // The key of each config whose stored output is missing or old.
+            // The configs whose stored output is missing or old.
             let mut todo = Vec::new();
             for c in configs {
                 let config = serde_json::to_string(&c.config)?;
@@ -299,33 +352,40 @@ fn detect(captures: &[Capture], configs: &[Named], variant: &str, out: &Path) ->
                     scale,
                 ));
                 let path = out.join(format!("raw/{}@{scale}/{}.json", capture.id, c.name));
-                let old: Option<Value> = std::fs::read(&path)
-                    .ok()
-                    .and_then(|b| serde_json::from_slice(&b).ok());
-                if old.is_none_or(|v| v["key"] != json!(key)) {
-                    todo.push((c, key, path));
+                if stored_key(&path).as_ref() != Some(&key) {
+                    let output = Output::begin(
+                        c,
+                        path,
+                        &json!({"key": key, "binary": binary, "capture": capture.id, "scale": scale,
+                                "name": c.name, "config": c.config, "variant": variant, "images": []}),
+                    )?;
+                    todo.push(output);
                 }
             }
-            let rows: Vec<Vec<Value>> = capture
-                .images
-                .par_iter()
-                .map(|e| -> Result<Vec<Value>> {
-                    if todo.is_empty() {
-                        return Ok(Vec::new());
-                    }
-                    let image = load(&folder, e, scale)?;
-                    todo.iter()
-                        .map(|(c, ..)| run_image(&image, e, &capture.target, c))
-                        .collect()
-                })
-                .collect::<Result<_>>()?;
-            for (i, (c, key, path)) in todo.iter().enumerate() {
-                let images: Vec<&Value> = rows.iter().map(|r| &r[i]).collect();
-                write(
-                    path,
-                    &json!({"key": key, "binary": binary, "capture": capture.id, "scale": scale,
-                            "name": c.name, "config": c.config, "variant": variant, "images": images}),
-                )?;
+            let batch = rayon::current_num_threads();
+            for (b, entries) in capture.images.chunks(batch).enumerate() {
+                if todo.is_empty() {
+                    break;
+                }
+                let images: Vec<GrayImage> = entries
+                    .par_iter()
+                    .map(|e| load(&folder, e, scale))
+                    .collect::<Result<_>>()?;
+                for output in &todo {
+                    let rows: Vec<Vec<u8>> = images
+                        .par_iter()
+                        .zip(entries)
+                        .map(|(image, e)| {
+                            let row = run_image(image, e, &capture.target, output.config)?;
+                            Ok(serde_json::to_vec(&row)?)
+                        })
+                        .collect::<Result<_>>()?;
+                    let comma: &[u8] = if b == 0 { b"" } else { b"," };
+                    output.append(&[comma, &rows.join(&b',')].concat())?;
+                }
+            }
+            for output in &todo {
+                output.finish()?;
             }
             let (new, all) = (todo.len(), configs.len());
             println!("{}@{scale}: {new} of {all} configs run", capture.id);
