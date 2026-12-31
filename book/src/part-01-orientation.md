@@ -163,7 +163,7 @@ at the same site:
 
 ```toml
 [dependencies]
-chess-corners = "2.3"
+chess-corners = "2.4"
 image = { version = "0.25", features = ["png", "jpeg"] }  # pick the formats your code decodes
 ```
 
