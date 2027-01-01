@@ -1,8 +1,7 @@
 # Design of 3.0
 
-A proposal. What goes is deprecated in 2.x; the new shape is not implemented, and a point
-marked *check* depends on a measurement that is still to be made. 3.0 adds no features. It makes the library
-smaller and makes wrong configurations impossible to write.
+A proposal. What goes is deprecated in 2.x; the new shape is not implemented. 3.0 adds no
+features. It makes the library smaller and makes wrong configurations impossible to write.
 
 ## The config
 
@@ -24,7 +23,12 @@ The presets `fast`, `balanced` and `thorough` keep their names. `chess()` goes; 
 **One setting for the search scale.** `multiscale` and `upscale` say at which resolution
 the detector searches: half, full or double. As two fields they can ask for an enlarged
 copy that is then reduced again.
-*Check:* no case measured so far is better with both.
+On real images the two together never find more corners than the better one alone, or place
+them better, and on squares of 22 px they lose 10 points of recall against `upscale` alone.
+They return fewer false corners, but so does `upscale` with a higher threshold. By the letter
+of the rule one set of images still speaks for both, at 43 px: at equal recall they return 1
+false corner in the whole set, and `upscale` at threshold 100 returns 2. That does not
+justify a fourth variant.
 
 **The refiner radius has no default of its own.** `SaddlePointConfig::default()` has
 radius 2, while the default config uses 3. In 3.0 a preset or the caller gives it.
@@ -44,7 +48,7 @@ The [benchmark on real images](reference/real-benchmark.md#verdicts) made the ch
 | `ring` | The broad ring brings more false corners than corners | Removed |
 | `nms_radius`, `min_cluster_size`, `merge_radius` | No other value wins | 2, 2, 3 px |
 | `multiscale`: `levels`, `min_size`, `refinement_radius` | No other value wins | 2, 128, 3 |
-| `refiner`: `max_offset`, `det_margin`, `min_abs_det` | No other value passes | 1.5 px at the default radius, 0.001, 0.0001. Whether the 1.5 px grow with the radius is [open](BACKLOG.md#accuracy) [UQ-51] |
+| `refiner`: `max_offset`, `det_margin`, `min_abs_det` | No other value passes | [1.5 px at every radius](DECISIONS.md#the-saddle-points-radius-stays-3-in-fast-and-balanced), 0.001, 0.0001 |
 | `center_of_mass.radius` | No other value passes | 2 |
 
 `threshold`, `upscale` 3 and 4, `on_refiner_reject` and both orientation methods stay by
