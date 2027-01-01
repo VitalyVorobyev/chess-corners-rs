@@ -4,12 +4,8 @@
 //! A refiner's position error has two parts. *Bias* is the deterministic
 //! error of the noise-free estimate (the model does not match the corner,
 //! the window is asymmetric about it). *Precision* is the scatter that pixel
-//! noise adds around that biased estimate. A noise-only covariance (the
-//! saddle-point refiner's `noise_covariance_per_unit_variance()`) describes the
-//! second part only. This sweep measures both, per refiner and condition,
-//! and checks the predicted saddle-point σ against the scatter about the
-//! per-phase mean (`z_prec`) and against the truth (`z_total`), and the
-//! constant model-error floor that brings the latter to the former.
+//! noise adds around that biased estimate. This sweep measures both, per
+//! refiner and condition.
 //!
 //! Fixtures are [`optical_chessboard`] boards (Gaussian lens blur, then
 //! exact integration over each pixel, so the corner sits exactly on the
@@ -58,12 +54,6 @@ const CELLS: [usize; 3] = [5, 8, 12];
 const CONTRASTS: [(u8, u8); 2] = [(40, 200), (90, 150)];
 /// `(name, angle between the lattice axes in degrees)`.
 const GEOMETRIES: [(&str, f32); 2] = [("axis", 90.0), ("skew60", 60.0)];
-/// Candidate model-error floors `f` (px per axis): σ̂₀² is also evaluated
-/// with `Σ + f²·I` to find the floor that absorbs the residual bias.
-const FLOORS: [f64; 9] = [0.002, 0.003, 0.005, 0.0075, 0.01, 0.015, 0.02, 0.03, 0.05];
-/// Variance of the 8-bit rounding applied after every degradation.
-const QUANT_VAR: f64 = 1.0 / 12.0;
-
 /// Signal-dependent noise variance `a + b·I`: `b = 8/255` puts 1 gray
 /// level² at black and 9 at white (`SD1`); `SD4` is four times that.
 const SD_SLOPE: f32 = 8.0 / 255.0;
@@ -94,12 +84,6 @@ impl Noise {
     fn is_zero(self) -> bool {
         matches!(self, Noise::White(s) if s <= 0.0)
     }
-    fn label(self) -> String {
-        match self {
-            Noise::White(s) => format!("white {s}"),
-            Noise::Signal { a, .. } => format!("sd{a}"),
-        }
-    }
     fn json(self) -> Value {
         match self {
             Noise::White(s) => json!({ "kind": "white", "sigma": s }),
@@ -112,28 +96,9 @@ impl Noise {
             Noise::Signal { a, b } => add_signal_dependent_noise(img, a, b, seed),
         }
     }
-    /// True per-pixel noise variance (gray levels²) for the saddle-point
-    /// prediction: white noise plus rounding, or for signal-dependent noise
-    /// the mean of `a + b·I` over the 5×5 fit patch of the clean image.
-    fn patch_variance(self, clean: &[u8], seed: (i32, i32)) -> f64 {
-        match self {
-            Noise::White(s) => f64::from(s * s) + QUANT_VAR,
-            Noise::Signal { a, b } => {
-                let mut sum = 0.0;
-                for dy in -2..=2 {
-                    for dx in -2..=2 {
-                        let i = clean[(seed.1 + dy) as usize * SIZE + (seed.0 + dx) as usize];
-                        sum += f64::from((a + b * f32::from(i)).max(0.0));
-                    }
-                }
-                sum / 25.0 + QUANT_VAR
-            }
-        }
-    }
 }
 
 const REFINERS: [&str; 2] = ["CenterOfMass", "SaddlePoint"];
-const SADDLE: usize = 1;
 
 /// One clean fixture: everything but the phase and the noise.
 #[derive(Clone, Copy, Debug)]
@@ -162,35 +127,11 @@ struct PhaseStats {
     sum_sq_err: f64,
     /// Σ |e|.
     sum_abs_err: f64,
-    z: Option<ZStats>,
-}
-
-/// Saddle-point prediction checks at one phase. `σ_pred` is
-/// `sqrt(v · noise_covariance_per_unit_variance())` with `v` the true per-pixel
-/// noise variance.
-#[derive(Clone, Debug, Default)]
-struct ZStats {
-    /// Σ ((e − bias)/σ_pred)² per axis.
-    zp2: [f64; 2],
-    /// Σ (e/σ_pred)² per axis.
-    zt2: [f64; 2],
-    /// Σ (e − bias)ᵀ Σ⁻¹ (e − bias).
-    chi_prec: f64,
-    /// Σ eᵀ Σ⁻¹ e.
-    chi_total: f64,
-    /// Σ eᵀ (Σ + f²·I)⁻¹ e per [`FLOORS`] entry.
-    chi_floor: [f64; FLOORS.len()],
-    /// Mean predicted radial σ, `sqrt(trace Σ)`.
-    sigma_pred: f64,
-    /// Samples with a covariance (refinement converged).
-    n: usize,
 }
 
 struct Sample {
     err: [f64; 2],
     at_seed: bool,
-    /// Predicted position covariance (px²) `[xx, xy, yy]`, saddle only.
-    cov: Option<[f64; 3]>,
 }
 
 fn phase_stats(total: usize, samples: &[Sample]) -> PhaseStats {
@@ -214,36 +155,6 @@ fn phase_stats(total: usize, samples: &[Sample]) -> PhaseStats {
         for k in 0..2 {
             st.ss[k] += (s.err[k] - st.bias[k]).powi(2);
         }
-    }
-    let n_cov = samples.iter().filter(|s| s.cov.is_some()).count();
-    if n_cov > 1 {
-        let mut z = ZStats {
-            n: n_cov,
-            ..Default::default()
-        };
-        for s in samples {
-            let Some([xx, xy, yy]) = s.cov else {
-                continue;
-            };
-            let d = [s.err[0] - st.bias[0], s.err[1] - st.bias[1]];
-            let det = xx * yy - xy * xy;
-            let maha =
-                |v: [f64; 2]| (yy * v[0] * v[0] - 2.0 * xy * v[0] * v[1] + xx * v[1] * v[1]) / det;
-            z.zp2[0] += d[0] * d[0] / xx;
-            z.zp2[1] += d[1] * d[1] / yy;
-            z.zt2[0] += s.err[0].powi(2) / xx;
-            z.zt2[1] += s.err[1].powi(2) / yy;
-            z.chi_prec += maha(d);
-            z.chi_total += maha(s.err);
-            for (chi, f) in z.chi_floor.iter_mut().zip(FLOORS) {
-                let (fx, fy) = (xx + f * f, yy + f * f);
-                let e = s.err;
-                *chi += (fy * e[0] * e[0] - 2.0 * xy * e[0] * e[1] + fx * e[1] * e[1])
-                    / (fx * fy - xy * xy);
-            }
-            z.sigma_pred += (xx + yy).sqrt() / n_cov as f64;
-        }
-        st.z = Some(z);
     }
     st
 }
@@ -315,11 +226,9 @@ fn render(fx: Fixture, phase: (usize, usize)) -> (Vec<u8>, (f32, f32)) {
 
 /// Every refiner × noise model at one fixture and phase:
 /// `out[noise][refiner]`.
-#[allow(deprecated)]
 fn run_item(item: usize, fx: Fixture, phase: (usize, usize)) -> Vec<[PhaseStats; 2]> {
     let (clean, truth) = render(fx, phase);
     let seed = [truth.0.round(), truth.1.round()];
-    let seed_px = (seed[0] as i32, seed[1] as i32);
     let mut refiners = Refiners::new();
     let mut img = clean.clone();
     NOISES
@@ -327,7 +236,6 @@ fn run_item(item: usize, fx: Fixture, phase: (usize, usize)) -> Vec<[PhaseStats;
         .enumerate()
         .map(|(ni, &noise)| {
             let draws = if noise.is_zero() { 1 } else { DRAWS };
-            let var = (!noise.is_zero()).then(|| noise.patch_variance(&clean, seed_px));
             let mut samples: [Vec<Sample>; 2] = Default::default();
             for d in 0..draws {
                 img.copy_from_slice(&clean);
@@ -338,16 +246,8 @@ fn run_item(item: usize, fx: Fixture, phase: (usize, usize)) -> Vec<[PhaseStats;
                 for (ri, res) in refiners.run(&img, seed).into_iter().enumerate() {
                     let Some(res) = res else { continue };
                     let err = [f64::from(res.x - truth.0), f64::from(res.y - truth.1)];
-                    let cov = match (var, res.noise_covariance_per_unit_variance()) {
-                        (Some(v), Some(c)) => Some([
-                            v * f64::from(c.xx),
-                            v * f64::from(c.xy),
-                            v * f64::from(c.yy),
-                        ]),
-                        _ => None,
-                    };
                     let at_seed = [res.x, res.y] == seed;
-                    samples[ri].push(Sample { err, at_seed, cov });
+                    samples[ri].push(Sample { err, at_seed });
                 }
             }
             std::array::from_fn(|ri| phase_stats(draws, &samples[ri]))
@@ -369,39 +269,6 @@ struct CellSummary {
     sigma_2d: f64,
     rmse: f64,
     mean_abs_err: f64,
-    z: Option<ZSummary>,
-}
-
-#[derive(Debug, Default)]
-struct ZSummary {
-    z_prec_std: [f64; 2],
-    z_total_rms: [f64; 2],
-    s0sq_prec: f64,
-    s0sq_total: f64,
-    /// σ̂₀² about the truth with `Σ + f²·I`, per [`FLOORS`] entry.
-    s0sq_floor: [f64; FLOORS.len()],
-    median_bias_over_pred: f64,
-    sigma_pred: f64,
-    /// Fraction of accepted corners with a covariance (converged).
-    converged: f64,
-}
-
-impl ZSummary {
-    /// Smallest [`FLOORS`] entry (0 if none is needed) that brings σ̂₀²
-    /// about the truth within 0.05 of the precision-only σ̂₀² (or of 1, if
-    /// larger): the floor that absorbs the residual bias. `None` beyond the
-    /// grid.
-    fn floor_needed(&self) -> Option<f64> {
-        let target = self.s0sq_prec.max(1.0) + 0.05;
-        if self.s0sq_total <= target {
-            return Some(0.0);
-        }
-        FLOORS
-            .iter()
-            .zip(self.s0sq_floor)
-            .find(|(_, v)| *v <= target)
-            .map(|(f, _)| *f)
-    }
 }
 
 fn summarize(phases: &[&PhaseStats]) -> CellSummary {
@@ -449,41 +316,6 @@ fn summarize(phases: &[&PhaseStats]) -> CellSummary {
         .sum::<f64>()
         / seen.len() as f64;
     out.rms_bias = (mean_b2 - noise_in_bias).max(0.0).sqrt();
-
-    let zs: Vec<(&PhaseStats, &ZStats)> = seen
-        .iter()
-        .filter_map(|p| p.z.as_ref().map(|z| (**p, z)))
-        .collect();
-    if !zs.is_empty() {
-        let zdof: f64 = zs.iter().map(|(_, z)| (z.n - 1) as f64).sum();
-        let zn: f64 = zs.iter().map(|(_, z)| z.n as f64).sum();
-        let mut ratios: Vec<f64> = zs
-            .iter()
-            .map(|(p, z)| b2(p).sqrt() / z.sigma_pred)
-            .collect();
-        ratios.sort_by(f64::total_cmp);
-        let sum = |f: &dyn Fn(&ZStats) -> f64| zs.iter().map(|(_, z)| f(z)).sum::<f64>();
-        out.z = Some(ZSummary {
-            z_prec_std: [
-                (sum(&|z| z.zp2[0]) / zdof).sqrt(),
-                (sum(&|z| z.zp2[1]) / zdof).sqrt(),
-            ],
-            z_total_rms: [
-                (sum(&|z| z.zt2[0]) / zn).sqrt(),
-                (sum(&|z| z.zt2[1]) / zn).sqrt(),
-            ],
-            s0sq_prec: sum(&|z| z.chi_prec) / (2.0 * zdof),
-            s0sq_total: sum(&|z| z.chi_total) / (2.0 * zn),
-            s0sq_floor: std::array::from_fn(|i| sum(&|z| z.chi_floor[i]) / (2.0 * zn)),
-            median_bias_over_pred: ratios[ratios.len() / 2],
-            sigma_pred: zs
-                .iter()
-                .map(|(_, z)| z.sigma_pred * z.n as f64)
-                .sum::<f64>()
-                / zn,
-            converged: zn / seen.iter().map(|p| p.n_acc as f64).sum::<f64>(),
-        });
-    }
     out
 }
 
@@ -722,171 +554,7 @@ fn print_tables(r: &Results, renderer: &[Value]) {
         }
     }
 
-    // 3. SaddlePoint: a-posteriori variance factor about the truth.
-    let _ = writeln!(
-        s,
-        "\n### SaddlePoint σ̂₀² = mean(eᵀΣ⁻¹e)/2 about the truth, axis-aligned, cell 8 (median |bias|/σ_pred)\n"
-    );
-    let header: Vec<String> = NOISES[1..].iter().map(|n| n.label()).collect();
-    let _ = writeln!(s, "| contrast | blur | {} |", header.join(" | "));
-    let _ = writeln!(s, "|---|---|{}", "---|".repeat(header.len()));
-    for (contrast, (d, br)) in CONTRASTS.iter().enumerate() {
-        for (b, blur) in BLURS.iter().enumerate() {
-            let fx = r.find(axis, c8, contrast, b);
-            let row: Vec<String> = (1..NOISES.len())
-                .map(|n| {
-                    let z = r.cell(fx, n, SADDLE).z.unwrap();
-                    format!("{:.1} ({:.1})", z.s0sq_total, z.median_bias_over_pred)
-                })
-                .collect();
-            let _ = writeln!(s, "| {d}/{br} | {blur} | {} |", row.join(" | "));
-        }
-    }
-
-    // 3b. SaddlePoint scatter calibration over the whole grid.
-    let _ = writeln!(
-        s,
-        "\n### SaddlePoint scatter calibration over all geometries, cells, contrasts and blurs\n"
-    );
-    let _ = writeln!(
-        s,
-        "| noise | z_prec std min | median | max | σ̂₀² prec min | max | σ_pred/σ_emp min | max | accept min | converged min |"
-    );
-    let _ = writeln!(s, "|---|---|---|---|---|---|---|---|---|---|");
-    for (n, noise) in NOISES.iter().enumerate().skip(1) {
-        let mut zs = Vec::new();
-        let mut s0 = Vec::new();
-        let mut ratio = Vec::new();
-        let mut acc = 1.0f64;
-        let mut conv = 1.0f64;
-        for fx in 0..r.fixtures.len() {
-            let c = r.cell(fx, n, SADDLE);
-            let z = c.z.as_ref().unwrap();
-            conv = conv.min(z.converged);
-            zs.extend(z.z_prec_std);
-            s0.push(z.s0sq_prec);
-            ratio.push(z.sigma_pred / c.sigma_2d);
-            acc = acc.min(c.acceptance);
-        }
-        for v in [&mut zs, &mut s0, &mut ratio] {
-            v.sort_by(f64::total_cmp);
-        }
-        let _ = writeln!(
-            s,
-            "| {} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} | {:.2} | {acc:.3} | {conv:.3} |",
-            noise.label(),
-            zs[0],
-            zs[zs.len() / 2],
-            zs[zs.len() - 1],
-            s0[0],
-            s0[s0.len() - 1],
-            ratio[0],
-            ratio[ratio.len() - 1],
-        );
-    }
-
-    // 3c. SaddlePoint model-error floor.
-    let _ = writeln!(
-        s,
-        "\n### SaddlePoint model-error floor f (px per axis) for σ̂₀²(Σ + f²I) ≤ max(1, σ̂₀² prec) + 0.05\n"
-    );
-    let _ = writeln!(
-        s,
-        "| noise | max, σ_emp < 0.3 px | median, σ_emp < 0.3 px | max, all | worst fixture (σ_emp < 0.3 px) |"
-    );
-    let _ = writeln!(s, "|---|---|---|---|---|");
-    let floor = |f: Option<f64>| f.map_or(">0.05".to_string(), |f| format!("{f}"));
-    for (n, noise) in NOISES.iter().enumerate().skip(1) {
-        let mut good = Vec::new();
-        let mut all = Vec::new();
-        for (fx, f) in r.fixtures.iter().enumerate() {
-            let c = r.cell(fx, n, SADDLE);
-            let need =
-                c.z.as_ref()
-                    .unwrap()
-                    .floor_needed()
-                    .unwrap_or(f64::INFINITY);
-            all.push(need);
-            if c.sigma_2d < 0.3 {
-                good.push((need, *f));
-            }
-        }
-        good.sort_by(|a, b| a.0.total_cmp(&b.0));
-        all.sort_by(f64::total_cmp);
-        let fin = |v: f64| floor(v.is_finite().then_some(v));
-        let (worst, wf) = good[good.len() - 1];
-        let _ = writeln!(
-            s,
-            "| {} | {} | {} | {} | {} cell {} {}/{} blur {} |",
-            noise.label(),
-            fin(worst),
-            fin(good[good.len() / 2].0),
-            fin(all[all.len() - 1]),
-            GEOMETRIES[wf.geometry].0,
-            CELLS[wf.cell],
-            CONTRASTS[wf.contrast].0,
-            CONTRASTS[wf.contrast].1,
-            BLURS[wf.blur],
-        );
-    }
-
-    // 3d. Floor choice: worst |ln σ̂₀²| about the truth over cells 8–12,
-    // both contrasts and geometries, every blur, white σₙ 1–8.
-    let _ = writeln!(
-        s,
-        "\n### SaddlePoint worst |ln σ̂₀²(Σ + f²I)| over cells 8–12, both contrasts and geometries, blur 0–2.5, white σₙ 1–8\n"
-    );
-    let _ = writeln!(
-        s,
-        "| f (px) | worst \\|ln σ̂₀²\\| (σ̂₀²), all | fixture | worst, σ_emp < 0.3 px | fixture |"
-    );
-    let _ = writeln!(s, "|---|---|---|---|---|");
-    let white: Vec<usize> = NOISES
-        .iter()
-        .enumerate()
-        .filter(|(_, n)| matches!(n, Noise::White(s) if *s >= 1.0))
-        .map(|(i, _)| i)
-        .collect();
-    for k in 0..=FLOORS.len() {
-        // (|ln σ̂₀²|, σ̂₀², fixture) over all cells and over σ_emp < 0.3 px.
-        let mut worst = [(0.0f64, 1.0f64, String::new()), (0.0, 1.0, String::new())];
-        for (fx, f) in r.fixtures.iter().enumerate() {
-            if CELLS[f.cell] < 8 {
-                continue;
-            }
-            for &n in &white {
-                let c = r.cell(fx, n, SADDLE);
-                let z = c.z.as_ref().unwrap();
-                let v = if k == 0 {
-                    z.s0sq_total
-                } else {
-                    z.s0sq_floor[k - 1]
-                };
-                let label = format!(
-                    "{} cell {} {}/{} blur {} {}",
-                    GEOMETRIES[f.geometry].0,
-                    CELLS[f.cell],
-                    CONTRASTS[f.contrast].0,
-                    CONTRASTS[f.contrast].1,
-                    BLURS[f.blur],
-                    NOISES[n].label()
-                );
-                for (w, include) in worst.iter_mut().zip([true, c.sigma_2d < 0.3]) {
-                    if include && v.ln().abs() > w.0 {
-                        *w = (v.ln().abs(), v, label.clone());
-                    }
-                }
-            }
-        }
-        let f = if k == 0 { 0.0 } else { FLOORS[k - 1] };
-        let _ = writeln!(
-            s,
-            "| {f} | {:.3} ({:.3}) | {} | {:.3} ({:.3}) | {} |",
-            worst[0].0, worst[0].1, worst[0].2, worst[1].0, worst[1].1, worst[1].2
-        );
-    }
-
-    // 4. Cell size and skew at σₙ = 2.
+    // 3. Cell size and skew at σₙ = 2.
     let _ = writeln!(
         s,
         "\n### RMS bias / σ (px) at white σₙ = 2, 40/200, by geometry and cell (blur 0 | 1.5)\n"
@@ -922,7 +590,7 @@ fn print_tables(r: &Results, renderer: &[Value]) {
         }
     }
 
-    // 5. Bias structure: linear shrink toward the window centre.
+    // 4. Bias structure: linear shrink toward the window centre.
     let _ = writeln!(
         s,
         "\n### Noise-free bias as a linear shrink, cell 8, 40/200: RMS bias → residual after `b = (G − I)·u` (G)\n"
@@ -952,7 +620,7 @@ fn print_tables(r: &Results, renderer: &[Value]) {
         }
     }
 
-    // 6. Renderer contribution.
+    // 5. Renderer contribution.
     let _ = writeln!(
         s,
         "\n### Noise-free error: 8×-supersampled vs exact-area board (mean |e| / RMS, px)\n"
@@ -1013,20 +681,6 @@ fn to_json(r: &Results, renderer: Vec<Value>) -> Value {
                     "rmse": c.rmse,
                     "mean_abs_err": c.mean_abs_err,
                     "bias_dominates": c.rms_bias > c.sigma_2d,
-                    "saddle_prediction": c.z.as_ref().map(|z| json!({
-                        "sigma_pred": z.sigma_pred,
-                        "z_prec_std": z.z_prec_std,
-                        "z_total_rms": z.z_total_rms,
-                        "s0sq_prec": z.s0sq_prec,
-                        "s0sq_total": z.s0sq_total,
-                        "median_bias_over_pred": z.median_bias_over_pred,
-                        "s0sq_total_with_floor": FLOORS.iter().zip(z.s0sq_floor).map(|(f, v)| json!({
-                            "floor": f,
-                            "s0sq": v,
-                        })).collect::<Vec<_>>(),
-                        "floor_needed": z.floor_needed(),
-                        "converged": z.converged,
-                    })),
                     "phase_bias": phase_bias,
                     "at_seed_rate": c.at_seed,
                     "phase_gain": r.gain(fi, ni, ri).map(|(g, res)| json!({
@@ -1047,7 +701,7 @@ fn to_json(r: &Results, renderer: Vec<Value>) -> Value {
             "draws": DRAWS,
             "seed": "truth rounded to the nearest pixel",
             "renderer": "optical_chessboard (Gaussian lens PSF, then exact pixel integration), then noise; u8 after each",
-            "noise_variance": "white: σ² + 1/12; signal: a + b·I (+1/12), σ_pred uses the mean over the 5×5 fit patch",
+            "noise_variance": "white: σ² + 1/12; signal: a + b·I + 1/12",
             "bias": "rms_bias = sqrt(mean_phase |phase mean error|² − σ_2d²/n), i.e. with the draw noise removed",
         },
         "cells": cells,

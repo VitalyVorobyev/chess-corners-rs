@@ -52,7 +52,7 @@ use wasm_bindgen::prelude::*;
 pub use crate::config::{
     CenterOfMassConfig, ChessConfig, ChessRing, DetectionParams, DetectionStrategy, DetectorConfig,
     ImageRefiner, MultiscaleConfig, OnRefinerReject, OrientationMethod, PeakFitMode, RadonConfig,
-    SaddlePointConfig, Uncertainty, UpscaleConfig,
+    SaddlePointConfig, UpscaleConfig,
 };
 pub use crate::diagnostics::{DetectionReport, SearchReport, SearchedResponse};
 
@@ -70,65 +70,6 @@ pub fn default_detector_config_json() -> Result<String, JsError> {
 #[wasm_bindgen(js_name = defaultDetectorConfigJson)]
 pub fn default_detector_config_json_alias() -> Result<String, JsError> {
     default_detector_config_json()
-}
-
-/// Estimate the standard deviation of the pixel noise of an 8-bit
-/// grayscale image (`width * height` bytes, row-major), in gray levels:
-/// the per-image estimate the detector uses to express position
-/// covariances under `Uncertainty.propagated()` without a known σ.
-/// Returns `undefined` when the
-/// image is smaller than 4×4 or has too few structure-free areas. Throws
-/// if the buffer length does not match `width * height`.
-///
-/// @deprecated It serves only the deprecated `Uncertainty` setting.
-#[wasm_bindgen]
-pub fn estimate_noise_sigma(
-    pixels: &[u8],
-    width: u32,
-    height: u32,
-) -> Result<Option<f32>, JsValue> {
-    chess_corners::estimate_noise_sigma_u8(pixels, width, height)
-        .map_err(|e| JsValue::from_str(&e.to_string()))
-}
-
-/// Camel-case alias for [`estimate_noise_sigma`].
-///
-/// @deprecated It serves only the deprecated `Uncertainty` setting.
-#[wasm_bindgen(js_name = estimateNoiseSigma)]
-pub fn estimate_noise_sigma_alias(
-    pixels: &[u8],
-    width: u32,
-    height: u32,
-) -> Result<Option<f32>, JsValue> {
-    estimate_noise_sigma(pixels, width, height)
-}
-
-/// [`estimate_noise_sigma`] on RGBA pixels (e.g. from canvas
-/// `getImageData`), converted to grayscale exactly as `detectRgba` does,
-/// so the value matches the one that detection uses. Throws if the buffer
-/// length does not match `4 * width * height`.
-///
-/// @deprecated It serves only the deprecated `Uncertainty` setting.
-#[wasm_bindgen]
-pub fn estimate_noise_sigma_rgba(
-    pixels: &[u8],
-    width: u32,
-    height: u32,
-) -> Result<Option<f32>, JsValue> {
-    let gray = rgba_to_gray(pixels, width, height).map_err(JsValue::from)?;
-    estimate_noise_sigma(&gray, width, height)
-}
-
-/// Camel-case alias for [`estimate_noise_sigma_rgba`].
-///
-/// @deprecated It serves only the deprecated `Uncertainty` setting.
-#[wasm_bindgen(js_name = estimateNoiseSigmaRgba)]
-pub fn estimate_noise_sigma_rgba_alias(
-    pixels: &[u8],
-    width: u32,
-    height: u32,
-) -> Result<Option<f32>, JsValue> {
-    estimate_noise_sigma_rgba(pixels, width, height)
 }
 
 /// Convert RGBA pixels to grayscale using BT.601 luminance weights. An
@@ -179,11 +120,6 @@ pub struct ChessDetector {
     /// heatmap call and the accessor calls. `0` until the first
     /// heatmap is computed.
     last_radon_scale: u32,
-    /// Position covariance of the corners returned by the most recent
-    /// `detect` call, stride [`COVARIANCE_STRIDE`].
-    last_position_covariance: Vec<f32>,
-    /// Image noise σ behind `last_position_covariance`.
-    last_noise_sigma: Option<f32>,
 }
 
 impl Default for ChessDetector {
@@ -203,8 +139,6 @@ impl ChessDetector {
             last_response: None,
             last_radon_response: None,
             last_radon_scale: 0,
-            last_position_covariance: Vec::new(),
-            last_noise_sigma: None,
         }
     }
 
@@ -221,8 +155,6 @@ impl ChessDetector {
             last_response: None,
             last_radon_response: None,
             last_radon_scale: 0,
-            last_position_covariance: Vec::new(),
-            last_noise_sigma: None,
         }
     }
 
@@ -239,8 +171,6 @@ impl ChessDetector {
             last_response: None,
             last_radon_response: None,
             last_radon_scale: 0,
-            last_position_covariance: Vec::new(),
-            last_noise_sigma: None,
         })
     }
 
@@ -261,9 +191,6 @@ impl ChessDetector {
     #[wasm_bindgen(js_name = applyConfig)]
     pub fn apply_config(&mut self, config: &DetectorConfig) -> Result<(), JsValue> {
         let snapshot = config.snapshot();
-        // Covariances of a detection under the previous config no longer
-        // describe this detector's output.
-        self.clear_uncertainty();
         self.inner
             .set_config(snapshot)
             .map_err(|e| JsValue::from_str(&e.to_string()))
@@ -313,44 +240,8 @@ impl ChessDetector {
         x1: i32,
         y1: i32,
     ) -> Result<js_sys::Float32Array, JsValue> {
-        self.clear_uncertainty();
         let roi = roi([x0, y0, x1, y1]).map_err(JsValue::from)?;
         self.detect_in(pixels, width, height, Some(roi))
-    }
-
-    /// Position covariance of the corners returned by the most recent
-    /// `detect` / `detectRgba` call, in the same order: a `Float32Array`
-    /// with stride 3 per corner, `[xx, xy, yy, ...]`, in px². All three are
-    /// `NaN` for a corner without one — every localizer reports it under
-    /// `Uncertainty.propagated()`; none does under `Uncertainty.off()` (the
-    /// default), and on upscaled input only an image refiner does. Empty
-    /// before the first detection, after a failed one, and after
-    /// `applyConfig`.
-    ///
-    /// @deprecated The position covariance does not tell accurate corners from
-    /// inaccurate ones. Use one constant: the localization error of the
-    /// saddle-point refiner is about 0.05 px per axis on real images.
-    /// Reprojection residuals are larger; take their scale from your own fit.
-    #[wasm_bindgen(js_name = positionCovariance)]
-    pub fn position_covariance(&self) -> js_sys::Float32Array {
-        let arr = js_sys::Float32Array::new_with_length(self.last_position_covariance.len() as u32);
-        arr.copy_from(&self.last_position_covariance);
-        arr
-    }
-
-    /// Image noise σ in gray levels that [`Self::position_covariance`] was
-    /// computed with: the known σ of `Uncertainty.propagated(sigma)`,
-    /// otherwise the per-image estimate (what `estimateNoiseSigma` returns
-    /// for the same image). `undefined` when no corner of the most recent
-    /// detection has a covariance (`Uncertainty.off()`, the default, or
-    /// upscaled input without an image refiner) or the
-    /// estimate declined; also before the first detection, after a failed
-    /// one, and after `applyConfig`.
-    ///
-    /// @deprecated It serves only the deprecated `Uncertainty` setting.
-    #[wasm_bindgen(js_name = noiseSigma)]
-    pub fn noise_sigma(&self) -> Option<f32> {
-        self.last_noise_sigma
     }
 
     /// Detect corners from RGBA pixels (e.g. from canvas `getImageData`).
@@ -363,7 +254,6 @@ impl ChessDetector {
         width: u32,
         height: u32,
     ) -> Result<js_sys::Float32Array, JsValue> {
-        self.clear_uncertainty();
         let gray = rgba_to_gray(pixels, width, height).map_err(JsValue::from)?;
         self.detect(&gray, width, height)
     }
@@ -393,7 +283,6 @@ impl ChessDetector {
         x1: i32,
         y1: i32,
     ) -> Result<js_sys::Float32Array, JsValue> {
-        self.clear_uncertainty();
         let gray = rgba_to_gray(pixels, width, height).map_err(JsValue::from)?;
         self.detect_roi(&gray, width, height, x0, y0, x1, y1)
     }
@@ -686,22 +575,12 @@ impl ChessDetector {
         height: u32,
         roi: Option<Roi>,
     ) -> Result<js_sys::Float32Array, JsValue> {
-        // Cleared first, so a failed detection leaves no stale covariances.
-        self.clear_uncertainty();
         let corners = match roi {
             Some(roi) => self.inner.detect_u8_roi(pixels, width, height, roi),
             None => self.inner.detect_u8(pixels, width, height),
         }
         .map_err(|e| JsValue::from_str(&e.to_string()))?;
-        flatten_covariances(&corners, &mut self.last_position_covariance);
-        self.last_noise_sigma = self.inner.last_noise_sigma();
         Ok(corners_to_f32_array(&corners))
-    }
-
-    /// Forget the position covariances and noise σ of the last detection.
-    fn clear_uncertainty(&mut self) {
-        self.last_position_covariance.clear();
-        self.last_noise_sigma = None;
     }
 }
 
@@ -713,20 +592,6 @@ impl ChessDetector {
 /// When the orientation fit is skipped (`orientationMethod` is `undefined`),
 /// the four axis values are `NaN` for every corner; the stride is unchanged.
 const CORNER_STRIDE: usize = 7;
-
-/// Stride of [`ChessDetector::position_covariance`]: `[xx, xy, yy]`.
-const COVARIANCE_STRIDE: usize = 3;
-
-/// Append each corner's position covariance as `[xx, xy, yy]` (`NaN` when
-/// absent) to `out`.
-fn flatten_covariances(corners: &[chess_corners::CornerDescriptor], out: &mut Vec<f32>) {
-    for c in corners {
-        match c.position_covariance {
-            Some(p) => out.extend_from_slice(&[p.xx, p.xy, p.yy]),
-            None => out.extend_from_slice(&[f32::NAN; COVARIANCE_STRIDE]),
-        }
-    }
-}
 
 fn corners_to_f32_array(corners: &[chess_corners::CornerDescriptor]) -> js_sys::Float32Array {
     let mut flat = Vec::with_capacity(corners.len() * CORNER_STRIDE);
@@ -764,7 +629,6 @@ impl DetectorConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chess_corners::{CornerDescriptor, PositionCovariance};
 
     #[test]
     fn rgba_to_gray_checks_the_buffer_length() {
@@ -777,17 +641,5 @@ mod tests {
             assert!(err.contains("RGBA buffer holds 12 bytes"), "{err}");
             assert!(rgba_to_gray(&[], w, h).is_err());
         }
-    }
-
-    #[test]
-    fn covariances_flatten_with_nan_for_absent() {
-        let mut with = CornerDescriptor::without_axes(1.0, 2.0, 3.0);
-        with.position_covariance = Some(PositionCovariance::new(0.5, 0.1, 0.25));
-        let without = CornerDescriptor::without_axes(4.0, 5.0, 6.0);
-        let mut out = Vec::new();
-        flatten_covariances(&[with, without], &mut out);
-        assert_eq!(&out[..3], &[0.5, 0.1, 0.25]);
-        assert_eq!(out.len(), 2 * COVARIANCE_STRIDE);
-        assert!(out[3..].iter().all(|v| v.is_nan()));
     }
 }

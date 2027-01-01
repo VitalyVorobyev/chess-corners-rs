@@ -9,3 +9,6 @@ create-missing = true
 
 [output.html]
 mathjax-support = true
+
+[output.html.redirect]
+"/part-08-uncertainty.html" = "part-08-position-error.html"

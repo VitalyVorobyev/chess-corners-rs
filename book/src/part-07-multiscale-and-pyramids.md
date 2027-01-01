@@ -408,6 +408,5 @@ find, and keeps the corners of squares of 4 px and more apart.
 
 ---
 
-Next: [Part VIII](part-08-uncertainty.md) — the errors of a
-refined position, the deprecated position covariance, and the standard
-error of the axes.
+Next: [Part VIII](part-08-position-error.md) — how far off a corner
+is, and how to weight corners in a fit.

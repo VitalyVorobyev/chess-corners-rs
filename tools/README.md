@@ -23,16 +23,13 @@ Every script has `--help`; its docstring says what it reads and writes.
 | `render_level_overlays.py` | Part II: what each level finds. |
 | `render_radon_saddle_overlay.py` | Part IV: the saddle test of the Radon detector. |
 | `render_orientation_overlays.py` | Part VI: the orientation methods. |
-| `render_uncertainty_overlays.py` | Part VIII figures; its board renderer is used by the two scripts for Parts II and IV. |
+| `render_refiner_scatter.py` | Part V: bias and scatter of both localizers. |
+| `synth_board.py` | Module: the synthetic boards of the scripts for Parts II, IV and V. |
 | `render_readme_warp_overlays.py` | The warp overlay of the README. |
 | `book/opencv_subpix_sweep.py` | Part IX: `cv2.cornerSubPix` on the fixture of the `bench_sweep` example. |
 | `book/synth_examples.py` | Part IX: samples of that fixture. |
 | `book/plot_benchmark.py` | Part IX: the accuracy and throughput plots. |
 | `refiner_robustness/synth.py` | Module: independent board generator with any lens blur, illumination and distortion. |
-| `refiner_robustness/export_uq24.py` | Exports its boards for the tests in `uncertainty_eval.rs`. |
-| `refiner_robustness/fit_systematic.py` | Fits the gain and spread tables of the position covariance. |
 | `refiner_robustness/real_validation/common.py` | Module: data layout and helpers of the scripts below, which need a private data set. |
 | `refiner_robustness/real_validation/{detect,calibrate,analyze}.py` | Split a [calibration residual](../docs/reference/real-benchmark.md#what-a-calibration-residual-can-tell) into lens, board and localizer. |
 | `refiner_robustness/real_validation/levels.py` | The recall and error tables of book §2.1.2. For new measurements use `corner_bench/`. |
-| `refiner_robustness/real_validation/fit_floor.py` | Fits the floor of the position covariance. |
-| `refiner_robustness/real_validation/ablation.py` | Scores simpler covariance models on the records of `uncertainty_eval.rs`. |

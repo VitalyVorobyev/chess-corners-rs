@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- The position covariance with its `Uncertainty` setting, and the image noise estimate, in the
+  core crate, the facade, the CLI output and every binding. Positions, responses, axes and
+  `fit_std_error` are unchanged, bit for bit. To weight corners, use one constant: about 0.05 px
+  per axis. [Migration](book/src/part-13-migrating-to-3.0.md#131-position-covariance-and-noise-estimate).
+
+### Changed
+
+- **A saved config with the key `uncertainty` no longer loads.** 2.x wrote it into every file; delete
+  it. The error names the key.
+- C ABI version 11: `cc_config`, `cc_corner` and `cc_result` have fewer fields. Rebuild C and C++
+  programs.
+
 ## Past releases
 
 Detailed notes for prior releases live under `docs/changelog/`.

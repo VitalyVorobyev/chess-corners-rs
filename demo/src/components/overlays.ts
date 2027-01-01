@@ -24,8 +24,8 @@ const VIRIDIS = [
   [-5.435455855934631, 4.645852612178535, 26.3124352495832],
 ] as const;
 const RAMP_RANGE = [0.12, 0.92] as const;
-/** Ellipses of one colour share a stage2d path, so the continuous ramp is quantised to this many steps. */
-export const RAMP_STEPS = 24;
+/** The colour ramp is quantised to this many steps, to keep the number of distinct colours small. */
+const RAMP_STEPS = 24;
 
 /** Sequential ramp, `t` in [0, 1]: low values dark blue-purple, high values yellow. */
 export function ramp(t: number): [number, number, number] {

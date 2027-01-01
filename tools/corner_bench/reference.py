@@ -62,7 +62,7 @@ def load_raw(out: Path, capture: dict, scale: int, name: str) -> dict[tuple, dic
     images = {}
     for r in data["images"]:
         labels = r["labels"] if isinstance(r["labels"], list) else []
-        r["corners"] = np.array(r["corners"], float).reshape(-1, 10)
+        r["corners"] = np.array(r["corners"], float).reshape(-1, 7)
         r["labels"] = np.array(labels, float).reshape(-1, 5)
         r["binary"], r["config"] = data["binary"], json.dumps([data["config"], data["variant"]])
         images[r["view"], r["cam"]] = r

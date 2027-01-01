@@ -9,8 +9,6 @@ import init, {
   ChessDetector,
   DetectorConfig,
   OrientationMethod,
-  Uncertainty,
-  estimateNoiseSigmaRgba,
 } from "@vitavision/chess-corners";
 
 import type {
@@ -56,21 +54,13 @@ export function defaultSettings(): DetectorSettings {
     preset: "balanced",
     threshold: defaultThreshold("balanced"),
     orientation: "ringFit",
-    uncertainty: "off",
-    noiseSigma: null,
   };
-}
-
-/** The per-image noise σ (gray levels) the detector derives when none is supplied; `null` when it declines. */
-export function estimateNoise(rgba: Uint8Array, width: number, height: number): number | null {
-  return estimateNoiseSigmaRgba(rgba, width, height) ?? null;
 }
 
 function buildConfig(s: DetectorSettings): DetectorConfig {
   return DetectorConfig[s.preset]()
     .withThreshold(s.threshold)
-    .withOrientationMethod(s.orientation === "diskFit" ? OrientationMethod.DiskFit : OrientationMethod.RingFit)
-    .withUncertainty(s.uncertainty === "off" ? Uncertainty.off() : Uncertainty.propagated(s.noiseSigma ?? undefined));
+    .withOrientationMethod(s.orientation === "diskFit" ? OrientationMethod.DiskFit : OrientationMethod.RingFit);
 }
 
 // ---------------------------------------------------------------------------
@@ -79,14 +69,9 @@ function buildConfig(s: DetectorSettings): DetectorConfig {
 
 const CORNER_STRIDE = 7;
 
-const COV_STRIDE = 3;
-
-/** `cov` is stride 3 `[xx, xy, yy]`, NaN for a corner without a covariance. */
-function parseCorners(flat: Float32Array, cov: Float32Array): DetectedCorner[] {
+function parseCorners(flat: Float32Array): DetectedCorner[] {
   const out: DetectedCorner[] = [];
   for (let o = 0; o + CORNER_STRIDE <= flat.length; o += CORNER_STRIDE) {
-    const c = (o / CORNER_STRIDE) * COV_STRIDE;
-    const xx = cov[c];
     out.push({
       x: flat[o]!,
       y: flat[o + 1]!,
@@ -95,10 +80,6 @@ function parseCorners(flat: Float32Array, cov: Float32Array): DetectedCorner[] {
         { angle: flat[o + 3]!, fitStdError: flat[o + 4]! },
         { angle: flat[o + 5]!, fitStdError: flat[o + 6]! },
       ],
-      covariance:
-        xx === undefined || Number.isNaN(xx)
-          ? null
-          : { xx, xy: cov[c + 1]!, yy: cov[c + 2]! },
     });
   }
   return out;
@@ -130,7 +111,7 @@ export function detect(
   const t0 = performance.now();
   const flat = detector.detectRgba(rgba, width, height);
   const timeMs = performance.now() - t0;
-  const corners = parseCorners(flat, detector.positionCovariance());
+  const corners = parseCorners(flat);
 
   let heatmap: HeatmapData | null = null;
   if (computeHeatmap) {

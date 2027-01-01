@@ -50,15 +50,13 @@ The kernel subset was picked from measured same-runner *no-op* deltas (two
 back-to-back runs with no code change): every one of those ids moved < 1.5%, so
 a 2% gate does not false-fail on it.
 
-**Gated** (31 ids):
+**Gated** (20 ids):
 
 - kernels (11): `chess_response_kernel/{256x256,512x512,1024x1024}`,
   `nms_scaling/radius_{4,8}`, `descriptor_fit/corners_{64,256,1024}`,
   `radon_response/{640x480,1280x720}_up1`,
   `pyramid_builders/box_image_pyramid/reuse_buffers/640x480`;
-- per-frame noise estimate (3): `noise_estimate/{small,mid,large}.png`;
-- end to end on the real test images (17):
-  `chess_pipeline_real/{single,multiscale}/{off,propagated}/{mid,large}.png` and
+- end to end on the real test images (9):
   `levels/{fast,balanced,thorough}/{small,mid,large}.png`.
 
 **Excluded — too noisy for a 2% budget** (sub-millisecond / allocation-bound,
@@ -72,12 +70,10 @@ scheduling jitter exceeds 2% even same-runner):
   duplicate of `chess_response_kernel` and noisy on small frames.
 
 **Excluded — too coarse/variable** (whole targets): `refiners`, `upscale`,
-`radon_pipeline` (end-to-end), and the third-party pyramid comparison builders
+`chess_pipeline` and `radon_pipeline` (end-to-end), and the third-party pyramid comparison builders
 (`fast_image_resize` / `resize` / `image`) which are not our code.
-`chess_pipeline` is excluded except the real-image `mid`/`large` uncertainty
-pairs (`single|multiscale` x `off|propagated`), which guard the covariance
-cost. They and the `levels` ids are end-to-end, so noisier than the kernels, and
-the gate has one global threshold: a lone failure there is advisory.
+The `levels` ids are end-to-end, so noisier than the kernels, and the gate has
+one global threshold: a lone failure there is advisory.
 
 ## How the budget is enforced
 

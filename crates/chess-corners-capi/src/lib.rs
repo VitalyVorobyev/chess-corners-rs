@@ -71,7 +71,7 @@ pub const CC_IMAGE_REFINER_NONE: cc_image_refiner_t = 0;
 /// from the integer peak and drops a corner it rejects (unless
 /// `cc_config::on_refiner_reject` keeps it). Under the deprecated
 /// `CC_STRATEGY_RADON` it starts from the peak fit, and a corner whose refinement does not
-/// converge keeps its peak-fit position and covariance.
+/// converge keeps its peak-fit position.
 pub const CC_IMAGE_REFINER_SADDLE_POINT: cc_image_refiner_t = 1;
 
 /// Orientation-fit tag stored in `cc_config::orientation_method`.
@@ -84,27 +84,6 @@ pub const CC_ORIENTATION_DISK_FIT: cc_orientation_method_t = 1;
 /// Skip the per-corner orientation fit. Detected corners then have
 /// `cc_corner::has_orientation == 0` and a zeroed `axes` array.
 pub const CC_ORIENTATION_NONE: cc_orientation_method_t = 2;
-
-/// Position-uncertainty tag stored in `cc_config::uncertainty`.
-///
-/// Deprecated, with everything that serves it (`cc_covariance`, the
-/// covariance and noise fields, `cc_estimate_noise_sigma_u8`): the position
-/// covariance does not tell accurate corners from inaccurate ones. Use one
-/// constant: the localization error of the saddle-point refiner is about
-/// 0.05 px per axis on real images. Reprojection residuals are larger; take
-/// their scale from your own fit.
-pub type cc_uncertainty_t = u32;
-/// No position covariance and no noise estimate: every corner has
-/// `has_position_covariance == 0`. The default: every preset
-/// (`cc_config_default()` and the strategy presets) and a zero-initialised
-/// `cc_config` select it. `has_noise_sigma` and `noise_sigma` are not read.
-pub const CC_UNCERTAINTY_OFF: cc_uncertainty_t = 0;
-/// Every corner whose localizer supports it reports a position covariance:
-/// image noise propagated through the localizer plus its systematic error.
-/// The noise level comes from `cc_config::has_noise_sigma` /
-/// `cc_config::noise_sigma`. Positions are identical to
-/// `CC_UNCERTAINTY_OFF`. Deprecated, see `cc_uncertainty_t`.
-pub const CC_UNCERTAINTY_PROPAGATED: cc_uncertainty_t = 1;
 
 /// ChESS sampling-ring tag stored in `cc_config::chess_ring`.
 ///
@@ -126,8 +105,7 @@ pub type cc_on_refiner_reject_t = u32;
 /// Drop a rejected corner and keep a non-converged one at its integer-grid
 /// fit (the zero-initialised value).
 pub const CC_ON_REFINER_REJECT_DROP: cc_on_refiner_reject_t = 0;
-/// Give either corner the ChESS center-of-mass position, with that
-/// localizer's position covariance.
+/// Give either corner the ChESS center-of-mass position.
 pub const CC_ON_REFINER_REJECT_KEEP_CENTER_OF_MASS: cc_on_refiner_reject_t = 1;
 
 /// Radon subpixel peak-fit tag stored in `cc_config::peak_fit`.
@@ -151,22 +129,8 @@ pub struct cc_axis {
     /// Residual-based least-squares standard error of the axis fit, in
     /// radians. A fit-quality score for ranking and gating axes (larger is
     /// less reliable, π is no information), not a calibrated error bound:
-    /// the deterministic bias of the fit is not in it. It ignores the noise
-    /// level and `cc_uncertainty_t`.
+    /// the deterministic bias of the fit is not in it.
     pub fit_std_error: f32,
-}
-
-/// Symmetric 2×2 covariance of a corner position, in px². Deprecated, see
-/// `cc_uncertainty_t`.
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct cc_covariance {
-    /// Variance of x.
-    pub xx: f32,
-    /// Covariance of x and y.
-    pub xy: f32,
-    /// Variance of y.
-    pub yy: f32,
 }
 
 /// One detected chessboard corner in full-resolution image pixels.
@@ -187,27 +151,13 @@ pub struct cc_corner {
     /// The two local grid-axis directions. Valid only when
     /// `has_orientation` is `1`; zeroed otherwise.
     pub axes: [cc_axis; 2],
-    /// Covariance of `(x, y)` in px²: first-order scatter due to white
-    /// pixel noise plus the localizer's systematic error (the Rust
-    /// `Corner::position_covariance` documents the model). Valid only
-    /// when `has_position_covariance` is `1`; zeroed otherwise. Deprecated,
-    /// see `cc_uncertainty_t`.
-    pub position_covariance: cc_covariance,
     /// `1` when `axes` holds a fitted orientation, `0` when the
     /// orientation fit was skipped (`CC_ORIENTATION_NONE`) and `axes`
     /// is zeroed.
     pub has_orientation: u8,
-    /// `1` when `position_covariance` is set. Under
-    /// `CC_UNCERTAINTY_PROPAGATED` every localizer reports one (a ChESS
-    /// saddle-point refinement only when it converged), except that on
-    /// upscaled input (`upscale_factor` other than `0`) only an image
-    /// refiner does. None does under `CC_UNCERTAINTY_OFF`. Deprecated, see
-    /// `cc_uncertainty_t`.
-    pub has_position_covariance: u8,
 }
 
-/// Owned array of detected corners returned by a detect function, with the
-/// image noise level behind their position covariances.
+/// Owned array of detected corners returned by a detect function.
 ///
 /// The library allocates `corners`; release it with `cc_result_free`.
 #[repr(C)]
@@ -217,17 +167,6 @@ pub struct cc_result {
     pub corners: *mut cc_corner,
     /// Number of corners pointed to by `corners`.
     pub len: usize,
-    /// `1` when `noise_sigma` is set: at least one corner has a position
-    /// covariance. `0` under `CC_UNCERTAINTY_OFF`, on upscaled input
-    /// without an image refiner, or when the noise estimate declined.
-    /// Deprecated, see `cc_uncertainty_t`.
-    pub has_noise_sigma: u32,
-    /// Image noise σ in gray levels the corners' position covariances were
-    /// computed with: `cc_config::noise_sigma` when supplied, otherwise the
-    /// per-image estimate (what `cc_estimate_noise_sigma_u8` returns for the
-    /// same image). `0` when `has_noise_sigma` is `0`. Deprecated, see
-    /// `cc_uncertainty_t`.
-    pub noise_sigma: f32,
 }
 
 // ─── Flat configuration (C writes) ──────────────────────────────────────
@@ -298,22 +237,6 @@ pub struct cc_config {
     /// One of the `CC_PEAK_FIT_*` constants. Applies to the Radon strategy
     /// only; ignored for ChESS. Deprecated, see `CC_STRATEGY_RADON`.
     pub peak_fit: cc_peak_fit_t,
-    /// The noise level of `CC_UNCERTAINTY_PROPAGATED`, which turns each
-    /// corner's position covariance into px²: `0` estimates it from each
-    /// image; any non-zero value uses `noise_sigma`. Read only under
-    /// `CC_UNCERTAINTY_PROPAGATED`. Deprecated, see `cc_uncertainty_t`.
-    pub has_noise_sigma: u32,
-    /// Standard deviation of the image's pixel noise in gray levels: the
-    /// total noise of the 8-bit image, rounding included, as
-    /// `cc_estimate_noise_sigma_u8` measures it (finite, `>= 0`; otherwise
-    /// `CC_ERR_INVALID_CONFIG`). Read only under `CC_UNCERTAINTY_PROPAGATED`
-    /// when `has_noise_sigma` is non-zero. Deprecated, see
-    /// `cc_uncertainty_t`.
-    pub noise_sigma: f32,
-    /// One of the `CC_UNCERTAINTY_*` constants (any other value is
-    /// `CC_ERR_INVALID_CONFIG`). The presets and a zero-initialised config
-    /// select `CC_UNCERTAINTY_OFF`. Deprecated, see `cc_uncertainty_t`.
-    pub uncertainty: cc_uncertainty_t,
     /// One of the `CC_ON_REFINER_REJECT_*` constants (any other value is
     /// `CC_ERR_INVALID_CONFIG`): what a ChESS detection does with a corner
     /// the image refiner rejects or does not converge on. Applies to the
@@ -356,8 +279,7 @@ pub enum cc_status {
     /// The upscale configuration was invalid.
     CC_ERR_UPSCALE,
     /// The configuration was invalid (e.g. an enum tag was out of range, a
-    /// Radon threshold was above `1`, `refiner_radius` was above `255`, or a
-    /// known noise σ was negative or not finite).
+    /// Radon threshold was above `1`, or `refiner_radius` was above `255`).
     CC_ERR_INVALID_CONFIG,
     /// A panic was trapped at the FFI boundary.
     CC_ERR_PANIC,
@@ -367,8 +289,7 @@ pub enum cc_status {
 
 // ─── Configuration presets ──────────────────────────────────────────────
 
-/// Default configuration: `cc_config_balanced()`. Its `uncertainty` is
-/// `CC_UNCERTAINTY_OFF`, like every preset. Start from this or another
+/// Default configuration: `cc_config_balanced()`. Start from this or another
 /// preset rather than a zero-initialised `cc_config`, whose threshold and
 /// NMS fields are zero.
 #[no_mangle]
@@ -543,7 +464,6 @@ unsafe fn write_corners(
         Ok(c) => c,
         Err(e) => return convert::map_error(&e),
     };
-    let noise_sigma = detector.last_noise_sigma();
 
     // The lib allocates the array (as a `Box<[cc_corner]>`) so the matching
     // `cc_result_free` can release it with the same allocator.
@@ -556,8 +476,6 @@ unsafe fn write_corners(
         *out = cc_result {
             corners: corners_ptr,
             len: out_len,
-            has_noise_sigma: u32::from(noise_sigma.is_some()),
-            noise_sigma: noise_sigma.unwrap_or(0.0),
         };
     }
     cc_status::CC_OK
@@ -748,7 +666,7 @@ pub unsafe extern "C" fn cc_detector_destroy(detector: *mut cc_detector) {
 /// Release a `cc_result` previously written by a detect function.
 ///
 /// Null-safe and idempotent: after the call `r->corners` is null and
-/// `r->len`, `r->has_noise_sigma` and `r->noise_sigma` are zero.
+/// `r->len` is zero.
 ///
 /// # Safety
 ///
@@ -784,81 +702,6 @@ unsafe fn free_impl(r: *mut cc_result) {
     }
     result.corners = ptr::null_mut();
     result.len = 0;
-    result.has_noise_sigma = 0;
-    result.noise_sigma = 0.0;
-}
-
-// ─── Noise estimate ─────────────────────────────────────────────────────
-
-/// Estimate the standard deviation of the pixel noise of an 8-bit,
-/// row-major grayscale image, in gray levels: the per-image estimate
-/// `cc_detect_u8` uses to express position covariances when
-/// `cc_config::has_noise_sigma` is `0`.
-///
-/// On `CC_OK`, `*out_has_sigma` is `1` and `*out_sigma` holds the estimate,
-/// or `*out_has_sigma` is `0` (and `*out_sigma` is `0`) when the image is
-/// smaller than 4×4 or has too few structure-free areas for an estimate.
-/// On any error status the outputs are left untouched.
-///
-/// Deprecated, see `cc_uncertainty_t`.
-///
-/// # Safety
-///
-/// - `pixels` must point to at least `width * height` readable bytes.
-/// - `out_sigma` and `out_has_sigma` must point to writable values.
-#[deprecated(
-    since = "2.3.0",
-    note = "it serves only the deprecated position covariance, see cc_uncertainty_t"
-)]
-#[no_mangle]
-pub unsafe extern "C" fn cc_estimate_noise_sigma_u8(
-    pixels: *const u8,
-    width: u32,
-    height: u32,
-    out_sigma: *mut f32,
-    out_has_sigma: *mut u32,
-) -> cc_status {
-    // SAFETY: as in `cc_detect_u8` — the closure captures only `Copy`
-    // pointers, re-checked for null before any dereference, so a caught
-    // panic leaves no partially-mutated state observable.
-    match catch_unwind(AssertUnwindSafe(|| unsafe {
-        noise_impl(pixels, width, height, out_sigma, out_has_sigma)
-    })) {
-        Ok(status) => status,
-        Err(_) => cc_status::CC_ERR_PANIC,
-    }
-}
-
-unsafe fn noise_impl(
-    pixels: *const u8,
-    width: u32,
-    height: u32,
-    out_sigma: *mut f32,
-    out_has_sigma: *mut u32,
-) -> cc_status {
-    if pixels.is_null() || out_sigma.is_null() || out_has_sigma.is_null() {
-        return cc_status::CC_ERR_NULL_POINTER;
-    }
-    if width == 0 || height == 0 {
-        return cc_status::CC_ERR_DIMENSION_MISMATCH;
-    }
-    let Some(len) = (width as usize).checked_mul(height as usize) else {
-        return cc_status::CC_ERR_DIMENSION_MISMATCH;
-    };
-    // SAFETY: the caller guarantees `pixels` is valid for `width * height`
-    // bytes, which equals `len`.
-    let pixels = unsafe { slice::from_raw_parts(pixels, len) };
-    let sigma = match chess_corners::estimate_noise_sigma_u8(pixels, width, height) {
-        Ok(s) => s,
-        Err(e) => return convert::map_error(&e),
-    };
-    // SAFETY: both outputs are non-null (checked above) and writable per
-    // the contract.
-    unsafe {
-        *out_sigma = sigma.unwrap_or(0.0);
-        *out_has_sigma = u32::from(sigma.is_some());
-    }
-    cc_status::CC_OK
 }
 
 // ─── Introspection ──────────────────────────────────────────────────────
@@ -884,7 +727,7 @@ pub extern "C" fn cc_status_str(status: cc_status) -> *const c_char {
 /// ABI version of this library. Bumped manually on any breaking ABI change.
 #[no_mangle]
 pub extern "C" fn cc_abi_version() -> u32 {
-    10
+    11
 }
 
 #[cfg(test)]
@@ -1046,8 +889,6 @@ mod tests {
         let mut out = cc_result {
             corners: ptr::null_mut(),
             len: 0,
-            has_noise_sigma: 0,
-            noise_sigma: 0.0,
         };
         let cfg = cc_config_chess();
         // SAFETY: passing a null pixel pointer is exactly the contract
@@ -1058,7 +899,7 @@ mod tests {
 
     #[test]
     fn abi_version_is_stable() {
-        assert_eq!(cc_abi_version(), 10);
+        assert_eq!(cc_abi_version(), 11);
     }
 
     #[test]
@@ -1114,8 +955,6 @@ mod tests {
             let mut out = cc_result {
                 corners: ptr::null_mut(),
                 len: 0,
-                has_noise_sigma: 0,
-                noise_sigma: 0.0,
             };
             // SAFETY: `pixels` holds 16 * 16 bytes; `cfg` and `out` are live.
             let status = unsafe { cc_detect_u8(pixels.as_ptr(), 16, 16, cfg, &mut out) };
@@ -1203,166 +1042,6 @@ mod tests {
         img
     }
 
-    /// Detect on [`board`] through the C entry point and return the corners
-    /// (freed before returning).
-    fn detect_board(cfg: &cc_config) -> Result<Vec<cc_corner>, cc_status> {
-        detect_board_frame(cfg).map(|(corners, _)| corners)
-    }
-
-    /// [`detect_board`] with the result's noise σ (`None` when unset).
-    fn detect_board_frame(cfg: &cc_config) -> Result<(Vec<cc_corner>, Option<f32>), cc_status> {
-        let (img, size) = (board(), BOARD);
-        let mut out = cc_result {
-            corners: ptr::null_mut(),
-            len: 0,
-            has_noise_sigma: 0,
-            noise_sigma: 0.0,
-        };
-        // SAFETY: `img` holds `size * size` bytes; `cfg` and `out` are valid.
-        let status = unsafe { cc_detect_u8(img.as_ptr(), size, size, cfg, &mut out) };
-        if status != cc_status::CC_OK {
-            return Err(status);
-        }
-        // SAFETY: on success `out` describes `len` initialised corners.
-        let corners = unsafe { slice::from_raw_parts(out.corners, out.len) }.to_vec();
-        let sigma = (out.has_noise_sigma == 1).then_some(out.noise_sigma);
-        // SAFETY: `out` came from `cc_detect_u8` and is freed exactly once.
-        unsafe { cc_result_free(&mut out) };
-        assert_eq!((out.has_noise_sigma, out.noise_sigma), (0, 0.0));
-        Ok((corners, sigma))
-    }
-
-    #[test]
-    fn result_reports_the_noise_sigma() {
-        let img = board();
-        let (mut estimate, mut has) = (0.0f32, 0u32);
-        // SAFETY: `img` holds `BOARD * BOARD` bytes; both outputs are writable.
-        let status = unsafe {
-            cc_estimate_noise_sigma_u8(img.as_ptr(), BOARD, BOARD, &mut estimate, &mut has)
-        };
-        assert_eq!((status, has), (cc_status::CC_OK, 1));
-        for base in [cc_config_chess(), cc_config_radon()] {
-            let mut cfg = base;
-            cfg.uncertainty = CC_UNCERTAINTY_PROPAGATED;
-            let (_, sigma) = detect_board_frame(&cfg).expect("detection");
-            assert_eq!(sigma, Some(estimate), "estimated per image");
-            cfg.has_noise_sigma = 1;
-            cfg.noise_sigma = 1.25;
-            let (_, sigma) = detect_board_frame(&cfg).expect("detection");
-            assert_eq!(sigma, Some(1.25), "supplied");
-            // The noise level is not read under `CC_UNCERTAINTY_OFF`, not
-            // even to validate it.
-            cfg.uncertainty = CC_UNCERTAINTY_OFF;
-            cfg.noise_sigma = -1.0;
-            let (corners, sigma) = detect_board_frame(&cfg).expect("detection");
-            assert!(!corners.is_empty());
-            assert_eq!(sigma, None, "no covariance, no noise level");
-        }
-    }
-
-    #[test]
-    fn saddle_point_corners_carry_a_covariance() {
-        let mut cfg = cc_config_chess();
-        cfg.uncertainty = CC_UNCERTAINTY_PROPAGATED;
-        cfg.refiner = CC_IMAGE_REFINER_SADDLE_POINT;
-        let corners = detect_board(&cfg).expect("detection");
-        assert!(!corners.is_empty());
-        assert!(corners.iter().any(|c| c.has_position_covariance == 1));
-        for c in corners.iter().filter(|c| c.has_position_covariance == 1) {
-            let p = c.position_covariance;
-            assert!(p.xx > 0.0 && p.yy > 0.0 && p.xx * p.yy > p.xy * p.xy);
-        }
-        // The center of mass (no image refiner) reports one too.
-        cfg.refiner = cc_config_chess().refiner;
-        assert_eq!(cfg.refiner, CC_IMAGE_REFINER_NONE);
-        let plain = detect_board(&cfg).expect("detection");
-        assert!(plain.iter().any(|c| c.has_position_covariance == 1));
-    }
-
-    #[test]
-    fn uncertainty_off_drops_covariance_not_positions() {
-        for mut base in [cc_config_chess(), cc_config_radon()] {
-            base.uncertainty = CC_UNCERTAINTY_PROPAGATED;
-            let on = detect_board(&base).expect("detection");
-            assert!(on.iter().any(|c| c.has_position_covariance == 1));
-            let mut cfg = base;
-            cfg.uncertainty = CC_UNCERTAINTY_OFF;
-            let off = detect_board(&cfg).expect("detection");
-            assert!(!off.is_empty());
-            assert!(off.iter().all(|c| c.has_position_covariance == 0));
-            assert_eq!(on.len(), off.len());
-            for (a, b) in on.iter().zip(off.iter()) {
-                assert_eq!((a.x, a.y), (b.x, b.y));
-            }
-        }
-    }
-
-    #[test]
-    fn uncertainty_tag_is_validated_and_defaults_to_off() {
-        for cfg in [
-            cc_config_default(),
-            cc_config_fast(),
-            cc_config_balanced(),
-            cc_config_thorough(),
-            cc_config_chess(),
-            cc_config_chess_multiscale(),
-            cc_config_radon(),
-            cc_config_radon_multiscale(),
-        ] {
-            assert_eq!(cfg.uncertainty, CC_UNCERTAINTY_OFF);
-        }
-        let corners = detect_board(&cc_config_default()).expect("detection");
-        assert!(!corners.is_empty());
-        assert!(corners.iter().all(|c| c.has_position_covariance == 0));
-        let mut cfg = cc_config_chess();
-        let rs = convert::to_detector_config(&cfg).expect("valid");
-        assert_eq!(rs.uncertainty, chess_corners::Uncertainty::Off);
-        // Tag 0, the value of a zero-initialised config, is `Off`.
-        assert_eq!(CC_UNCERTAINTY_OFF, 0);
-        // `Propagated` carries its noise level both ways.
-        use chess_corners::{NoiseLevel, Uncertainty};
-        cfg.uncertainty = CC_UNCERTAINTY_PROPAGATED;
-        for (has, sigma, noise) in [
-            (0, 0.0, NoiseLevel::Estimate),
-            (1, 1.5, NoiseLevel::Known(1.5)),
-        ] {
-            cfg.has_noise_sigma = has;
-            cfg.noise_sigma = sigma;
-            let rs = convert::to_detector_config(&cfg).expect("valid");
-            assert_eq!(rs.uncertainty, Uncertainty::Propagated { noise });
-            let flat = convert::flatten(&rs);
-            assert_eq!(
-                (flat.uncertainty, flat.has_noise_sigma, flat.noise_sigma),
-                (CC_UNCERTAINTY_PROPAGATED, has, sigma)
-            );
-        }
-        cfg.uncertainty = 99;
-        assert_eq!(
-            convert::to_detector_config(&cfg),
-            Err(cc_status::CC_ERR_INVALID_CONFIG)
-        );
-    }
-
-    #[test]
-    fn noise_sigma_is_read_only_under_propagated() {
-        let mut cfg = cc_config_chess();
-        assert_eq!(cfg.has_noise_sigma, 0);
-        cfg.has_noise_sigma = 1;
-        cfg.noise_sigma = -1.0;
-        // Off: not read, so neither validated nor carried.
-        let rs = convert::to_detector_config(&cfg).expect("valid");
-        assert_eq!(rs.uncertainty, chess_corners::Uncertainty::Off);
-        let back = convert::flatten(&rs);
-        assert_eq!((back.has_noise_sigma, back.noise_sigma), (0, 0.0));
-        assert!(detect_board(&cfg).is_ok());
-        // Propagated: validated when the detector is built.
-        cfg.uncertainty = CC_UNCERTAINTY_PROPAGATED;
-        assert_eq!(
-            detect_board(&cfg).map(|c| c.len()),
-            Err(cc_status::CC_ERR_INVALID_CONFIG)
-        );
-    }
-
     #[test]
     fn image_refiner_tags_round_trip_for_both_strategies() {
         for mut cfg in [cc_config_chess(), cc_config_radon()] {
@@ -1385,52 +1064,6 @@ mod tests {
     }
 
     #[test]
-    fn radon_saddle_point_corners_carry_a_covariance() {
-        let mut cfg = cc_config_radon();
-        cfg.uncertainty = CC_UNCERTAINTY_PROPAGATED;
-        cfg.has_noise_sigma = 1;
-        cfg.noise_sigma = 2.0;
-        assert_eq!(cfg.refiner, CC_IMAGE_REFINER_SADDLE_POINT);
-        let corners = detect_board(&cfg).expect("detection");
-        assert!(corners.iter().any(|c| c.has_position_covariance == 1));
-        cfg.refiner = CC_IMAGE_REFINER_NONE;
-        let plain = detect_board(&cfg).expect("detection");
-        assert!(!plain.is_empty());
-        assert!(plain.iter().any(|c| c.has_position_covariance == 1));
-    }
-
-    #[test]
-    fn noise_estimate_matches_the_facade() {
-        let size = 96u32;
-        let mut img = vec![0u8; (size * size) as usize];
-        let mut state = 3u32;
-        for y in 0..size {
-            for x in 0..size {
-                state = state.wrapping_mul(1_103_515_245).wrapping_add(12_345);
-                let bright = ((x / 8) + (y / 8)) % 2 == 0;
-                img[(y * size + x) as usize] =
-                    if bright { 190 } else { 50 } + ((state >> 16) % 9) as u8;
-            }
-        }
-        let (mut sigma, mut has) = (-1.0f32, 7u32);
-        // SAFETY: `img` holds `size * size` bytes; the outputs are writable.
-        let st =
-            unsafe { cc_estimate_noise_sigma_u8(img.as_ptr(), size, size, &mut sigma, &mut has) };
-        assert_eq!(st, cc_status::CC_OK);
-        let expected = chess_corners::estimate_noise_sigma_u8(&img, size, size).unwrap();
-        assert_eq!((has == 1).then_some(sigma), expected);
-        assert!(expected.is_some());
-
-        // SAFETY: a null pixel pointer is the violation the check guards.
-        let st =
-            unsafe { cc_estimate_noise_sigma_u8(ptr::null(), size, size, &mut sigma, &mut has) };
-        assert_eq!(st, cc_status::CC_ERR_NULL_POINTER);
-        // SAFETY: as above; zero dimensions are rejected before any read.
-        let st = unsafe { cc_estimate_noise_sigma_u8(img.as_ptr(), 0, size, &mut sigma, &mut has) };
-        assert_eq!(st, cc_status::CC_ERR_DIMENSION_MISMATCH);
-    }
-
-    #[test]
     fn zero_upscale_factor_is_disabled() {
         let mut cfg = cc_config_chess();
         cfg.upscale_factor = 0;
@@ -1441,8 +1074,6 @@ mod tests {
         cc_result {
             corners: ptr::null_mut(),
             len: 0,
-            has_noise_sigma: 0,
-            noise_sigma: 0.0,
         }
     }
 

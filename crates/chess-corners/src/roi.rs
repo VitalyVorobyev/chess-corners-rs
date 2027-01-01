@@ -13,9 +13,7 @@ use core::ops::Range;
 use chess_corners_core::{ChessDetector, DenseDetector, RadonDetector, Roi};
 
 use crate::multiscale::MIN_SEARCH;
-use crate::{
-    DetectionStrategy, DetectorConfig, ImageRefiner, MultiscaleConfig, NoiseLevel, Uncertainty,
-};
+use crate::{DetectionStrategy, DetectorConfig, ImageRefiner, MultiscaleConfig};
 
 /// Where detection inside an ROI runs and which corners it keeps, in pixels
 /// of the image, as `[x, y]` ranges.
@@ -29,14 +27,9 @@ pub(crate) struct RoiCrop {
 }
 
 impl RoiCrop {
-    /// The crop for `roi` of `img`, a `size = [width, height]` image that
-    /// `cfg` detects on. `None` when `roi` has no pixel in the image.
-    pub(crate) fn new(
-        roi: Roi,
-        img: &[u8],
-        size: [usize; 2],
-        cfg: &DetectorConfig,
-    ) -> Option<Self> {
+    /// The crop for `roi` of an image of `size = [width, height]` that `cfg`
+    /// detects on. `None` when `roi` has no pixel in the image.
+    pub(crate) fn new(roi: Roi, size: [usize; 2], cfg: &DetectorConfig) -> Option<Self> {
         let keep = [
             roi.x0().min(size[0])..roi.x1().min(size[0]),
             roi.y0().min(size[1])..roi.y1().min(size[1]),
@@ -55,7 +48,6 @@ impl RoiCrop {
         {
             (*levels, *min_size) = (level_count, 0);
         }
-        whole_image_noise(&mut cfg, img, size);
 
         // A crop that starts on a multiple of the coarsest pixel has the
         // pyramid of the whole image.
@@ -82,21 +74,6 @@ impl RoiCrop {
         let inside = |v: f32, range: &Range<usize>| v >= range.start as f32 && v < range.end as f32;
         let [x, y] = self.to_image(xy);
         inside(x, &self.keep[0]) && inside(y, &self.keep[1])
-    }
-}
-
-/// The noise level behind the position covariance is that of the whole image.
-fn whole_image_noise(cfg: &mut DetectorConfig, img: &[u8], size: [usize; 2]) {
-    let estimate = Uncertainty::Propagated {
-        noise: NoiseLevel::Estimate,
-    };
-    if cfg.uncertainty == estimate {
-        cfg.uncertainty = match chess_corners_core::estimate_noise_sigma_u8(img, size[0], size[1]) {
-            Some(sigma) => Uncertainty::Propagated {
-                noise: NoiseLevel::Known(sigma),
-            },
-            None => Uncertainty::Off,
-        };
     }
 }
 

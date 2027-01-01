@@ -19,11 +19,8 @@ const {
   ChessDetector,
   ImageRefiner,
   SaddlePointConfig,
-  Uncertainty,
   default_detector_config_json,
   defaultDetectorConfigJson,
-  estimateNoiseSigma,
-  estimateNoiseSigmaRgba,
 } = mod;
 await init({ module_or_path: readFileSync(path.join(pkg, "chess_corners_wasm_bg.wasm")) });
 
@@ -113,8 +110,10 @@ throwsWith(() => DetectorConfig.fromJson('{"threshold": "high"}'), "expected f32
 throwsWith(() => DetectorConfig.fromJson('{"strategy": {"sobel": {}}}'), "sobel");
 throwsWith(() => DetectorConfig.fromJson('{"upscale": {"fixed": 2.5}}'), "invalid type");
 assert.throws(() => DetectorConfig.fromJson("{not json"), SyntaxError);
-// Stale 1.x keys are rejected at every level, and the message names the key.
-throwsWith(() => DetectorConfig.fromJson('{"noise_sigma": 1.5}'), "unknown field `noise_sigma`");
+// Unknown keys are rejected at every level, and the message names the key; for
+// a removed one it says what to do instead.
+throwsWith(() => DetectorConfig.fromJson('{"treshold": 1.5}'), "unknown field `treshold`");
+throwsWith(() => DetectorConfig.fromJson('{"uncertainty": "off"}'), "`uncertainty` was removed in 3.0");
 throwsWith(
   () => DetectorConfig.fromJson('{"strategy": {"chess": {"refiner": "center_of_mass"}}}'),
   "unknown field `refiner`",
@@ -130,29 +129,7 @@ assert.throws(
   (e) => String(e).includes("7"),
 );
 
-// Uncertainty: an immutable value carrying its noise level; JSON and typed
-// accessors agree.
-const off = Uncertainty.off();
-const est = Uncertainty.propagated();
-const known = Uncertainty.propagated(2.5);
-assert.deepEqual([off.kind, off.noiseSigma], ["off", undefined]);
-assert.deepEqual([est.kind, est.noiseSigma], ["propagated", undefined]);
-assert.deepEqual([known.kind, known.noiseSigma], ["propagated", 2.5]);
-assert.equal(DetectorConfig.chess().noiseSigma, undefined, "no noise-sigma field");
-assert.equal(DetectorConfig.chess().withNoiseSigma, undefined, "no noise-sigma builder");
-const jsonOf = (u) => JSON.parse(DetectorConfig.chess().withUncertainty(u).toJson()).uncertainty;
-assert.equal(jsonOf(off), "off");
-assert.deepEqual(jsonOf(est), { propagated: { noise: "estimate" } });
-assert.deepEqual(jsonOf(known), { propagated: { noise: { known: 2.5 } } });
-const knownBack = DetectorConfig.fromJson('{"uncertainty": {"propagated": {"noise": {"known": 2.5}}}}');
-assert.deepEqual([knownBack.uncertainty.kind, knownBack.uncertainty.noiseSigma], ["propagated", 2.5]);
-for (const bad of ['"propagated"', '{"propagated": {}}', '{"propagated": {"noise": "known"}}', '"bogus"']) {
-  assert.throws(() => DetectorConfig.fromJson(`{"uncertainty": ${bad}}`), undefined, bad);
-}
-
-// Position covariance: stride 3 per corner, aligned with `detect`; finite with
-// every localizer under `Uncertainty.propagated()`, NaN under the default
-// `"off"`.
+// A board with ±4 gray levels of noise.
 const size = 128;
 const board = new Uint8Array(size * size);
 let seed = 1;
@@ -164,55 +141,14 @@ for (let y = 0; y < size; y++) {
     board[y * size + x] = Math.round((bright ? 200 : 40) + noise);
   }
 }
-const saddle = ChessDetector.withConfig(
-  DetectorConfig.fromJson(
-    '{"refiner": {"saddle_point": {}}, "uncertainty": {"propagated": {"noise": "estimate"}}}',
-  ),
-);
-const found = saddle.detect(board, size, size);
-const cov = saddle.positionCovariance();
-assert.ok(found.length > 0);
-assert.equal(cov.length, (found.length / 7) * 3);
-assert.ok(cov.some((v) => Number.isFinite(v) && v > 0), "saddle point reports covariances");
-const plain = ChessDetector.withConfig(DetectorConfig.chess().withUncertainty(Uncertainty.propagated()));
-const plainFound = plain.detect(board, size, size);
-assert.equal(plain.positionCovariance().length, (plainFound.length / 7) * 3);
-assert.ok(plain.positionCovariance().every((v) => Number.isFinite(v)), "the center of mass reports covariances");
-for (const cfg of [
-  DetectorConfig.fast(),
-  DetectorConfig.balanced(),
-  DetectorConfig.thorough(),
-  DetectorConfig.chess(),
-  DetectorConfig.radon(),
-  DetectorConfig.radonMultiscale(),
-]) {
-  assert.equal(cfg.uncertainty.kind, "off", "off is the default");
-}
-assert.equal(JSON.parse(DetectorConfig.chess().toJson()).uncertainty, "off");
-assert.equal(DetectorConfig.fromJson('{"uncertainty": {"propagated": {"noise": "estimate"}}}').uncertainty.kind, "propagated");
-assert.equal(DetectorConfig.fromJson("{}").uncertainty.kind, "off");
-const quiet = ChessDetector.withConfig(DetectorConfig.chess());
-const quietFound = quiet.detect(board, size, size);
-assert.equal(quiet.positionCovariance().length, (quietFound.length / 7) * 3);
-assert.ok(quiet.positionCovariance().every((v) => Number.isNaN(v)), "the default reports none");
-assert.deepEqual(Array.from(quietFound), Array.from(plainFound), "positions identical across tiers");
-// The covariance buffer never outlives the detection it belongs to.
-assert.throws(() => saddle.detect(board, size + 1, size));
-assert.equal(saddle.positionCovariance().length, 0, "cleared by a failed detection");
-saddle.detect(board, size, size);
-assert.ok(saddle.positionCovariance().length > 0);
-saddle.applyConfig(DetectorConfig.chess());
-assert.equal(saddle.positionCovariance().length, 0, "cleared by applyConfig");
-
 // The image refiner is a detector-independent value; Radon keeps its peak fit
-// without one, and both localizers report a covariance.
+// without one.
 assert.equal(DetectorConfig.radon().refiner.saddlePointConfig.radius, 2);
-const radonCfg = DetectorConfig.radon().withoutRefiner().withUncertainty(Uncertainty.propagated());
+const radonCfg = DetectorConfig.radon().withoutRefiner();
 assert.equal(radonCfg.refiner, undefined);
 assert.equal(JSON.parse(radonCfg.toJson()).refiner, null);
 const peakFit = ChessDetector.withConfig(radonCfg);
-peakFit.detect(board, size, size);
-assert.ok(peakFit.positionCovariance().every((v) => Number.isFinite(v)));
+assert.ok(peakFit.detect(board, size, size).length > 0);
 const sp = new SaddlePointConfig();
 sp.maxOffset = 1.5;
 const refiner = ImageRefiner.saddlePointWith(sp);
@@ -226,8 +162,7 @@ assert.equal(saddleCfg.refiner.kind, "saddle_point");
 assert.equal(JSON.parse(saddleCfg.toJson()).refiner.saddle_point.max_offset, 1.5);
 assert.equal(JSON.parse(saddleCfg.toJson()).refiner.saddle_point.radius, 2);
 const radon = ChessDetector.withConfig(saddleCfg);
-radon.detect(board, size, size);
-assert.ok(radon.positionCovariance().some((v) => Number.isFinite(v) && v > 0));
+assert.ok(radon.detect(board, size, size).length > 0);
 // The refiner survives strategy switches and clears with withoutRefiner.
 assert.equal(saddleCfg.withChess({}).refiner.kind, "saddle_point");
 assert.equal(DetectorConfig.chess().withRefiner(refiner).withRadon({}).refiner.kind, "saddle_point");
@@ -237,33 +172,18 @@ assert.equal(JSON.parse(saddleCfg.withoutRefiner().toJson()).refiner, null);
 const comCfg = DetectorConfig.chess();
 comCfg.strategy.chess.centerOfMass.radius = 3;
 assert.equal(JSON.parse(comCfg.toJson()).strategy.chess.center_of_mass.radius, 3);
-// A refiner on a ChESS detector reports covariances too.
-const chessRefined = ChessDetector.withConfig(
-  DetectorConfig.chess().withUncertainty(Uncertainty.propagated()).withRefiner(ImageRefiner.saddlePoint()),
-);
-chessRefined.detect(board, size, size);
-assert.ok(chessRefined.positionCovariance().some((v) => Number.isFinite(v) && v > 0));
 // A refiner key in the strategy option objects is rejected.
 assert.throws(() => DetectorConfig.chess().withChess({ refiner: 1 }), (e) => String(e).includes("unexpected option"));
 
-// Noise estimate: the board carries ±4 gray levels of uniform noise (σ ≈ 2.3).
-const sigma = estimateNoiseSigma(board, size, size);
-assert.ok(sigma > 1.5 && sigma < 3.5, `estimated σ ${sigma}`);
 const rgba = new Uint8Array(size * size * 4);
 for (let i = 0; i < size * size; i++) {
   rgba.set([board[i], board[i], board[i], 255], 4 * i);
 }
-// Same grayscale conversion as `detectRgba`, which truncates to integers.
-const sigmaRgba = estimateNoiseSigmaRgba(rgba, size, size);
-assert.ok(Math.abs(sigmaRgba / sigma - 1) < 0.1, `RGBA σ ${sigmaRgba} vs gray σ ${sigma}`);
-assert.throws(() => estimateNoiseSigmaRgba(board, size, size));
-assert.equal(estimateNoiseSigma(new Uint8Array(4 * 4).fill(128), 4, 4), undefined);
-assert.throws(() => estimateNoiseSigma(board, size + 1, size));
 
 // Every entry point checks its buffer length, including sizes whose product
 // wraps to zero in 32 bits, and leaves the detector usable.
 {
-  const det = ChessDetector.withConfig(DetectorConfig.chess().withUncertainty(Uncertainty.propagated()));
+  const det = ChessDetector.withConfig(DetectorConfig.chess());
   const wrap = 65536;
   const empty = new Uint8Array(0);
   for (const name of ["detect", "diagnosticsResponse", "diagnosticsRadonHeatmap"]) {
@@ -274,11 +194,8 @@ assert.throws(() => estimateNoiseSigma(board, size + 1, size));
     assert.throws(() => det[name](board, size, size), (e) => String(e).includes("RGBA buffer holds"), name);
     assert.throws(() => det[name](empty, wrap, wrap), (e) => String(e).includes("RGBA buffer holds"), name);
   }
-  assert.throws(() => estimateNoiseSigma(empty, wrap, wrap), (e) => String(e).includes("length mismatch"));
   assert.ok(det.detectRgba(rgba, size, size).length > 0);
-  assert.ok(det.positionCovariance().length > 0);
   assert.throws(() => det.detectRgba(board, size, size));
-  assert.equal(det.positionCovariance().length, 0, "cleared by a failed detectRgba");
   assert.equal(det.diagnosticsResponse(board, size, size).length, size * size);
   assert.ok(det.diagnosticsResponseRgba(rgba, size, size).some((v) => v > 0));
   for (const name of ["diagnosticsReport", "diagnosticsResponseMap"]) {
@@ -373,22 +290,5 @@ for (const [json, needle] of [
   assert.throws(() => det.applyConfig(cfg), (e) => String(e).includes(needle), json);
   assert.equal(det.getConfig().toJson(), default_detector_config_json());
 }
-
-// The noise σ behind a detection's covariances: estimated, supplied, or none.
-saddle.applyConfig(DetectorConfig.fromJson('{"uncertainty": {"propagated": {"noise": "estimate"}}}'));
-assert.equal(saddle.noiseSigma(), undefined, "cleared by applyConfig");
-saddle.detect(board, size, size);
-assert.equal(saddle.noiseSigma(), sigma, "the per-image estimate");
-assert.throws(() => saddle.detect(board, size + 1, size));
-assert.equal(saddle.noiseSigma(), undefined, "cleared by a failed detection");
-const supplied = ChessDetector.withConfig(DetectorConfig.chess().withUncertainty(Uncertainty.propagated(1.25)));
-supplied.detect(board, size, size);
-assert.equal(supplied.noiseSigma(), 1.25);
-quiet.detect(board, size, size);
-assert.equal(quiet.noiseSigma(), undefined, "none under Uncertainty.off()");
-assert.throws(
-  () => ChessDetector.withConfig(DetectorConfig.chess().withUncertainty(Uncertainty.propagated(-1))),
-  (e) => String(e).includes("noise sigma"),
-);
 
 console.log("chess-corners-wasm JSON smoke test: ok");

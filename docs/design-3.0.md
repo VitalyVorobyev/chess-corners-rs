@@ -39,7 +39,7 @@ The [benchmark on real images](reference/real-benchmark.md#verdicts) made the ch
 
 | Setting | Result | In 3.0 |
 |---|---|---|
-| `uncertainty`, its noise level | [Does not tell good corners from bad ones](DECISIONS.md#the-position-covariance-goes-in-30) | Removed [API-18] |
+| `uncertainty`, its noise level | [Does not tell good corners from bad ones](DECISIONS.md#the-position-covariance-goes-in-30) | Removed |
 | The Radon strategy with `ray_radius`, `image_upsample`, `response_blur_radius`, `peak_fit` | [Decided by the owner](DECISIONS.md#the-radon-detector-goes-in-30) | Removed |
 | `ring` | The broad ring brings more false corners than corners | Removed |
 | `nms_radius`, `min_cluster_size`, `merge_radius` | No other value wins | 2, 2, 3 px |
@@ -75,11 +75,12 @@ So is everything deprecated in 2.x. [API-17]
 
 ## Order of work
 
-1. The covariance, about 6,700 lines. It touches the most files, so it goes first.
+1. The covariance. Done.
 2. The Radon detector: core, facade, bindings, Part IV of the book, benches, demo.
-3. The config, in core, facade and bindings together, with the JSON schema and a new
-   `cc_abi_version`.
-4. A migration page: old field, new field, one line each. An old JSON config must fail
-   with a message that names the new field.
+3. The config, in core, facade and bindings together, with the JSON schema and the C
+   header. All of 3.0 shares `cc_abi_version` 11.
+4. Each step adds its removed items to [Part XIII](../book/src/part-13-migrating-to-3.0.md) of
+   the book, and its JSON keys to `REMOVED_KEYS` in `config/removed.rs`, which turns an old
+   config into an error that says what to do.
 5. calib-targets-rs and calibration-rs build against a release candidate before the
    release. Both offer the covariance as an option today and have to drop it first.

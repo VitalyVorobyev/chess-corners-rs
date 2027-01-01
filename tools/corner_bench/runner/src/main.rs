@@ -39,10 +39,6 @@ use serde_json::{json, Value};
 
 type Result<T> = std::result::Result<T, Box<dyn Error + Send + Sync>>;
 
-// Does not compile if calib-targets was built with another chess-corners than
-// this checkout: Cargo ignores a patch whose version does not fit.
-const _: fn() -> DetectorConfig = calib_targets::detect::default_chess_config;
-
 /// Side of one square in the board rasters, px.
 const RASTER_SQUARE: u32 = 64;
 
@@ -217,11 +213,9 @@ fn labels(image: &GrayImage, corners: &[CornerDescriptor], target: &Target) -> R
     })
 }
 
-/// `[x, y, response, angle 1, error 1, angle 2, error 2, cov xx, xy, yy]`.
-#[allow(deprecated)] // the covariance: a field like any other as long as it exists
+/// `[x, y, response, angle 1, error 1, angle 2, error 2]`.
 fn row(c: &CornerDescriptor) -> Value {
     let axes = c.axes.map(|a| a.map(|a| [a.angle, a.fit_std_error]));
-    let cov = c.position_covariance.map(|p| [p.xx, p.xy, p.yy]);
     json!([
         c.x,
         c.y,
@@ -229,10 +223,7 @@ fn row(c: &CornerDescriptor) -> Value {
         axes.map(|a| a[0][0]),
         axes.map(|a| a[0][1]),
         axes.map(|a| a[1][0]),
-        axes.map(|a| a[1][1]),
-        cov.map(|p| p[0]),
-        cov.map(|p| p[1]),
-        cov.map(|p| p[2])
+        axes.map(|a| a[1][1])
     ])
 }
 

@@ -24,15 +24,15 @@ the response inherits that bias. The image itself still holds the
 exact geometry — two edges crossing — so a fit on the pixels can
 remove it.
 
-![Refined positions of one corner over 600 noise draws, for three localizers, with their predicted ellipses](img/uncertainty_bias_precision.png)
+![Refined positions of one corner over 600 noise draws, for both localizers](img/refiner_scatter.png)
 
-The figure repeats one synthetic corner under 600 draws of white
-noise ([Part VIII](part-08-uncertainty.md) explains it in full). The
-two response-map localizers — the center of mass and the Radon peak
-fit — land beside the true corner (`+`) or scatter widely; the
-saddle-point fit on the image lands on it. The response-map localizers
-are cheap and need nothing but the map the detector already computed;
-the image refiner adds a fraction of a microsecond per corner. Every
+The figure repeats one synthetic corner under 600 draws of white noise. Each dot is a
+refined position relative to the true corner (`+`); the cross marks the mean of the
+cloud. The center of mass scatters by 0.017 px but lands 0.10 px beside the corner, and
+no number of frames brings it back. The saddle-point fit on the image scatters by
+0.020 px around the corner itself ([Part VIII](part-08-position-error.md) says how large
+the error is on real images). The center of mass is cheap and needs nothing but the map
+the detector already computed; the image refiner adds a fraction of a microsecond per corner. Every
 preset but `DetectorConfig::chess()` sets it.
 
 Where the image refiner starts, and what happens to a corner it cannot refine,

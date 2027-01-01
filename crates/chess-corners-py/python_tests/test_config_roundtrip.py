@@ -141,7 +141,6 @@ def test_from_dict_rejects_unknown_top_level_key():
         ),
         ({"upscale": {"fixed": 2, "x": 1}}, "x"),
         ({"refiner": {"saddle_point": {"radius_px": 2}}}, "radius_px"),
-        ({"uncertainty": {"propagated": {"noise": "estimate", "sigma": 1.0}}}, "sigma"),
     ],
 )
 def test_stale_keys_are_rejected_and_named_at_every_level(data, key):
@@ -150,8 +149,13 @@ def test_stale_keys_are_rejected_and_named_at_every_level(data, key):
         chess_corners.DetectorConfig.from_dict,
         lambda d: chess_corners.DetectorConfig.from_json(json.dumps(d)),
     ):
-        with pytest.raises(chess_corners.ConfigError, match=rf"(unknown keys: {key}$|^{key} moved)"):
+        with pytest.raises(chess_corners.ConfigError, match=f"unknown keys: {key}$"):
             load(data)
+
+
+def test_a_removed_key_says_what_to_do_instead():
+    with pytest.raises(chess_corners.ConfigError, match="^`uncertainty` was removed in 3.0: "):
+        chess_corners.DetectorConfig.from_dict({"uncertainty": {"off": None}, "bogus": 1})
 
 
 # ---------------------------------------------------------------------------
@@ -340,7 +344,6 @@ def test_out_of_range_integers_raise_and_name_the_key(cls, outer, key, lowest, h
         ({"threshold": 10**400}, "threshold"),
         ({"merge_radius": -1e39}, "merge_radius"),
         ({"refiner": {"saddle_point": {"max_offset": 1e39}}}, "max_offset"),
-        ({"uncertainty": {"propagated": {"noise": {"known": 1e39}}}}, "known"),
     ],
 )
 def test_numbers_beyond_float32_raise_and_name_the_key(data, key):

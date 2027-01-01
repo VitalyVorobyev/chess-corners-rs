@@ -250,7 +250,7 @@ impl SaddlePointConfig {
 /// On the ChESS detector it replaces the center of mass, starts from the
 /// integer peak and drops corners it rejects. On the Radon detector it
 /// starts from the peak fit and keeps the peak fit where it does not
-/// converge. The saddle-point refiner reports a position covariance.
+/// converge.
 #[pyclass(module = "chess_corners", frozen, eq, from_py_object)]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ImageRefiner {

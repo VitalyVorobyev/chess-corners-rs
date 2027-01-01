@@ -13,7 +13,6 @@ pub(crate) mod multiscale;
 pub(crate) mod parse;
 pub(crate) mod refiners;
 pub(crate) mod strategy;
-pub(crate) mod uncertainty;
 pub(crate) mod upscale;
 
 create_exception!(_native, ConfigError, PyValueError);
@@ -23,6 +22,4 @@ pub use multiscale::MultiscaleConfig;
 pub use parse::{ChessRing, OnRefinerReject, OrientationMethod, PeakFitMode};
 pub use refiners::{CenterOfMassConfig, ImageRefiner, SaddlePointConfig};
 pub use strategy::{ChessConfig, DetectionParams, DetectionStrategy, RadonConfig};
-pub(crate) use uncertainty::warn_deprecated;
-pub use uncertainty::Uncertainty;
 pub use upscale::UpscaleConfig;

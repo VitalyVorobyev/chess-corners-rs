@@ -38,9 +38,12 @@ of their own fit (`AxisEstimate::fit_std_error`, radians):
 
 for a fit of \\(P\\) parameters to \\(N\\) values: 4 to 16 for
 `RingFit`, 6 to about 95 or 220 for `DiskFit`. It is a fit-quality score for
-ranking and gating axes, not a calibrated error bound: it does not see the
-bias of the fit ([Part VIII §8.7](part-08-uncertainty.md#87-orientation-uncertainty)).
-`π` means no information.
+ranking and gating axes, not a calibrated error bound and not a weight for a
+least-squares fit, because it does not see the bias of the fit. That bias is most of
+the error of `RingFit`: 16 samples locate an edge only through the few that straddle
+it, which puts the angle off by up to 2° on clean 20 px cells. `DiskFit` removes most
+of it, but its error is still about twice its standard error on real images. `π` means
+no information.
 
 The scale depends on the method: `DiskFit` reports values 3 to 5 times smaller
 than `RingFit` on the same image. Gate at about 3° with `DiskFit` and 15° with

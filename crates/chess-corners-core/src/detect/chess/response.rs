@@ -1,6 +1,5 @@
 //! Dense ChESS response computation for 8-bit grayscale inputs.
 use super::ring::RingOffsets;
-use crate::uncertainty::{PixelGradients, PixelTile};
 use crate::{ChessParams, ResponseMap};
 
 #[cfg(feature = "rayon")]
@@ -316,7 +315,6 @@ impl<'a> ResponseSource<'a> {
             map.data.resize(len, 0.0);
         }
         (map.w, map.h) = (w, h);
-        map.chess_ring = Some(self.ring);
         map.valid = valid;
     }
 
@@ -345,78 +343,6 @@ impl<'a> ResponseSource<'a> {
 
 /// The 5-pixel cross of the ChESS local mean `μₗ`.
 const CROSS: [(i32, i32); 5] = [(0, 0), (0, -1), (0, 1), (1, 0), (-1, 0)];
-
-/// The pixels the ChESS response at one pixel reads — the 16 ring samples,
-/// then the 5-pixel cross — as index offsets into a [`PixelTile`] and a
-/// [`PixelGradients`] support, so [`Self::add_gradient`] needs no
-/// per-pixel address arithmetic.
-pub(crate) struct ResponseStencil {
-    tile: [isize; 21],
-    grads: [isize; 21],
-}
-
-impl ResponseStencil {
-    /// The stencil of `ring` for `tile` and `grads` (their row strides).
-    pub(crate) fn new(ring: &[(i32, i32); 16], tile: &PixelTile, grads: &PixelGradients) -> Self {
-        let offsets = |side: usize| {
-            core::array::from_fn(|k| {
-                let (dx, dy) = if k < 16 { ring[k] } else { CROSS[k - 16] };
-                dy as isize * side as isize + dx as isize
-            })
-        };
-        Self {
-            tile: offsets(tile.side()),
-            grads: offsets(grads.side()),
-        }
-    }
-
-    /// Add `scale·∂R/∂I` of the ChESS response `R` at pixel `(x, y)` to
-    /// `grads`, for every pixel `R` reads (all in `tile`). `R` is
-    /// piecewise linear in the pixels; each `|·|` term contributes the sign
-    /// of its argument (0 where it is exactly 0).
-    #[inline]
-    pub(crate) fn add_gradient(
-        &self,
-        tile: &PixelTile,
-        x: i32,
-        y: i32,
-        scale: [f32; 2],
-        grads: &mut PixelGradients,
-    ) {
-        let (data, at) = (tile.data(), tile.index(x, y) as isize);
-        let px = |k: usize| data[(at + self.tile[k]) as usize] as i32;
-        let s: [i32; 16] = core::array::from_fn(px);
-        let mut coef = [0i32; 16];
-        for k in 0..4 {
-            let sg = ((s[k] + s[k + 8]) - (s[k + 4] + s[k + 12])).signum();
-            coef[k] += sg;
-            coef[k + 8] += sg;
-            coef[k + 4] -= sg;
-            coef[k + 12] -= sg;
-        }
-        for k in 0..8 {
-            let sd = (s[k] - s[k + 8]).signum();
-            coef[k] -= sd;
-            coef[k + 8] += sd;
-        }
-        // 80·(μₙ − μₗ) = 5·Σ ring − 16·Σ cross, exactly in integers.
-        let sm = (5 * s.iter().sum::<i32>() - 16 * (16..21).map(px).sum::<i32>()).signum();
-        // R −= 16·|μₙ − μₗ|: −sign/1 per ring sample, +16·sign/5 per cross
-        // pixel. A zero coefficient adds a signed zero, which leaves every
-        // gradient as it is, so every ring pixel is added.
-        let at = grads.index(x, y) as isize;
-        for k in 0..16 {
-            let c = (coef[k] - sm) as f32;
-            grads.add_at((at + self.grads[k]) as usize, [scale[0] * c, scale[1] * c]);
-        }
-        if sm != 0 {
-            let c = 3.2 * sm as f32;
-            for &offset in &self.grads[16..] {
-                grads.add_at((at + offset) as usize, [scale[0] * c, scale[1] * c]);
-            }
-        }
-    }
-}
 
 /// Pixels per block of [`compute_row_range`]: its scratch stays in L1, and a
 /// full-width row pays the per-block setup rarely enough.

@@ -4,8 +4,7 @@ Usage: python detect.py <dataset_root>
 
 Writes ``out/detections.pkl``: a list of per-image records ``{cam, token,
 stage (a, b, x, y, z), ids (M,), ref (M, 2), xy {loc: (M, 2) NaN if
-unmatched}, cov {loc: (M, 2, 2) NaN if unavailable}, noise_sigma}``. Corner
-identity comes from ``cv2.aruco.CharucoDetector``; a localizer's detection is
+unmatched}}``. Corner identity comes from ``cv2.aruco.CharucoDetector``; a localizer's detection is
 assigned to a reference corner within 2 px.
 """
 from __future__ import annotations
@@ -21,8 +20,6 @@ import common as C
 
 
 def main() -> None:
-    import chess_corners as cc
-
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("root", type=Path, help="data set, layout in common.py")
     root = ap.parse_args().root
@@ -40,20 +37,15 @@ def main() -> None:
                 print(f"skip {cam} {tok}: no board")
                 continue
             ref = cc_.reshape(-1, 2).astype(np.float64)
-            r = dict(cam=cam, token=tok, stage=stage, ids=ids.ravel().astype(int), ref=ref, xy={}, cov={})
-            r["noise_sigma"] = cc.estimate_noise_sigma(img)
+            r = dict(cam=cam, token=tok, stage=stage, ids=ids.ravel().astype(int), ref=ref, xy={})
             r["shape"] = img.shape
             for loc in C.LOCALIZERS:
-                xy, cov = C.localize(img, loc, ref)
+                xy = C.localize(img, loc, ref)
                 j = C.match(xy, ref)
                 ok = j >= 0
                 P = np.full((len(ref), 2), np.nan)
                 P[ok] = xy[j[ok]]
-                S = np.full((len(ref), 2, 2), np.nan)
-                if cov is not None:
-                    S[ok] = cov[j[ok]]
                 r["xy"][loc] = P
-                r["cov"][loc] = S
             recs.append(r)
             rate = " ".join(f"{loc}:{np.isfinite(r['xy'][loc][:, 0]).mean():.2f}" for loc in C.LOCALIZERS)
             print(f"{cam} {tok}: {len(ref)} ids  {rate}", flush=True)

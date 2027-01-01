@@ -1,4 +1,4 @@
-"""Stage 3: residual decomposition, stereo consistency, covariance validation.
+"""Stage 3: residual decomposition, stereo consistency.
 
 Usage: python analyze.py [--set all|chess]
 
@@ -30,11 +30,6 @@ other fold (out-of-sample remainder).
 ChArUco neighbourhood: for each corner, the antisymmetric first moment of the
 ideal board pattern (render) within radius R squares; a localizer that sees
 marker bits would have a board component correlated with it.
-
-Covariance: any localizer whose observations carry a covariance (bindings or
-``calibrate.py --cov``) gets sigma0^2 = mean(e' S^-1 e) / 2 and the Spearman
-rank correlation between predicted sigma = sqrt(tr S / 2) and |e|, for the
-raw residual, the in-sample and the cross-fold remainder.
 """
 from __future__ import annotations
 
@@ -45,7 +40,6 @@ import pickle
 import numpy as np
 from scipy.interpolate import BSpline
 from scipy.spatial.transform import Rotation
-from scipy.stats import spearmanr
 
 import calibrate as K
 import common as C
@@ -114,15 +108,6 @@ def board_term(ids, Jb, r, fit_mask, nid):
     return beta, ok
 
 
-def xfold_remainder(o, r, Jb, fold, nb, dims=3):
-    """Remainder of each fold with the smooth and board terms estimated on
-    the other fold."""
-    out = np.full_like(r, np.nan)
-    for f in np.unique(fold):
-        out[fold == f] = decompose(o, r, Jb, fold != f, nb, dims=dims)["rem"][fold == f]
-    return out
-
-
 def decompose(o, r, Jb, fit_mask, nb, order="smooth", dims=3):
     Jb = Jb[:, :, :dims]
     u, cam, ids = o["P"], o["cam"], o["id"]
@@ -187,7 +172,6 @@ def per_view_smooth(o, P, e, deg=3):
     view): returns (RMS of the fitted part, RMS expected from white noise of
     the same size)."""
     fit = np.zeros_like(e)
-    dof_row = np.zeros(len(e))
     frac = []
     for c in (0, 1):
         for v in np.unique(o["view"]):
@@ -199,23 +183,11 @@ def per_view_smooth(o, P, e, deg=3):
             A = np.stack([x**i * y**j for i in range(deg + 1) for j in range(deg + 1 - i)], 1)
             coef, *_ = np.linalg.lstsq(A, e[s], rcond=None)
             fit[s] = A @ coef
-            dof_row[s] = A.shape[1] / len(s)
             frac.append((A.shape[1], len(s)))
     k = np.array(frac, float)
     # white noise: a k-term fit to n points captures k / n of its energy
     white = np.sqrt(k[:, 0].sum() / k[:, 1].sum())
-    # dof_row: per observation, its view's share k / n; its mean over any set
-    # of whole views is that set's dof fraction.
-    return dict(fitted=rms(fit), white_expected=float(white * rms(e)), fit=fit, dof_frac=float(k[:, 0].sum() / k[:, 1].sum()), dof_row=dof_row)
-
-
-def local_remainder(oo, o, r, Jb, fit_mask, nb):
-    """Local remainder (smooth and board terms fitted on ``fit_mask``, then
-    the per-view smooth pattern removed) and each observation's per-view
-    dof share (``per_view_smooth``)."""
-    dec = decompose(oo, r, Jb, fit_mask, nb)
-    pvs = per_view_smooth(o, oo["P"], dec["rem"])
-    return dec["rem"] - pvs["fit"], pvs["dof_row"]
+    return dict(fitted=rms(fit), white_expected=float(white * rms(e)), fit=fit)
 
 
 def rem_by_tilt(o, e):
@@ -236,12 +208,6 @@ def stereo_scatter(T21: dict):
     t = np.stack([T[:3, 3] for T in Ts])
     dt = (t - t.mean(0)) * 1e3
     return dict(rot_mrad=float(np.sqrt((ang**2).mean())), t_um=float(np.sqrt((dt**2).sum(1).mean())), t_um_xyz=np.sqrt((dt**2).mean(0)).tolist(), n=len(Ts))
-
-
-def cov_stats(e, S):
-    ok = np.isfinite(S).all(axis=(1, 2)) & np.isfinite(e[:, 0])
-    ps = np.sqrt(0.5 * (S[ok, 0, 0] + S[ok, 1, 1]))
-    return dict(s0=C.sigma0_sq(e[ok], S[ok]), spearman=float(spearmanr(ps, np.linalg.norm(e[ok], axis=1))[0]), pred_sigma_med=float(np.median(ps)), frac=float(ok.mean()))
 
 
 def main() -> None:
@@ -341,7 +307,6 @@ def main() -> None:
         betas[loc] = (dec["beta"][:, :2], dec["beta_ok"])
         pvs = per_view_smooth(o, P, dec["rem"])
         local = dec["rem"] - pvs.pop("fit")
-        pvs.pop("dof_row")
         rems[loc] = (dec["rem"], xrem, local)
         row["local"] = rms(local)
         # neighbourhood correlation of the in-plane board component
@@ -349,14 +314,6 @@ def main() -> None:
         row["nbhd_r2"] = [corr2(dec["beta"][ok, :2], mom[ok, k]) for k in range(mom.shape[1])]
         row["per_view_smooth"] = pvs
         row["rem_by_tilt"] = rem_by_tilt(o, dec["rem"])
-        S = o["cov"][loc] if loc in o["cov"] else None
-        if S is not None and np.isfinite(S).all(axis=(1, 2)).mean() > 0.5:
-            row["cov"] = dict(raw=cov_stats(r, S), rem=cov_stats(dec["rem"], S), rem_xfold=cov_stats(xrem, S), local=cov_stats(local, S))
-            if "rig_w" in L:
-                rw = L["rig_w"]
-                xw = xfold_remainder(oo, rw["res"], rw["Jb"], fold, nb)
-                row["weighted"] = dict(fit=rms(rw["res"]), cv=rms(rw["cv"]), rem_xfold=rms(xw))
-            row["pred_var_mean"] = float(np.nanmean(0.5 * (S[:, 0, 0] + S[:, 1, 1])))
         summ["locs"][loc] = row
         rows.append((loc, row))
 
@@ -435,32 +392,6 @@ def main() -> None:
     for loc, r in rows:
         s, c = r["stereo"], r["stereo_clean"]
         print(f"| {loc} | {s['n']} | {s['rot_mrad']:.3f} | {s['t_um']:.1f} | {' / '.join(f'{x:.1f}' for x in s['t_um_xyz'])} | {c['rot_mrad']:.3f} / {c['t_um']:.1f} |")
-    print("\n### Covariance validation\n")
-    print(
-        "| localizer | cov frac | median pred sigma px | sigma0^2 raw / rem / rem x-fold / local | sigma0^2 of the specific part: hat (local) / pairwise bound |"
-        " Spearman(pred sigma, abs e) raw / rem / rem x-fold / local | rig CV uniform / Sigma-weighted | x-fold remainder uniform / Sigma-weighted |"
-    )
-    print("|---|---|---|---|---|---|---|---|")
-    for loc, r in rows:
-        if "cov" not in r:
-            continue
-        c = r["cov"]
-        w = r.get("weighted", {})
-        # local remainder: the per-view cubic fit took a fraction dof_frac of the degrees of freedom
-        s0_local = c["local"]["s0"] / (1 - r["per_view_smooth"]["dof_frac"])
-        base = "SaddlePoint" if loc in HAT_EXCLUDE else loc
-        hs = summ.get("remainder_hat", {}).get("local", {}).get(base)
-        pw = summ.get("remainder_pairwise", {}).get(base, {})
-        bound = min((v for k_, v in pw.items() if k_ != base), default=float("nan"))
-        s0h = (hs[0] ** 2 / 2) / r["pred_var_mean"] if hs else float("nan")
-        s0b = (bound**2 / 2) / r["pred_var_mean"]
-        r["s0_specific"] = dict(hat=s0h, pairwise_bound=s0b, local=s0_local)
-        print(
-            f"| {loc} | {c['raw']['frac']:.2f} | {c['raw']['pred_sigma_med']:.4f} | "
-            f"{c['raw']['s0']:.0f} / {c['rem']['s0']:.0f} / {c['rem_xfold']['s0']:.0f} / {s0_local:.0f} | {s0h:.1f} / {s0b:.1f} | "
-            f"{c['raw']['spearman']:.3f} / {c['rem']['spearman']:.3f} / {c['rem_xfold']['spearman']:.3f} / {c['local']['spearman']:.3f} | "
-            f"{r['rig_cv']:.4f} / {w.get('cv', float('nan')):.4f} | {r['rem_xfold']:.4f} / {w.get('rem_xfold', float('nan')):.4f} |"
-        )
     with open(C.OUT / f"summary_{a.set}.json", "w") as fh:
         json.dump(summ, fh, indent=1, default=float)
 

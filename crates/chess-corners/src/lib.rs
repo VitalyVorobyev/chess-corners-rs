@@ -164,7 +164,6 @@ mod detector;
 pub mod diagnostics;
 mod error;
 mod multiscale;
-mod noise;
 mod radon;
 mod roi;
 mod upscale;
@@ -176,6 +175,10 @@ pub use crate::config::{
     ChessConfig, DetectionStrategy, DetectorConfig, ImageRefiner, MultiscaleConfig, OnRefinerReject,
 };
 pub use crate::error::ChessError;
+
+// For the Python binding, which reads the config tree itself.
+#[doc(hidden)]
+pub use crate::config::removed_key_note;
 
 // Optional pre-pipeline integer upscaling, applied by [`Detector`].
 pub use crate::upscale::{UpscaleConfig, UpscaleError};
@@ -189,9 +192,8 @@ pub use crate::detector::Detector;
 // Re-exporting a deprecated item counts as using it.
 #[allow(deprecated)]
 pub use crate::{
-    config::{ChessRing, DetectionParams, NoiseLevel, RadonConfig, Uncertainty},
+    config::{ChessRing, DetectionParams, RadonConfig},
     deprecated::{rescale_descriptors_to_input, upscale_bilinear_u8, UpscaleBuffers},
-    noise::estimate_noise_sigma_u8,
 };
 #[allow(deprecated)]
-pub use chess_corners_core::{CenterOfMassConfig, PeakFitMode, PositionCovariance};
+pub use chess_corners_core::{CenterOfMassConfig, PeakFitMode};

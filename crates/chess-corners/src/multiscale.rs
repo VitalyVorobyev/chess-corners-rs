@@ -11,8 +11,7 @@
 //!
 //! The dense detector may run on an upscaled copy of the input
 //! ([`FrameImages`]). Its peaks are mapped to the input before the image
-//! refiner runs, so everything after the peaks — image refinement, merging,
-//! the noise estimate, the covariance — is in input pixels; only the
+//! refiner runs, so image refinement and merging are in input pixels; only the
 //! orientation fit samples the upscaled copy again.
 //!
 //! The generic driver [`detect_multiscale`] is parameterised over
@@ -25,11 +24,9 @@
 
 use crate::diagnostics::{DetectionReport, SearchReport, SearchedResponse};
 use crate::roi::RoiCrop;
-use crate::{
-    DetectionStrategy, DetectorConfig, ImageRefiner, NoiseLevel, OnRefinerReject, Uncertainty,
-};
+use crate::{DetectionStrategy, DetectorConfig, ImageRefiner, OnRefinerReject};
 use box_image_pyramid::{build_pyramid, PyramidBuffers, PyramidParams};
-use chess_corners_core::{describe_corners, estimate_noise_sigma_u8, merge_corners_simple, Corner};
+use chess_corners_core::{describe_corners, merge_corners_simple, Corner};
 use chess_corners_core::{
     CenterOfMassConfig, CenterOfMassRefiner, CornerRefiner, FrameMap, ImageView, OrientationMethod,
     RadonBuffers, RadonDetector, Refiner, RefinerKind,
@@ -132,14 +129,6 @@ impl FinalRefiner {
         let fallback = self.fallback.as_ref().map_or(0, |f| f.radius());
         self.refiner.radius().max(fallback)
     }
-
-    /// Select whether both refiners report a position covariance.
-    fn with_covariance(self, report: bool) -> Self {
-        Self {
-            refiner: self.refiner.with_covariance(report),
-            fallback: self.fallback.map(|f| f.with_covariance(report)),
-        }
-    }
 }
 
 /// Patch half-width of the final refiner, or `0` when none runs: the
@@ -177,21 +166,6 @@ fn localize<D: DenseDetector>(
             corners
         }
     }
-}
-
-// ---------------------------------------------------------------------------
-// Descriptors and position covariance
-// ---------------------------------------------------------------------------
-
-/// One frame's detection result.
-#[derive(Debug, Default)]
-pub(crate) struct Frame {
-    pub(crate) corners: Vec<CornerDescriptor>,
-    /// The image noise σ, in gray levels, the corners' position covariances
-    /// were computed with: `None` when no corner carries one
-    /// (`Uncertainty::Off`, or no localizer reported one) or the estimate
-    /// declined.
-    pub(crate) noise_sigma: Option<f32>,
 }
 
 // ---------------------------------------------------------------------------
@@ -455,7 +429,7 @@ where
 
     /// Merge `corners` (input frame) and lift them into the frame's
     /// descriptors.
-    fn finish(self, mut corners: Vec<Corner>) -> Frame {
+    fn finish(self, mut corners: Vec<Corner>) -> Vec<CornerDescriptor> {
         let shape = self.shape;
         let images = &self.pass.images;
         let found = corners.len();
@@ -466,14 +440,6 @@ where
         }
         if let Some(roi) = images.roi {
             merged.retain(|c| roi.keeps([c.x, c.y]));
-        }
-        // The detector's own peak-fit covariance (Radon) for the corners the
-        // image refiner left at their peak. Like every noise covariance it
-        // holds only for the pixels the caller supplied: interpolation
-        // correlates the noise of an upscaled image.
-        if shape.uncertainty.propagates() && images.upscale == 1 {
-            let (detector, params) = (self.pass.detector, self.pass.params);
-            detector.attach_peak_covariance(&mut merged, images.input, params, self.buffers);
         }
         shape.describe(images, merged)
     }
@@ -514,7 +480,6 @@ struct DetectorShape {
     on_refiner_reject: OnRefinerReject,
     descriptor_ring_radius: u32,
     orientation_method: Option<OrientationMethod>,
-    uncertainty: Uncertainty,
     /// Merge radius, in input-image pixels.
     merge_radius: f32,
     /// Response samples per pixel of the searched image, along each axis.
@@ -549,10 +514,9 @@ impl DetectorShape {
 
     /// The refiner that gives the detected peaks their final position: the
     /// image refiner when one is set, else the detector's own. `None` keeps
-    /// the peaks as detected. It reports a covariance when the frame's
-    /// uncertainty propagates one.
+    /// the peaks as detected.
     fn refiner(&self) -> Option<FinalRefiner> {
-        let refiners = match &self.image_refiner {
+        Some(match &self.image_refiner {
             None => FinalRefiner {
                 refiner: self.own_refiner()?,
                 fallback: None,
@@ -564,33 +528,13 @@ impl DetectorShape {
                     OnRefinerReject::KeepCenterOfMass => self.own_refiner(),
                 },
             },
-        };
-        Some(refiners.with_covariance(self.uncertainty.propagates()))
+        })
     }
 
-    /// Lift merged corners into descriptors, and attach each corner's
-    /// position covariance in px² when the noise level is available. The
-    /// orientation is fitted on the detection image, whose ring support the
-    /// corner was detected with (per [`describe_corners`]); positions and
-    /// the noise level are those of the input.
-    fn describe(&self, images: &FrameImages<'_>, corners: Vec<Corner>) -> Frame {
-        let has_covariance = corners
-            .iter()
-            .any(|c| c.noise_covariance_per_unit_variance().is_some());
-        let sigma = match self.uncertainty {
-            _ if !has_covariance => None,
-            Uncertainty::Off => None,
-            Uncertainty::Propagated { noise } => match noise {
-                NoiseLevel::Known(sigma) => Some(sigma),
-                NoiseLevel::Estimate => {
-                    let input = images.input;
-                    estimate_noise_sigma_u8(input.data(), input.width(), input.height())
-                }
-            },
-        };
-        // `describe_corners` keeps one descriptor per corner, in order.
-        let covariances: Option<Vec<_>> =
-            sigma.map(|s| corners.iter().map(|c| c.position_covariance(s)).collect());
+    /// Lift merged corners into descriptors. The orientation is fitted on the
+    /// detection image, whose ring support the corner was detected with (per
+    /// [`describe_corners`]); positions are those of the input.
+    fn describe(&self, images: &FrameImages<'_>, corners: Vec<Corner>) -> Vec<CornerDescriptor> {
         let map = images.map();
         let positions: Vec<[f32; 2]> = corners.iter().map(|c| [c.x, c.y]).collect();
         let mut on_detection = corners;
@@ -609,15 +553,7 @@ impl DetectorShape {
         for (d, xy) in descriptors.iter_mut().zip(positions) {
             [d.x, d.y] = xy;
         }
-        if let Some(covariances) = covariances {
-            for (d, cov) in descriptors.iter_mut().zip(covariances) {
-                d.position_covariance = cov;
-            }
-        }
-        Frame {
-            corners: descriptors,
-            noise_sigma: sigma,
-        }
+        descriptors
     }
 }
 
@@ -662,7 +598,7 @@ fn detect_multiscale<D>(
     params: &D::Params,
     detector_buffers: &mut D::Buffers,
     shape: &DetectorShape,
-) -> Frame
+) -> Vec<CornerDescriptor>
 where
     D: DenseDetector + Sync,
     D::Params: Sync,
@@ -696,7 +632,7 @@ where
     drop(coarse_span);
 
     if seeds.is_empty() {
-        return Frame::default();
+        return Vec::new();
     }
 
     let carver = RoiCarver::new(base, scale, stages.roi_border(), cf.refinement_radius);
@@ -768,7 +704,6 @@ fn dispatch_strategy<P: StrategyPipeline>(
                 on_refiner_reject: chess.on_refiner_reject,
                 descriptor_ring_radius: chess_params.ring_radius(),
                 orientation_method: chess_params.orientation_method,
-                uncertainty: cfg.uncertainty,
                 merge_radius: cfg.merge_radius,
                 response_upsample: 1,
             };
@@ -786,7 +721,6 @@ fn dispatch_strategy<P: StrategyPipeline>(
                 // Orientation method is top-level on DetectorConfig.
                 descriptor_ring_radius: chess_corners_core::ChessParams::default().ring_radius(),
                 orientation_method: cfg.orientation_method,
-                uncertainty: cfg.uncertainty,
                 merge_radius: cfg.merge_radius,
                 response_upsample: radon_params.image_upsample.clamp(1, 2) as usize,
             };
@@ -803,7 +737,7 @@ struct MultiscaleRun<'a> {
 }
 
 impl StrategyPipeline for MultiscaleRun<'_> {
-    type Output = Frame;
+    type Output = Vec<CornerDescriptor>;
 
     fn run<D>(
         self,
@@ -812,7 +746,7 @@ impl StrategyPipeline for MultiscaleRun<'_> {
         params: &D::Params,
         buffers: &mut D::Buffers,
         shape: &DetectorShape,
-    ) -> Frame
+    ) -> Vec<CornerDescriptor>
     where
         D: DenseDetector + Sync,
         D::Params: Sync,
@@ -863,7 +797,7 @@ pub(crate) fn detect_with_buffers(
     chess_buffers: &mut ChessBuffers,
     radon_buffers: &mut RadonBuffers,
     report: Option<&mut DetectionReport>,
-) -> Frame {
+) -> Vec<CornerDescriptor> {
     let multiscale = cfg.coarse_to_fine_params();
     dispatch_strategy(
         images,
@@ -923,8 +857,7 @@ mod tests {
             &mut radon_buffers,
             None,
         );
-        assert!(corners.corners.is_empty());
-        assert_eq!(corners.noise_sigma, None);
+        assert!(corners.is_empty());
     }
 
     /// The ROI is centred on the seed's position in the base image: pixel

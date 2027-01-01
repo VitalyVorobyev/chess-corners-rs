@@ -6,8 +6,8 @@
 //! mass alone gives it, and lose none of the `Drop` corners — single-scale,
 //! and under a pyramid, whose seeds do not depend on the image refiner.
 //!
-//! The checks run with a propagated covariance: the saddle-point refiner
-//! reports one only on a corner it converged on, which tells those apart.
+//! Which corners the image refiner converged on comes from the refinement
+//! stage of the core crate, run on the whole image.
 
 // It covers the deprecated Radon detector and settings too.
 #![allow(deprecated)]
@@ -15,8 +15,11 @@
 use std::collections::HashSet;
 
 use chess_corners::{
-    CornerDescriptor, Detector, DetectorConfig, ImageRefiner, MultiscaleConfig, NoiseLevel,
-    OnRefinerReject, Uncertainty,
+    CornerDescriptor, Detector, DetectorConfig, ImageRefiner, MultiscaleConfig, OnRefinerReject,
+};
+use chess_corners_core::{
+    chess_response_u8, detect_peaks_from_response_with_refine_radius, refine_corners_on_image,
+    ImageView, SaddlePointConfig, SaddlePointRefiner,
 };
 use chess_corners_testutil::{add_gaussian_noise, optical_chessboard, Lattice};
 
@@ -41,23 +44,25 @@ fn key(c: &CornerDescriptor) -> [u32; 2] {
 }
 
 /// Center of mass alone, saddle point under `Drop`, saddle point under
-/// `KeepCenterOfMass`; all with a propagated covariance.
+/// `KeepCenterOfMass`.
 fn configs(base: DetectorConfig) -> [DetectorConfig; 3] {
-    let base = base.with_uncertainty(Uncertainty::Propagated {
-        noise: NoiseLevel::Known(1.0),
-    });
     let saddle = base.with_refiner(ImageRefiner::saddle_point());
     let keep = saddle.with_chess(|c| c.on_refiner_reject = OnRefinerReject::KeepCenterOfMass);
     [base, saddle, keep]
 }
 
-/// The `Drop` corners the image refiner converged on: those with a
-/// covariance.
-fn converged_keys(dropped: &[CornerDescriptor]) -> HashSet<[u32; 2]> {
-    dropped
+/// The positions of the peaks of `img` the image refiner converges on.
+fn converged_keys(img: &image::GrayImage, cfg: DetectorConfig) -> HashSet<[u32; 2]> {
+    let (w, h) = (img.width() as usize, img.height() as usize);
+    let params = cfg.chess_params();
+    let response = chess_response_u8(img, w, h, &params);
+    let peaks = detect_peaks_from_response_with_refine_radius(&response, &params, 0);
+    let view = ImageView::from_u8_slice(w, h, img).expect("size matches");
+    let mut refiner = SaddlePointRefiner::new(SaddlePointConfig::default());
+    refine_corners_on_image(peaks, Some(view), None, &mut refiner)
         .iter()
-        .filter(|c| c.position_covariance.is_some())
-        .map(key)
+        .filter(|c| !c.at_fallback_position())
+        .map(|c| [c.x.to_bits(), c.y.to_bits()])
         .collect()
 }
 
@@ -69,14 +74,17 @@ fn check(img: &image::GrayImage, base: DetectorConfig, name: &str) -> usize {
     let kept = detect(img, keep_cfg);
 
     // Every corner the image refiner converged on is unchanged.
-    let converged = converged_keys(&dropped);
+    let converged = converged_keys(img, drop_cfg);
+    let dropped_keys: HashSet<[u32; 2]> = dropped.iter().map(key).collect();
     let kept_keys: HashSet<[u32; 2]> = kept.iter().map(key).collect();
-    for k in &converged {
+    let mut refined = 0;
+    for k in dropped_keys.intersection(&converged) {
         assert!(kept_keys.contains(k), "{name}: refined corner moved");
+        refined += 1;
     }
+    assert!(refined * 2 > dropped.len(), "{name}: {refined} refined");
     // Every other corner sits exactly where the center of mass puts it, or,
     // where the center of mass cannot localize it, where `Drop` leaves it.
-    let dropped_keys: HashSet<[u32; 2]> = dropped.iter().map(key).collect();
     let com_keys: HashSet<[u32; 2]> = com.iter().map(key).collect();
     let mut localized = 0;
     for c in kept.iter().filter(|c| !converged.contains(&key(c))) {
@@ -197,22 +205,4 @@ fn drop_is_the_default_and_the_option_is_ignored_without_an_image_refiner() {
         plain.iter().map(key).collect::<Vec<_>>(),
         keep_without_refiner.iter().map(key).collect::<Vec<_>>()
     );
-}
-
-#[test]
-fn kept_corners_carry_the_center_of_mass_covariance() {
-    let img = load("mid.png");
-    let [com_cfg, drop_cfg, keep_cfg] = configs(DetectorConfig::chess());
-    let com = detect(&img, com_cfg);
-    let dropped = detect(&img, drop_cfg);
-    let kept = detect(&img, keep_cfg);
-    let dropped_keys: HashSet<[u32; 2]> = dropped.iter().map(key).collect();
-    for c in kept.iter().filter(|c| !dropped_keys.contains(&key(c))) {
-        let twin = com
-            .iter()
-            .find(|m| key(m) == key(c))
-            .expect("a center-of-mass twin");
-        assert_eq!(c.position_covariance, twin.position_covariance);
-        assert!(c.position_covariance.is_some());
-    }
 }

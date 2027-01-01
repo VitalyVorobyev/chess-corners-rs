@@ -118,11 +118,11 @@
       ]
     },
     "ImageRefiner": {
-      "description": "The optional image-refinement stage\n(`DetectorConfig::refiner`).\n\nEach detector first places its corners with its own subpixel localizer on\nits response map: ChESS with the center of mass\n(`ChessConfig::center_of_mass`),\nRadon with the peak fit (`RadonConfig::peak_fit`).\nAn image refiner reads only the input image around each corner, so every\nvariant works with both detectors. Where it starts and what happens when\nit cannot refine a corner follow the detector:\n\n- **ChESS**: the refiner replaces the center of mass. It starts from the\n  integer response peak, and a corner it rejects is dropped unless\n  `ChessConfig::on_refiner_reject`\n  keeps it.\n- **Radon**: the refiner runs on top of the peak fit. It starts from the\n  peak-fit position, and a corner it does not refine to convergence keeps\n  its peak-fit position. No corner is dropped.\n\nUnder `Uncertainty::Propagated` a\ncorner's position covariance comes from whichever localizer produced its\nfinal position.",
+      "description": "The optional image-refinement stage\n(`DetectorConfig::refiner`).\n\nEach detector first places its corners with its own subpixel localizer on\nits response map: ChESS with the center of mass\n(`ChessConfig::center_of_mass`),\nRadon with the peak fit (`RadonConfig::peak_fit`).\nAn image refiner reads only the input image around each corner, so every\nvariant works with both detectors. Where it starts and what happens when\nit cannot refine a corner follow the detector:\n\n- **ChESS**: the refiner replaces the center of mass. It starts from the\n  integer response peak, and a corner it rejects is dropped unless\n  `ChessConfig::on_refiner_reject`\n  keeps it.\n- **Radon**: the refiner runs on top of the peak fit. It starts from the\n  peak-fit position, and a corner it does not refine to convergence keeps\n  its peak-fit position. No corner is dropped.",
       "oneOf": [
         {
           "additionalProperties": false,
-          "description": "Quadratic surface fit to the image patch at the saddle point,\nre-centred until it converges. Usually more accurate than the\ndetector's own localizer, most of all under lens blur and board\nrotation; on cells of about 4 px its fit window spans the\nneighbouring corners. Reports a position covariance on the corners it\nrefines to convergence.",
+          "description": "Quadratic surface fit to the image patch at the saddle point,\nre-centred until it converges. Usually more accurate than the\ndetector's own localizer, most of all under lens blur and board\nrotation; on cells of about 4 px its fit window spans the\nneighbouring corners.",
           "properties": {
             "saddle_point": {
               "$ref": "#/$defs/SaddlePointConfig"
@@ -190,35 +190,8 @@
         }
       ]
     },
-    "NoiseLevel": {
-      "deprecated": true,
-      "description": "The image noise level that turns a propagated position covariance into\npx² (see `Uncertainty::Propagated`).\n\nIn JSON: `\"estimate\"` or `{\"known\": 1.2}`.",
-      "oneOf": [
-        {
-          "const": "estimate",
-          "description": "Estimate σ from each image with\n`estimate_noise_sigma_u8` (the\ndefault), once per frame and only when a corner carries a\ncovariance. The estimate is not reliable on demosaiced or JPEG\nimages; use `Known` for those.",
-          "type": "string"
-        },
-        {
-          "additionalProperties": false,
-          "description": "A known standard deviation of the image's pixel noise, in gray\nlevels (finite and `>= 0`), for example the standard deviation of\nthe difference of two frames of a static scene, divided by `√2`.\nIt is the total noise as it appears in the 8-bit image, rounding\nincluded (rounding adds `1/12` gray level² to the sensor noise,\nwhich matters only below about 1 gray level). The covariance never\nuses a variance below that `1/12`.",
-          "properties": {
-            "known": {
-              "format": "float",
-              "minimum": 0.0,
-              "type": "number",
-              "x-unit": "gray level"
-            }
-          },
-          "required": [
-            "known"
-          ],
-          "type": "object"
-        }
-      ]
-    },
     "OnRefinerReject": {
-      "description": "What a ChESS detection does with a corner the image refiner rejects or\ndoes not converge on (see `ChessConfig::on_refiner_reject`).\n\nThe image refiner rejects a peak whose patch it cannot fit — not a clear\nsaddle, a fit that leaves its window, a seed too close to the border. It\ndoes not converge on a peak whose re-centred fit does not settle; that\ncorner gets the less accurate integer-grid fit, without a position\ncovariance. On a clean board both are rare; on a cluttered or blurred one\nthey include real corners the center of mass localizes. The Radon\ndetector always keeps such a corner at its peak-fit position.",
+      "description": "What a ChESS detection does with a corner the image refiner rejects or\ndoes not converge on (see `ChessConfig::on_refiner_reject`).\n\nThe image refiner rejects a peak whose patch it cannot fit — not a clear\nsaddle, a fit that leaves its window, a seed too close to the border. It\ndoes not converge on a peak whose re-centred fit does not settle; that\ncorner gets the less accurate integer-grid fit. On a clean board both are\nrare; on a cluttered or blurred one they include real corners the center\nof mass localizes. The Radon detector always keeps such a corner at its\npeak-fit position.",
       "enum": [
         "drop",
         "keep_center_of_mass"
@@ -231,7 +204,7 @@
         },
         {
           "const": "keep_center_of_mass",
-          "description": "Give the corner its ChESS center-of-mass position (with that\nlocalizer's position covariance); a corner the center of mass cannot\nlocalize either is treated as under `Drop`. The corners the image\nrefiner converges on are unchanged, so a detection returns the `Drop`\ncorners, with the non-converged ones moved to their center-of-mass\nposition, plus the rejected corners the center of mass localizes.\n\nThe refiner then filters nothing: image noise and texture above\n`DetectorConfig::threshold` stay,\nas they do without an image refiner, and nothing in the output marks\nthem. On a noisy image raise the threshold; `Drop` removes only some\nof them.",
+          "description": "Give the corner its ChESS center-of-mass position; a corner the center\nof mass cannot localize either is treated as under `Drop`. The corners\nthe image\nrefiner converges on are unchanged, so a detection returns the `Drop`\ncorners, with the non-converged ones moved to their center-of-mass\nposition, plus the rejected corners the center of mass localizes.\n\nThe refiner then filters nothing: image noise and texture above\n`DetectorConfig::threshold` stay,\nas they do without an image refiner, and nothing in the output marks\nthem. On a noisy image raise the threshold; `Drop` removes only some\nof them.",
           "type": "string"
         }
       ],
@@ -356,40 +329,6 @@
       },
       "type": "object"
     },
-    "Uncertainty": {
-      "deprecated": true,
-      "description": "Which position uncertainty each corner reports in\n`position_covariance`.\n\nDetector-independent: it applies to every localizer (the ChESS\nrefiners and the Radon peak fit) the same way. Corner positions are the\nsame under every variant.\n\nThe constant that replaces the covariance is the localization error alone.\nReprojection residuals are larger, because they also hold target, lens and\nper-view error; take their scale from the residual RMS of your own fit.\n\nIn JSON: `\"off\"`, `{\"propagated\": {\"noise\": \"estimate\"}}` or\n`{\"propagated\": {\"noise\": {\"known\": 1.2}}}`.",
-      "oneOf": [
-        {
-          "const": "off",
-          "description": "No position covariance (the default). Localizers skip the noise\npropagation and the systematic model, and the detector makes no\nnoise estimate.",
-          "type": "string"
-        },
-        {
-          "additionalProperties": false,
-          "description": "Image noise propagated through the localizer to first order, plus\nthe localizer's systematic-error model (from the corner's offset to\nthe localizer's fit window and the width of its edges). `noise` is\nthe image noise level that expresses the propagated part in px².\n\nEvery localizer reports a covariance. On upscaled input\n(`DetectorConfig::upscale`) only\nthe image refiner does, because it reads the input's own pixels. A\ncorner placed by the detector's own localizer has none there:\ninterpolation correlates the noise of neighbouring pixels.\n\nThe systematic part includes a per-localizer floor measured on real\ncalibration images (about 0.05 px per axis for the saddle-point fit\nand the Radon peak fit, 0.07 center of mass). On real, well-exposed\nimages this floor is usually the largest part of the covariance, so\nthe reported σ varies little from corner to corner there. Weighting\na calibration by it has not been shown to beat uniform weighting on\nreal data. Errors shared by all corners of an image (defocus,\nlens-model error) are outside it. The floor was fitted on one camera\npair and is likely low for other optics. Within that pair the two\ncameras' own floors differed by up to 2×.",
-          "properties": {
-            "propagated": {
-              "additionalProperties": false,
-              "properties": {
-                "noise": {
-                  "$ref": "#/$defs/NoiseLevel",
-                  "description": "The image noise level."
-                }
-              },
-              "required": [
-                "noise"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "propagated"
-          ],
-          "type": "object"
-        }
-      ]
-    },
     "UpscaleConfig": {
       "description": "Optional pre-pipeline integer-factor upscaling.\n\nJSON shape mirrors the other enum-with-payload knobs\n(`MultiscaleConfig`):\n\n- `\"disabled\"` — no upscaling (default).\n- `{ \"fixed\": 2 }` — upscale by an integer factor before detection.\n  Allowed factors: `{2, 3, 4}`. Output corner coordinates are\n  rescaled back to the original input-pixel frame by the facade.",
       "oneOf": [
@@ -419,7 +358,7 @@
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "High-level detection configuration.\n\nBuild one with a preset and tweak only the fields you need:\n\n- `fast`, `balanced`\n  (the default) and `thorough` are the ChESS\n  detector at three levels. [Which config do I need?][guide] says which one an\n  image needs.\n- `chess` is the ChESS detector with its own\n  subpixel localizer and nothing else.\n\n[guide]: https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-which-config-do-i-need\n\nThe detector translates the config into the low-level `ChessParams`\nconsumed by `chess-corners-core` at the detection boundary.\n\n# Common knobs\n\nThese fields are the primary surface for most callers:\n\n- `threshold` — control how many corners are\n  returned: lower → more candidates, higher → fewer and stronger.\n- `multiscale` — search a half-resolution\n  copy first. On in `fast`, off (`SingleScale`)\n  in the other levels.\n- `upscale` — pre-pipeline integer bilinear\n  upscaling for low-resolution inputs where corners have fewer than 5 px\n  of ring support. `Disabled` by default.\n- `refiner` — an optional image refiner that\n  improves on the detector's own subpixel localizer. Every preset but\n  `chess` sets the saddle-point one.\n- `orientation_method` — how corner\n  axis orientations are estimated when building descriptors.\n- `strategy` — what happens to a corner the\n  refiner rejects (`ChessConfig::on_refiner_reject`).\n\n# Deserialization\n\nAn omitted key takes its value from `DetectorConfig::default`, which is\n`balanced`, so `{}` is that config. In\nparticular an omitted `\"refiner\"` is the saddle-point refiner with radius 3,\nand `\"refiner\": null` is none. An unknown key is an error that names it, at\nevery level of the tree.",
+  "description": "High-level detection configuration.\n\nBuild one with a preset and tweak only the fields you need:\n\n- `fast`, `balanced`\n  (the default) and `thorough` are the ChESS\n  detector at three levels. [Which config do I need?][guide] says which one an\n  image needs.\n- `chess` is the ChESS detector with its own\n  subpixel localizer and nothing else.\n\n[guide]: https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-which-config-do-i-need\n\nThe detector translates the config into the low-level `ChessParams`\nconsumed by `chess-corners-core` at the detection boundary.\n\n# Common knobs\n\nThese fields are the primary surface for most callers:\n\n- `threshold` — control how many corners are\n  returned: lower → more candidates, higher → fewer and stronger.\n- `multiscale` — search a half-resolution\n  copy first. On in `fast`, off (`SingleScale`)\n  in the other levels.\n- `upscale` — pre-pipeline integer bilinear\n  upscaling for low-resolution inputs where corners have fewer than 5 px\n  of ring support. `Disabled` by default.\n- `refiner` — an optional image refiner that\n  improves on the detector's own subpixel localizer. Every preset but\n  `chess` sets the saddle-point one.\n- `orientation_method` — how corner\n  axis orientations are estimated when building descriptors.\n- `strategy` — what happens to a corner the\n  refiner rejects (`ChessConfig::on_refiner_reject`).\n\n# Deserialization\n\nAn omitted key takes its value from `DetectorConfig::default`, which is\n`balanced`, so `{}` is that config. In\nparticular an omitted `\"refiner\"` is the saddle-point refiner with radius 3,\nand `\"refiner\": null` is none. An unknown key is an error that names it, at\nevery level of the tree; for a key of an older version the error says what\nto do instead.",
   "properties": {
     "detection": {
       "$ref": "#/$defs/DetectionParams",
@@ -493,12 +432,6 @@
       "format": "float",
       "minimum": 0.0,
       "type": "number"
-    },
-    "uncertainty": {
-      "$ref": "#/$defs/Uncertainty",
-      "default": "off",
-      "deprecated": true,
-      "description": "Which position uncertainty each corner reports in\n`position_covariance`,\nand the image noise level that expresses it in px². See\n`Uncertainty`; `Uncertainty::Off` (the default) reports none and\nmakes no noise estimate."
     },
     "upscale": {
       "$ref": "#/$defs/UpscaleConfig",

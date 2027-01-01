@@ -151,10 +151,16 @@ dependencies = [
 
 [[package]]
 name = "box-image-pyramid"
-version = "2.3.0"
+version = "2.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c06553bd01c7b869b9451d34075123d999055bfed988b7b69aece37604430baa"
 dependencies = [
  "rayon",
 ]
+
+[[package]]
+name = "box-image-pyramid"
+version = "3.0.0"
 
 [[package]]
 name = "built"
@@ -220,7 +226,7 @@ dependencies = [
  "calib-targets-aruco",
  "calib-targets-chessboard",
  "calib-targets-core",
- "chess-corners",
+ "chess-corners 2.4.0",
  "log",
  "nalgebra",
  "projective-grid",
@@ -236,7 +242,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7cf5eb87b3078eeb8e1204451aef06520b70616851b2528441735583acf6488e"
 dependencies = [
  "calib-targets-core",
- "chess-corners",
+ "chess-corners 2.4.0",
  "nalgebra",
  "projective-grid",
  "serde",
@@ -249,7 +255,7 @@ version = "0.18.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "30e6c54ee8f2019128769d69badd5fdd0ceafd0dd33a939d1e98880a5bed9cce"
 dependencies = [
- "chess-corners",
+ "chess-corners 2.4.0",
  "libm",
  "nalgebra",
  "projective-grid",
@@ -321,20 +327,41 @@ checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
 name = "chess-corners"
-version = "2.3.0"
+version = "2.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "941e697f371404b3291b08b9a407797ef7ae1b85161ee1d48b10c5db74211e99"
 dependencies = [
- "box-image-pyramid",
- "chess-corners-core",
+ "box-image-pyramid 2.4.0",
+ "chess-corners-core 2.4.0",
  "image",
  "rayon",
  "serde",
 ]
 
 [[package]]
+name = "chess-corners"
+version = "3.0.0"
+dependencies = [
+ "box-image-pyramid 3.0.0",
+ "chess-corners-core 3.0.0",
+ "image",
+ "serde",
+]
+
+[[package]]
 name = "chess-corners-core"
-version = "2.3.0"
+version = "2.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "324c22572caecb9c00e5c8be737fc5ee6b3e3f8a1b67ccf871daf127a9c08c3e"
 dependencies = [
  "rayon",
+ "serde",
+]
+
+[[package]]
+name = "chess-corners-core"
+version = "3.0.0"
+dependencies = [
  "serde",
 ]
 
@@ -349,7 +376,7 @@ name = "corner-bench-runner"
 version = "0.0.0"
 dependencies = [
  "calib-targets",
- "chess-corners",
+ "chess-corners 3.0.0",
  "image",
  "rayon",
  "serde",

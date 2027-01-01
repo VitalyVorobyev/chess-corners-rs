@@ -7,7 +7,6 @@ use chess_corners::{
     ChessConfig as RsChessConfig, DetectorConfig as RsDetectorConfig,
     ImageRefiner as RsImageRefiner, MultiscaleConfig as RsMultiscaleConfig,
     OrientationMethod as RsOrientationMethod, RadonConfig as RsRadonConfig,
-    Uncertainty as RsUncertainty,
 };
 use pyo3::exceptions::{PyDeprecationWarning, PyTypeError};
 use pyo3::prelude::*;
@@ -23,7 +22,6 @@ use super::refiners::{warn_center_of_mass, CenterOfMassConfig, ImageRefiner};
 use super::strategy::{
     warn_detection, ChessConfig, DetectionParams, DetectionStrategy, RadonConfig, StrategyKind,
 };
-use super::uncertainty::{warn_deprecated, Uncertainty};
 use super::upscale::UpscaleConfig;
 
 // ---------------------------------------------------------------------------
@@ -39,7 +37,6 @@ pub struct DetectorConfig {
     pub(crate) upscale: Py<UpscaleConfig>,
     pub(crate) orientation_method: Option<RsOrientationMethod>,
     pub(crate) merge_radius: f32,
-    pub(crate) uncertainty: RsUncertainty,
     pub(crate) refiner: Option<RsImageRefiner>,
 }
 
@@ -58,7 +55,6 @@ impl DetectorConfig {
             upscale: Py::new(py, UpscaleConfig::from_rs(src.upscale)?)?,
             orientation_method: src.orientation_method,
             merge_radius: src.merge_radius,
-            uncertainty: src.uncertainty,
             refiner: src.refiner,
         })
     }
@@ -82,7 +78,6 @@ impl DetectorConfig {
         cfg.upscale = self.upscale.borrow(py).to_rs();
         cfg.orientation_method = self.orientation_method;
         cfg.merge_radius = self.merge_radius;
-        cfg.uncertainty = self.uncertainty;
         cfg.refiner = self.refiner;
         cfg
     }
@@ -203,16 +198,6 @@ impl DetectorConfig {
         warn_merge_radius(py)?;
         let mut cfg = self.clone_inner(py)?;
         cfg.merge_radius = radius;
-        Ok(cfg)
-    }
-
-    /// Return a new `DetectorConfig` with the position uncertainty (and
-    /// its noise level) replaced: `Uncertainty.off()` or
-    /// `Uncertainty.propagated(noise_sigma=None)`. Deprecated, see
-    /// `Uncertainty`.
-    fn with_uncertainty(&self, py: Python<'_>, uncertainty: Uncertainty) -> PyResult<Self> {
-        let mut cfg = self.clone_inner(py)?;
-        cfg.uncertainty = uncertainty.to_rs();
         Ok(cfg)
     }
 
@@ -455,18 +440,6 @@ impl DetectorConfig {
         Ok(())
     }
 
-    /// Deprecated, see `Uncertainty`. Reading it raises a
-    /// `DeprecationWarning`.
-    #[getter]
-    fn uncertainty(&self, py: Python<'_>) -> PyResult<Uncertainty> {
-        warn_deprecated(py)?;
-        Uncertainty::from_rs(self.uncertainty)
-    }
-    #[setter]
-    fn set_uncertainty(&mut self, v: Uncertainty) {
-        self.uncertainty = v.to_rs();
-    }
-
     #[getter]
     fn refiner(&self) -> PyResult<Option<ImageRefiner>> {
         self.refiner.map(ImageRefiner::from_rs).transpose()
@@ -493,10 +466,6 @@ impl DetectorConfig {
                 .transpose()?,
         )?;
         d.set_item("merge_radius", self.merge_radius as f64)?;
-        d.set_item(
-            "uncertainty",
-            Uncertainty::from_rs(self.uncertainty)?.to_dict(py)?,
-        )?;
         // `None` (no image refiner) serialises to a JSON `null`.
         d.set_item(
             "refiner",
@@ -514,12 +483,6 @@ impl DetectorConfig {
         data: &Bound<'_, PyAny>,
     ) -> PyResult<Self> {
         let dict = require_dict(data, "config")?;
-        if dict.get_item("noise_sigma")?.is_some() {
-            return Err(config_error(
-                "noise_sigma moved into uncertainty in 2.0.0: \
-                 {\"propagated\": {\"noise\": {\"known\": sigma}}}",
-            ));
-        }
         reject_unknown_keys(
             &dict,
             &[
@@ -530,7 +493,6 @@ impl DetectorConfig {
                 "upscale",
                 "orientation_method",
                 "merge_radius",
-                "uncertainty",
                 "refiner",
             ],
             "config",
@@ -574,10 +536,6 @@ impl DetectorConfig {
             cfg.merge_radius = v;
             let constant = RsDetectorConfig::default().merge_radius;
             warn_unless_constant(py, "merge_radius", v, constant)?;
-        }
-        if let Some(value) = dict.get_item("uncertainty")? {
-            let cls = py.get_type::<Uncertainty>();
-            cfg.uncertainty = Uncertainty::from_dict(&cls, &value)?.to_rs();
         }
         // A JSON `null` means no image refiner; an absent key keeps the
         // default.

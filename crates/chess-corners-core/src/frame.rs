@@ -55,12 +55,6 @@ impl FrameMap {
         let shift = 0.5 * (self.scale - 1.0);
         [0, 1].map(|i| xy[i] * self.scale + shift - self.origin[i] as f32)
     }
-
-    /// The tile origin, when both frames have the same pixel size.
-    #[inline]
-    pub(crate) fn translation(&self) -> Option<[i32; 2]> {
-        (self.scale == 1.0).then_some(self.origin)
-    }
 }
 
 impl Default for FrameMap {

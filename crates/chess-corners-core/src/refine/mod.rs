@@ -15,7 +15,6 @@
 
 use crate::frame::FrameMap;
 use crate::imageview::ImageView;
-use crate::uncertainty::CovarianceModel;
 use crate::ResponseMap;
 use serde::{Deserialize, Serialize};
 
@@ -25,53 +24,6 @@ pub mod saddle_point;
 pub use center_of_mass::{CenterOfMassConfig, CenterOfMassRefiner};
 pub use saddle_point::{SaddlePointConfig, SaddlePointRefiner};
 
-/// Symmetric 2×2 covariance of a refined corner position, in px² (px² per
-/// gray-level² in [`RefineResult::noise_covariance_per_unit_variance`]).
-#[deprecated(
-    since = "2.3.0",
-    note = "it does not tell accurate corners from inaccurate ones; use one constant: the localization error of the saddle-point refiner is about 0.05 px per axis on real images"
-)]
-#[derive(Clone, Copy, Debug, PartialEq)]
-#[non_exhaustive]
-pub struct PositionCovariance {
-    /// Variance of the x coordinate.
-    pub xx: f32,
-    /// Covariance of the x and y coordinates.
-    pub xy: f32,
-    /// Variance of the y coordinate.
-    pub yy: f32,
-}
-
-impl PositionCovariance {
-    /// Construct a [`PositionCovariance`].
-    #[inline]
-    pub fn new(xx: f32, xy: f32, yy: f32) -> Self {
-        Self { xx, xy, yy }
-    }
-
-    /// Every entry multiplied by `k`.
-    #[inline]
-    pub(crate) fn scaled(self, k: f32) -> Self {
-        Self::new(self.xx * k, self.xy * k, self.yy * k)
-    }
-
-    /// `self` when every entry is finite.
-    #[inline]
-    pub(crate) fn finite(self) -> Option<Self> {
-        (self.xx.is_finite() && self.xy.is_finite() && self.yy.is_finite()).then_some(self)
-    }
-}
-
-/// The covariance of the sum of two independent errors.
-impl core::ops::Add for PositionCovariance {
-    type Output = Self;
-
-    #[inline]
-    fn add(self, rhs: Self) -> Self {
-        Self::new(self.xx + rhs.xx, self.xy + rhs.xy, self.yy + rhs.yy)
-    }
-}
-
 /// Sealing supertrait for [`CornerRefiner`]. Implemented only for the
 /// in-crate refiners, so downstream crates cannot add their own
 /// [`CornerRefiner`] implementations.
@@ -79,9 +31,8 @@ mod private {
     /// `Sync` so a refiner can be shared with worker threads to
     /// [`fork`](Sealed::fork) per-thread copies.
     pub trait Sealed: Sync {
-        /// A refiner with the same configuration and covariance setting
-        /// and fresh scratch: it returns the same result as `self` for every
-        /// seed.
+        /// A refiner with the same configuration and fresh scratch: it
+        /// returns the same result as `self` for every seed.
         fn fork(&self) -> super::Refiner;
 
         /// Typical time of one [`refine`](super::CornerRefiner::refine)
@@ -193,10 +144,6 @@ pub struct RefineResult {
     /// Whether the refiner accepted, rejected, or could not process this
     /// candidate. See [`RefineStatus`].
     pub status: RefineStatus,
-    /// The position-covariance model, read through
-    /// [`position_covariance`](Self::position_covariance) and
-    /// [`noise_covariance_per_unit_variance`](Self::noise_covariance_per_unit_variance).
-    pub(crate) model: Option<CovarianceModel>,
     /// The refiner reached its own fixed point: the saddle-point refiner's
     /// re-centring converged; always `true` for the single-shot refiners'
     /// accepted results. A Radon peak keeps its peak-fit position unless the
@@ -213,7 +160,6 @@ impl RefineResult {
             y: xy[1],
             score,
             status: RefineStatus::Accepted,
-            model: None,
             converged: true,
         }
     }
@@ -227,53 +173,12 @@ impl RefineResult {
             ..Self::accepted(seed_xy, score)
         }
     }
-
-    /// Position covariance in px² for an image whose pixels carry white
-    /// noise of standard deviation `noise_sigma` gray levels:
-    /// `max(σₙ², 1/12)·C + Σ_sys`, with `C` =
-    /// [`noise_covariance_per_unit_variance`](Self::noise_covariance_per_unit_variance)
-    /// and `Σ_sys` the refiner's systematic term. The model and its
-    /// accuracy are described on
-    /// [`Corner::position_covariance`](crate::Corner::position_covariance).
-    /// `None` when the result carries no covariance.
-    #[deprecated(
-        since = "2.3.0",
-        note = "it does not tell accurate corners from inaccurate ones; use one constant: the localization error of the saddle-point refiner is about 0.05 px per axis on real images"
-    )]
-    #[inline]
-    pub fn position_covariance(&self, noise_sigma: f32) -> Option<PositionCovariance> {
-        self.model.map(|m| m.total(noise_sigma))
-    }
-
-    /// The noise term of the position covariance per unit image-noise
-    /// variance, px² per gray-level²: `C` in
-    /// [`position_covariance`](Self::position_covariance), the first-order
-    /// scatter that independent, identically distributed per-pixel noise
-    /// causes. Spatially correlated noise (upscaling, demosaicing, JPEG,
-    /// blur applied after the noise) makes it underestimate the scatter.
-    ///
-    /// Set on accepted corners by every refiner that reports a covariance
-    /// (see [`Refiner::with_covariance`]): the saddle-point refiner when its
-    /// re-centred refinement converged, and the center-of-mass refiner when
-    /// the [`RefineContext`] has the image and a ChESS response map computed
-    /// from it (not from an upscaled copy). `None` otherwise, and always when
-    /// the refiner reports none (the default).
-    #[deprecated(
-        since = "2.3.0",
-        note = "it does not tell accurate corners from inaccurate ones; use one constant: the localization error of the saddle-point refiner is about 0.05 px per axis on real images"
-    )]
-    #[inline]
-    pub fn noise_covariance_per_unit_variance(&self) -> Option<PositionCovariance> {
-        self.model.map(|m| m.noise)
-    }
 }
 
 /// Inputs shared by refinement methods.
 ///
 /// Callers pass whichever sources the active refiner requires:
-/// - [`CenterOfMassRefiner`] reads `response`; its position covariance
-///   also needs `image`, the image that ChESS response was computed from
-///   (see [`RefineResult::noise_covariance_per_unit_variance`]).
+/// - [`CenterOfMassRefiner`] reads `response`; it ignores `image`.
 /// - [`SaddlePointRefiner`] reads `image`; it ignores `response`.
 ///
 /// Passing `None` for a required source causes the refiner to return
@@ -363,28 +268,11 @@ pub enum Refiner {
 
 impl Refiner {
     /// Construct the image refiner `kind` selects, allocating scratch
-    /// buffers at the configured size. It reports no position covariance;
-    /// see [`Self::with_covariance`].
+    /// buffers at the configured size.
     pub fn from_kind(kind: RefinerKind) -> Self {
         match kind {
             RefinerKind::SaddlePoint(cfg) => Refiner::SaddlePoint(SaddlePointRefiner::new(cfg)),
         }
-    }
-
-    /// Select whether the refiner reports a position covariance on every
-    /// accepted corner (see
-    /// [`RefineResult::noise_covariance_per_unit_variance`]). A newly built
-    /// refiner reports none. Refined positions are the same either way.
-    #[deprecated(
-        since = "2.3.0",
-        note = "the position covariance does not tell accurate corners from inaccurate ones; use one constant: the localization error of the saddle-point refiner is about 0.05 px per axis on real images"
-    )]
-    pub fn with_covariance(mut self, report: bool) -> Self {
-        match &mut self {
-            Refiner::CenterOfMass(r) => r.reports_covariance = report,
-            Refiner::SaddlePoint(r) => r.reports_covariance = report,
-        }
-        self
     }
 }
 
@@ -406,21 +294,12 @@ impl CornerRefiner for Refiner {
     }
 }
 
-/// `off` ns per corner without a covariance, `with` with one.
-fn covariance_cost(reports_covariance: bool, off: u32, with: u32) -> u32 {
-    if reports_covariance {
-        with
-    } else {
-        off
-    }
-}
-
 impl private::Sealed for CenterOfMassRefiner {
     fn fork(&self) -> Refiner {
         Refiner::CenterOfMass(Self::fork(self))
     }
     fn cost_ns(&self) -> u32 {
-        covariance_cost(self.reports_covariance, 20, 530)
+        20
     }
 }
 impl private::Sealed for SaddlePointRefiner {
@@ -428,7 +307,7 @@ impl private::Sealed for SaddlePointRefiner {
         Refiner::SaddlePoint(Self::fork(self))
     }
     fn cost_ns(&self) -> u32 {
-        covariance_cost(self.reports_covariance, 210, 570)
+        210
     }
 }
 impl private::Sealed for Refiner {
@@ -448,34 +327,6 @@ impl private::Sealed for Refiner {
 
 #[cfg(test)]
 pub(crate) mod test_fixtures {
-    /// `side × side` smooth saddle `mid + amp·tanh(n₁·p/width)·tanh(n₂·p/width)`
-    /// with edge normals at `angles` (radians) and its centre at pixel
-    /// `centre + offset`, plus a deterministic ±`jitter` gray-level texture
-    /// so no two pixels tie by symmetry. Unrounded.
-    pub(crate) fn tanh_saddle(
-        side: usize,
-        centre: [i32; 2],
-        offset: [f32; 2],
-        angles: [f32; 2],
-        width: f32,
-        jitter: f32,
-    ) -> Vec<f32> {
-        let normals = angles.map(|a| [a.cos(), a.sin()]);
-        let mut state = 0x2545_f491u32;
-        (0..side * side)
-            .map(|k| {
-                let x = (k % side) as f32 - centre[0] as f32 - offset[0];
-                let y = (k / side) as f32 - centre[1] as f32 - offset[1];
-                let edge = |n: [f32; 2]| ((n[0] * x + n[1] * y) / width).tanh();
-                state ^= state << 13;
-                state ^= state >> 17;
-                state ^= state << 5;
-                let u = (state as f32 / u32::MAX as f32) * 2.0 - 1.0;
-                120.0 + 80.0 * edge(normals[0]) * edge(normals[1]) + jitter * u
-            })
-            .collect()
-    }
-
     /// Mildly-blurred synthetic chessboard centred at `offset`. Used
     /// across the per-refiner test modules.
     pub(crate) fn synthetic_checkerboard(

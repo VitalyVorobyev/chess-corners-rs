@@ -31,10 +31,7 @@ const TANH_BETA: f32 = 4.0;
 /// [`CornerDescriptor`]. A corner's axes depend on the image around it,
 /// not on the other corners.
 ///
-/// Returns one descriptor per input corner, in input order. Every
-/// descriptor's `position_covariance` is `None`: converting a corner's
-/// covariance to px² needs the image noise level (see
-/// [`Corner::position_covariance`]).
+/// Returns one descriptor per input corner, in input order.
 ///
 /// When `method` is `None` the orientation fit is skipped entirely — no
 /// ring is sampled and no model is fit — and every descriptor carries
@@ -112,8 +109,6 @@ pub fn describe_corners(
                     fit_std_error: fit.fit_std_error_theta2,
                 },
             ]),
-            #[allow(deprecated)]
-            position_covariance: None,
         }
     };
 

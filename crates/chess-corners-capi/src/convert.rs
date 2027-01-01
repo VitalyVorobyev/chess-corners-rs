@@ -25,17 +25,17 @@
 
 use chess_corners::{
     ChessError, ChessRing, CornerDescriptor, DetectionStrategy, DetectorConfig, ImageRefiner,
-    MultiscaleConfig, NoiseLevel, OnRefinerReject, OrientationMethod, PeakFitMode, RadonConfig,
-    SaddlePointConfig, Uncertainty, UpscaleConfig,
+    MultiscaleConfig, OnRefinerReject, OrientationMethod, PeakFitMode, RadonConfig,
+    SaddlePointConfig, UpscaleConfig,
 };
 
 use crate::{
-    cc_axis, cc_chess_ring_t, cc_config, cc_corner, cc_covariance, cc_image_refiner_t,
-    cc_on_refiner_reject_t, cc_peak_fit_t, cc_status, cc_uncertainty_t, CC_CHESS_RING_BROAD,
-    CC_CHESS_RING_CANONICAL, CC_IMAGE_REFINER_NONE, CC_IMAGE_REFINER_SADDLE_POINT,
-    CC_ON_REFINER_REJECT_DROP, CC_ON_REFINER_REJECT_KEEP_CENTER_OF_MASS, CC_ORIENTATION_DISK_FIT,
-    CC_ORIENTATION_NONE, CC_ORIENTATION_RING_FIT, CC_PEAK_FIT_GAUSSIAN, CC_PEAK_FIT_PARABOLIC,
-    CC_STRATEGY_CHESS, CC_STRATEGY_RADON, CC_UNCERTAINTY_OFF, CC_UNCERTAINTY_PROPAGATED,
+    cc_axis, cc_chess_ring_t, cc_config, cc_corner, cc_image_refiner_t, cc_on_refiner_reject_t,
+    cc_peak_fit_t, cc_status, CC_CHESS_RING_BROAD, CC_CHESS_RING_CANONICAL, CC_IMAGE_REFINER_NONE,
+    CC_IMAGE_REFINER_SADDLE_POINT, CC_ON_REFINER_REJECT_DROP,
+    CC_ON_REFINER_REJECT_KEEP_CENTER_OF_MASS, CC_ORIENTATION_DISK_FIT, CC_ORIENTATION_NONE,
+    CC_ORIENTATION_RING_FIT, CC_PEAK_FIT_GAUSSIAN, CC_PEAK_FIT_PARABOLIC, CC_STRATEGY_CHESS,
+    CC_STRATEGY_RADON,
 };
 
 /// Convert a flat [`cc_config`] into a facade [`DetectorConfig`].
@@ -67,20 +67,6 @@ pub(crate) fn to_detector_config(cfg: &cc_config) -> Result<DetectorConfig, cc_s
             }
             Some(ImageRefiner::SaddlePoint(saddle_point))
         }
-        _ => return Err(cc_status::CC_ERR_INVALID_CONFIG),
-    };
-
-    // The noise level is read only under `CC_UNCERTAINTY_PROPAGATED`; a
-    // negative or non-finite σ is rejected by `Detector::new`
-    // (`CC_ERR_INVALID_CONFIG`).
-    let uncertainty = match cfg.uncertainty {
-        CC_UNCERTAINTY_OFF => Uncertainty::Off,
-        CC_UNCERTAINTY_PROPAGATED => Uncertainty::Propagated {
-            noise: match cfg.has_noise_sigma {
-                0 => NoiseLevel::Estimate,
-                _ => NoiseLevel::Known(cfg.noise_sigma),
-            },
-        },
         _ => return Err(cc_status::CC_ERR_INVALID_CONFIG),
     };
 
@@ -159,7 +145,6 @@ pub(crate) fn to_detector_config(cfg: &cc_config) -> Result<DetectorConfig, cc_s
         .with_multiscale(multiscale)
         .with_upscale(upscale)
         .with_merge_radius(cfg.merge_radius)
-        .with_uncertainty(uncertainty)
         .with_detection(|d| {
             d.nms_radius = cfg.nms_radius;
             d.min_cluster_size = cfg.min_cluster_size;
@@ -241,19 +226,6 @@ pub(crate) fn flatten(config: &DetectorConfig) -> cc_config {
         Some(OrientationMethod::DiskFit) => CC_ORIENTATION_DISK_FIT,
         Some(_) => CC_ORIENTATION_RING_FIT,
     };
-    let (uncertainty, has_noise_sigma, noise_sigma): (cc_uncertainty_t, u32, f32) =
-        match config.uncertainty {
-            Uncertainty::Off => (CC_UNCERTAINTY_OFF, 0, 0.0),
-            Uncertainty::Propagated {
-                noise: NoiseLevel::Estimate,
-            } => (CC_UNCERTAINTY_PROPAGATED, 0, 0.0),
-            Uncertainty::Propagated {
-                noise: NoiseLevel::Known(sigma),
-            } => (CC_UNCERTAINTY_PROPAGATED, 1, sigma),
-            // A variant without a C encoding is a bug, never mapped to
-            // another one (the presets trap the panic).
-            other => panic!("uncertainty {other:?} has no C encoding"),
-        };
     let upscale_factor = match config.upscale {
         UpscaleConfig::Disabled => 0,
         UpscaleConfig::Fixed(k) => k,
@@ -275,9 +247,6 @@ pub(crate) fn flatten(config: &DetectorConfig) -> cc_config {
         image_upsample: radon.image_upsample,
         response_blur_radius: radon.response_blur_radius,
         peak_fit: peak_fit_tag(radon.peak_fit),
-        has_noise_sigma,
-        noise_sigma,
-        uncertainty,
         on_refiner_reject,
         pyramid_levels,
         refiner_radius,
@@ -338,32 +307,12 @@ pub(crate) fn corner_to_ffi(corner: &CornerDescriptor) -> cc_corner {
         ),
         None => ([zero_axis; 2], 0),
     };
-    let (position_covariance, has_position_covariance) = match corner.position_covariance {
-        Some(c) => (
-            cc_covariance {
-                xx: c.xx,
-                xy: c.xy,
-                yy: c.yy,
-            },
-            1,
-        ),
-        None => (
-            cc_covariance {
-                xx: 0.0,
-                xy: 0.0,
-                yy: 0.0,
-            },
-            0,
-        ),
-    };
     cc_corner {
         x: corner.x,
         y: corner.y,
         response: corner.response,
         axes,
-        position_covariance,
         has_orientation,
-        has_position_covariance,
     }
 }
 
@@ -378,9 +327,8 @@ pub(crate) fn map_error(err: &ChessError) -> cc_status {
 
 /// Fallback config returned only if a preset constructor were to panic (it
 /// cannot in practice). Zero tags select single-scale ChESS with no image
-/// refiner, the canonical ring, no upscaling, and a zero threshold, and
-/// `CC_UNCERTAINTY_OFF`. The Radon geometry fields carry
-/// harmless defaults (ignored under the ChESS strategy).
+/// refiner, the canonical ring, no upscaling, and a zero threshold. The Radon
+/// geometry fields carry harmless defaults (ignored under the ChESS strategy).
 pub(crate) fn zeroed_config() -> cc_config {
     let radon = RadonConfig::default();
     cc_config {
@@ -398,9 +346,6 @@ pub(crate) fn zeroed_config() -> cc_config {
         image_upsample: radon.image_upsample,
         response_blur_radius: radon.response_blur_radius,
         peak_fit: peak_fit_tag(radon.peak_fit),
-        has_noise_sigma: 0,
-        noise_sigma: 0.0,
-        uncertainty: CC_UNCERTAINTY_OFF,
         on_refiner_reject: CC_ON_REFINER_REJECT_DROP,
         pyramid_levels: 0,
         refiner_radius: 0,

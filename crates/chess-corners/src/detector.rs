@@ -33,7 +33,7 @@ use chess_corners_core::{ChessBuffers, RadonBuffers};
 
 use crate::diagnostics::{DetectionReport, SearchedResponse};
 use crate::error::image_dims;
-use crate::multiscale::{self, Frame, FrameImages};
+use crate::multiscale::{self, FrameImages};
 use crate::roi::RoiCrop;
 use crate::upscale::{self, UpscaledImage};
 use crate::{ChessError, CornerDescriptor, DetectorConfig, Roi};
@@ -51,8 +51,6 @@ pub struct Detector {
     upscale: UpscaledImage,
     /// The crop an ROI detection runs on.
     roi_pixels: Vec<u8>,
-    /// Noise σ of the most recent detection; see [`Detector::last_noise_sigma`].
-    last_noise_sigma: Option<f32>,
 }
 
 impl Detector {
@@ -71,7 +69,6 @@ impl Detector {
             radon_buffers: RadonBuffers::default(),
             upscale: UpscaledImage::default(),
             roi_pixels: Vec::new(),
-            last_noise_sigma: None,
         })
     }
 
@@ -114,11 +111,8 @@ impl Detector {
         width: u32,
         height: u32,
     ) -> Result<Vec<CornerDescriptor>, ChessError> {
-        self.last_noise_sigma = None;
         let cfg = self.cfg;
-        let frame = self.detect_frame_u8(img, width, height, &cfg, None, None)?;
-        self.last_noise_sigma = frame.noise_sigma;
-        Ok(frame.corners)
+        self.detect_frame_u8(img, width, height, &cfg, None, None)
     }
 
     /// Run the whole pipeline of `cfg` on `img`, counting what each stage
@@ -132,7 +126,7 @@ impl Detector {
         cfg: &DetectorConfig,
         roi: Option<&RoiCrop>,
         report: Option<&mut DetectionReport>,
-    ) -> Result<Frame, ChessError> {
+    ) -> Result<Vec<CornerDescriptor>, ChessError> {
         // Split-borrow: `images` may borrow `self.upscale` while the
         // detection call borrows the other fields.
         let images = frame_images(cfg, &mut self.upscale, img, width, height)?;
@@ -189,9 +183,8 @@ impl Detector {
         height: u32,
         roi: Roi,
     ) -> Result<Vec<CornerDescriptor>, ChessError> {
-        self.last_noise_sigma = None;
         let (src_w, src_h) = image_dims(img, width, height)?;
-        let Some(roi) = RoiCrop::new(roi, img, [src_w, src_h], &self.cfg) else {
+        let Some(roi) = RoiCrop::new(roi, [src_w, src_h], &self.cfg) else {
             return Ok(Vec::new());
         };
 
@@ -201,7 +194,7 @@ impl Detector {
         for row in img[ys.start * src_w..ys.end * src_w].chunks_exact(src_w) {
             pixels.extend_from_slice(&row[xs.clone()]);
         }
-        let frame = self.detect_frame_u8(
+        let found = self.detect_frame_u8(
             &pixels,
             xs.len() as u32,
             ys.len() as u32,
@@ -211,12 +204,11 @@ impl Detector {
         );
         self.roi_pixels = pixels;
 
-        let mut frame = frame?;
-        for c in &mut frame.corners {
+        let mut corners = found?;
+        for c in &mut corners {
             [c.x, c.y] = roi.to_image([c.x, c.y]);
         }
-        self.last_noise_sigma = frame.noise_sigma;
-        Ok(frame.corners)
+        Ok(corners)
     }
 
     /// Detect chessboard corners inside a rectangular region `roi` of an
@@ -234,31 +226,6 @@ impl Detector {
         roi: Roi,
     ) -> Result<Vec<CornerDescriptor>, ChessError> {
         self.detect_u8_roi(img.as_raw(), img.width(), img.height(), roi)
-    }
-
-    /// The image noise σ, in gray levels, that the position covariances of
-    /// the most recent detection were computed with.
-    ///
-    /// It describes the frame the last [`detect_u8`](Self::detect_u8),
-    /// [`detect`](Self::detect), [`detect_u8_roi`](Self::detect_u8_roi) or
-    /// [`detect_roi`](Self::detect_roi) call returned: the known noise
-    /// level ([`NoiseLevel::Known`](crate::NoiseLevel::Known)), or the
-    /// per-image estimate (the value
-    /// [`estimate_noise_sigma_u8`](crate::estimate_noise_sigma_u8) returns
-    /// for the same image). Use it to audit the covariances or to re-scale
-    /// their noise term with another σ.
-    ///
-    /// `None` when that frame has no position covariance: under
-    /// [`Uncertainty::Off`](crate::Uncertainty::Off) (the default), when no
-    /// corner's localizer reported one (on upscaled input only an image
-    /// refiner does), or when the estimate declined. Also `None` before the first detection and after a
-    /// detection that returned an error.
-    #[deprecated(
-        since = "2.3.0",
-        note = "it serves only the deprecated position covariance; to weight corners, use one constant: the localization error of the saddle-point refiner is about 0.05 px per axis on real images"
-    )]
-    pub fn last_noise_sigma(&self) -> Option<f32> {
-        self.last_noise_sigma
     }
 
     /// What the detector does with an image: a count per stage, and the

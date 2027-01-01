@@ -5,8 +5,8 @@ edition = "2021"
 publish = false
 description = "Runs detector configs over a manifest of images and stores corners and labels"
 
-# Not a member of the repository's workspace: calib-targets depends on the
-# published chess-corners, which the patch below replaces with this checkout.
+# Not a member of the repository's workspace: calib-targets brings a published
+# chess-corners of its own. The runner only gives it finished corners.
 [workspace]
 
 [dependencies]
@@ -16,6 +16,3 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 rayon = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-
-[patch.crates-io]
-chess-corners = { path = "../../../crates/chess-corners" }

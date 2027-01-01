@@ -26,15 +26,6 @@ export interface DetectedCorner {
   response: number;
   /** The two estimated orientation axes. */
   axes: [Axis, Axis];
-  /** Position covariance in px², or `null` when the corner has none. */
-  covariance: PositionCovariance | null;
-}
-
-/** Symmetric 2×2 position covariance `[[xx, xy], [xy, yy]]`, in px². */
-export interface PositionCovariance {
-  xx: number;
-  xy: number;
-  yy: number;
 }
 
 /** Dense detector response/heatmap at working resolution (row-major). */
@@ -50,16 +41,10 @@ export type Preset = "fast" | "balanced" | "thorough";
 /** Two-axis orientation-fit method. */
 export type OrientationKind = "ringFit" | "diskFit";
 
-/** Position-uncertainty tier. */
-export type UncertaintyKind = "off" | "propagated";
-
 /** UI-facing detector configuration, mapped to the typed WASM config tree. */
 export interface DetectorSettings {
   preset: Preset;
   /** Acceptance threshold: an absolute response floor. */
   threshold: number;
   orientation: OrientationKind;
-  uncertainty: UncertaintyKind;
-  /** Pixel-noise σ in gray levels supplied by the user; `null` lets the detector estimate it per image. */
-  noiseSigma: number | null;
 }
