@@ -25,7 +25,7 @@ pixel grid:
 
 These corners look the same after half a turn: straight edges and a symmetric blur.
 `SaddlePoint` centres its window on the corner
-([§5.5](part-05-refiners.md#55-saddlepoint-image-refiner)), so nothing in such a
+([§5.4](part-05-refiners.md#54-saddlepoint-image-refiner)), so nothing in such a
 pattern can pull it to one side. Real corners are not that symmetric.
 
 ## 8.2 On real images
@@ -79,5 +79,5 @@ If your solver wants a standard deviation, use 0.05 px per axis. Two things it d
 ---
 
 Next: [Part IX](part-09-benchmarks.md) — measured accuracy and
-throughput for both detectors, every refiner, and the full multiscale
+throughput of the detector, every refiner, and the full multiscale
 pipeline.

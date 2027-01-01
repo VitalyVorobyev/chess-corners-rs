@@ -9,13 +9,13 @@ of the [book](../book/src/part-09-benchmarks.md) and on the performance page.
 |---|---|
 | Did one stage change? | `cargo bench -p <crate> --bench <name>` ([list](architecture.md#tests-and-benches-by-stage)) |
 | Did a branch change the gated benches? | `python3 tools/perf/gate.py run base`, then `run pr`, then `check base pr` (needs `critcmp`) |
-| Where does the time go? | `tools/profile.sh chess\|radon\|refiner\|samply <image>`; output in `testdata/out/profiles/` |
+| Where does the time go? | `tools/profile.sh chess\|refiner\|samply <image>`; output in `testdata/out/profiles/` |
 | What did a change do to speed and accuracy together? | `cargo run --release -p chess-corners --example levels_report -- --out levels.json` |
 | The same on real images? | [`tools/corner_bench`](../tools/corner_bench/README.md), on your own images; results in [real-benchmark](reference/real-benchmark.md) |
 
 Rules that prevented wrong conclusions here:
 
-- Use an idle machine and alternate the two builds. The Radon kernel moves by a few percent
+- Use an idle machine and alternate the two builds. A kernel can move by a few percent
   from code layout alone.
 - Name the features. `profile.sh` turns on `simd,rayon,par_pyramid`; users and wheels do not.
 - Measure soft and hard edges. Synthetic step edges force the slow path of both orientation
@@ -69,18 +69,6 @@ cost more than it saved below 512².
 
 **Suppression.** Scanning the map dominates, not the neighbourhood: radius 1 to 8 costs only
 2×. Improve the scan.
-
-**Radon response.** With the default 2× upsampling the summed-area tables take 9–11% of a
-single-threaded `radon()` frame and 11–19% with `rayon`; sampling the rays takes most of the
-rest (`testimages/`, Apple M4 Pro, stable, 1.91 and nightly). Fill the column and diagonal
-tables a row at a time (the row above plus the pixels): that loop vectorizes and stays in
-cache, where a walk down the columns makes the frame of `large.png` 1.7× as long. With `rayon`
-the four tables are four jobs. Filling them in turn takes 2.5–3× as long to build them, and
-splitting each into bands with a carried row 1.3–1.4× as long. `radon-sat-u32` takes 6–12%
-off a single-threaded frame.
-
-At 2× upsampling the buffers hold 164 bytes per input pixel, 128 of them tables;
-`radon-sat-u32` halves the tables.
 
 **Orientation.** RingFit costs 1.5–3.5 µs per corner, DiskFit 9–15 µs, half or more of it on the
 larger of its two disks (about 220 pixels). Its loops work on blocks of eight `f32` so that

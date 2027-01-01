@@ -8,9 +8,8 @@
 //!   ([`ChessParams::center_of_mass`](crate::ChessParams::center_of_mass)).
 //! - [`saddle_point`] — quadratic surface fit on the image patch: an
 //!   *image refiner*, selected through [`RefinerKind`]. It reads only the
-//!   image, so it refines the peaks of either detector
-//!   ([`refine_corners_on_image`](crate::refine_corners_on_image),
-//!   [`DenseDetector::refine_peaks_on_image`](crate::DenseDetector::refine_peaks_on_image)).
+//!   image
+//!   ([`refine_corners_on_image`](crate::refine_corners_on_image)).
 #![allow(deprecated)]
 
 use crate::frame::FrameMap;
@@ -145,9 +144,8 @@ pub struct RefineResult {
     /// candidate. See [`RefineStatus`].
     pub status: RefineStatus,
     /// The refiner reached its own fixed point: the saddle-point refiner's
-    /// re-centring converged; always `true` for the single-shot refiners'
-    /// accepted results. A Radon peak keeps its peak-fit position unless the
-    /// refinement converged.
+    /// re-centring converged; always `true` for the center of mass's
+    /// accepted results.
     pub(crate) converged: bool,
 }
 
@@ -234,8 +232,7 @@ pub trait CornerRefiner: private::Sealed {
     fn refine(&mut self, seed_xy: [f32; 2], ctx: RefineContext<'_>) -> RefineResult;
 }
 
-/// Selects an image refiner: a refiner that reads only the image, so it
-/// refines the peaks of either detector.
+/// Selects an image refiner: a refiner that reads only the image.
 ///
 /// Each variant carries the configuration of its refiner;
 /// [`Refiner::from_kind`] builds the refiner. The center-of-mass

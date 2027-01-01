@@ -11,4 +11,5 @@ create-missing = true
 mathjax-support = true
 
 [output.html.redirect]
+"/part-04-radon-detector.html" = "part-13-migrating-to-3.0.html"
 "/part-08-uncertainty.html" = "part-08-position-error.html"

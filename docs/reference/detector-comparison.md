@@ -1,9 +1,9 @@
 # Detector evidence
 
-Measurements behind the thresholds of ChESS and Radon and the detectors that were not
+Measurements behind the threshold of the detector, and the detectors that were not
 adopted. The decisions are in [`DECISIONS.md`](../DECISIONS.md);
 [the book](../../book/src/part-02-using-the-detector.md#21-which-config-do-i-need) says which
-detector to use.
+config to use.
 
 ## ChESS threshold
 
@@ -44,26 +44,6 @@ Most noise converges under `upscale`, so dropping the peaks without a saddle doe
 there; a mark on fallback corners would miss 63%. Threshold 60 loses no true corner without
 `upscale`. With it, 0.7% are lost, all at blur σ above 2 px, yet the grids label 98% of the
 corners instead of 81%.
-
-## Radon threshold
-
-The rays reach 2 input px, so the response falls to 0.31 of a sharp corner's at blur σ 1 px,
-0.11 at σ 1.5 and 0.03 at σ 2.5, and with the square of the contrast. One sharp corner in the
-frame removes everything below 0.28. On the real ChArUco set at 87 px squares 41% of the corners
-are lost this way; 55% of them have no response peak within 1 px either, so no threshold returns
-those. At 22 and 11 px the real recall is 98 and 99%.
-
-Alternatives, on 320 synthetic conditions (ChArUco 10–20 px, chessboards 4–8 px; blur σ 0–2.5,
-noise σ 0–10, uneven light, uneven blur, texture beside the board). The rule asked for 5 points
-more recall where it is below 90%, no condition with more false corners, and no other loss above
-0.5 points:
-
-| Alternative | Gain in recall | Why rejected |
-|---|---|---|
-| Strongest response of a neighbourhood as reference | +16 to +18 points | more false corners in 230 or more conditions, up to 5 per board corner beside texture |
-| The same, with tests for point symmetry and for the residual of the quadratic fit | +7.4 points, 36% fewer false corners overall | 16 conditions get more false corners, 6 of the 68 good ones lose more than 0.5 points (up to 7.7), the real set at 11 px loses 0.8 |
-| Its strictest variant | 3.7 points | below 5 points |
-| `ray_radius` 8 | real recall at 87 px from 59 to 75% | falls from 99 to 44% at 11 px |
 
 ## X-corner response, evaluated, not adopted
 

@@ -3,8 +3,7 @@
 //! [`Detector`] is the primary entry point for the `chess-corners`
 //! crate. It owns the [`DetectorConfig`] and the scratch buffers
 //! (pyramid, upscale, …) required to run detection without
-//! re-allocating across frames. It dispatches to either the ChESS or
-//! the Radon strategy depending on the active [`DetectorConfig::strategy`].
+//! re-allocating across frames.
 //!
 //! ```
 //! use chess_corners::{Detector, DetectorConfig};
@@ -25,11 +24,8 @@
 //! # Ok::<(), chess_corners::ChessError>(())
 //! ```
 
-// It runs the deprecated Radon detector too.
-#![allow(deprecated)]
-
 use box_image_pyramid::PyramidBuffers;
-use chess_corners_core::{ChessBuffers, RadonBuffers};
+use chess_corners_core::ChessBuffers;
 
 use crate::diagnostics::{DetectionReport, SearchedResponse};
 use crate::error::image_dims;
@@ -41,13 +37,12 @@ use chess_corners_core::ImageView;
 
 /// High-level chessboard-corner detector.
 ///
-/// Owns the pyramid and detector-specific scratch buffers so the
+/// Owns the pyramid, response and upscaling scratch buffers so the
 /// caller can reuse them across successive frames.
 pub struct Detector {
     cfg: DetectorConfig,
     pyramid: PyramidBuffers,
     chess_buffers: ChessBuffers,
-    radon_buffers: RadonBuffers,
     upscale: UpscaledImage,
     /// The crop an ROI detection runs on.
     roi_pixels: Vec<u8>,
@@ -66,7 +61,6 @@ impl Detector {
             cfg,
             pyramid: PyramidBuffers::default(),
             chess_buffers: ChessBuffers::default(),
-            radon_buffers: RadonBuffers::default(),
             upscale: UpscaledImage::default(),
             roi_pixels: Vec::new(),
         })
@@ -135,7 +129,6 @@ impl Detector {
             cfg,
             &mut self.pyramid,
             &mut self.chess_buffers,
-            &mut self.radon_buffers,
             report,
         ))
     }
@@ -159,13 +152,9 @@ impl Detector {
     /// full-image coordinates and up to floating-point rounding. A few corners
     /// can differ with these settings:
     ///
-    /// - **Radon**, whose threshold is a fraction of the strongest response in
-    ///   the searched pixels: an ROI can add weaker corners, and rarely lose
-    ///   one close to the threshold (up to 0.3% with `upscale`, on noisy
-    ///   synthetic boards).
     /// - A **`merge_radius`** near or above the corner spacing: which corners
     ///   merge then depends on corners outside the ROI.
-    /// - **`upscale` with a pyramid** and a ChESS `threshold` of 20 or less:
+    /// - **`upscale` with a pyramid** and a `threshold` of 20 or less:
     ///   fewer than 1 corner in 3,000.
     ///
     /// Where there is no real corner, as in noise, rounding decides the axes.

@@ -1,17 +1,16 @@
 # Part V: Subpixel localization
 
-A detector's response peaks are not yet corner positions: ChESS finds
-them on integer pixels. Calibration, pose estimation and homography fitting need
+The detector's response peaks are not yet corner positions: they lie
+on integer pixels. Calibration, pose estimation and homography fitting need
 positions to a small fraction of a pixel, so every corner goes through
 a subpixel localization step.
 
 The library splits that step in two layers:
 
 1. **The detector's own localizer**, which works on the detector's
-   response map and is always there: the ChESS **center of mass**
-   (§5.3). The deprecated Radon detector has a **peak fit** instead (§5.4).
+   response map and is always there: the **center of mass** (§5.3).
 2. An optional **image refiner**, which works on the input image
-   around each corner: **SaddlePoint** (§5.5), set on
+   around each corner: **SaddlePoint** (§5.4), set on
    `DetectorConfig::refiner`.
 
 ## 5.1 Why two layers
@@ -35,33 +34,26 @@ the error is on real images). The center of mass is cheap and needs nothing but 
 the detector already computed; the image refiner adds a fraction of a microsecond per corner. Every
 preset but `DetectorConfig::chess()` sets it.
 
-Where the image refiner starts, and what happens to a corner it cannot refine,
-follows the detector:
-
-- **ChESS** — the image refiner *replaces* the center of mass. It
-  starts from the integer response peak; a corner it rejects is dropped,
-  and a corner it does not converge on keeps the integer-grid fit.
-  `ChessConfig::on_refiner_reject` set to
-  `OnRefinerReject::KeepCenterOfMass` gives both kinds of corner their
-  center-of-mass position instead. The corners the image refiner converges
-  on are the same either way. On cluttered or blurred boards the refiner
-  rejects real corners as well as clutter, so keeping them preserves the
-  center of mass's recall while every corner it can fit gets the image
-  refiner's accuracy. The refiner then filters nothing: false corners from
-  image noise stay, unmarked, as they do without a refiner, and a grid
-  finder may label one in place of a true corner. Remove them with a higher
-  `threshold`. `Drop` is no substitute, because noise often looks like a
-  small saddle that the refiner accepts.
-- **Radon** (deprecated) — the image refiner runs *on top of* the peak fit. It
-  starts from the peak-fit position, and a corner it does not refine to
-  convergence keeps its peak-fit position; no corner is dropped.
+The image refiner *replaces* the center of mass. It starts from the integer
+response peak; a corner it rejects is dropped, and a corner it does not
+converge on keeps the integer-grid fit. `ChessConfig::on_refiner_reject` set
+to `OnRefinerReject::KeepCenterOfMass` gives both kinds of corner their
+center-of-mass position instead. The corners the image refiner converges
+on are the same either way. On cluttered or blurred boards the refiner
+rejects real corners as well as clutter, so keeping them preserves the
+center of mass's recall while every corner it can fit gets the image
+refiner's accuracy. The refiner then filters nothing: false corners from
+image noise stay, unmarked, as they do without a refiner, and a grid
+finder may label one in place of a true corner. Remove them with a higher
+`threshold`. `Drop` is no substitute, because noise often looks like a
+small saddle that the refiner accepts.
 
 ```rust
 use chess_corners::{DetectorConfig, ImageRefiner};
 
-// ChESS with its center of mass.
+// Center of mass.
 let cfg = DetectorConfig::chess();
-// ChESS with saddle-point refinement in place of the center of mass.
+// Saddle-point refinement in its place.
 let cfg = DetectorConfig::chess().with_refiner(ImageRefiner::saddle_point());
 // The other way round: a level without its refiner.
 let cfg = DetectorConfig::balanced().without_refiner();
@@ -106,11 +98,10 @@ dispatches over them. Core's `RefinerKind` selects an image refiner
 its scratch buffers and reuses it across seeds — no per-corner
 allocation.
 
-## 5.3 Center of mass (ChESS)
+## 5.3 Center of mass
 
-The ChESS localizer. Operates on the ChESS response map and computes
-the response-weighted centroid of a `(2r + 1)²` window around the
-integer peak:
+Operates on the ChESS response map and computes the response-weighted
+centroid of a `(2r + 1)²` window around the integer peak:
 
 \\[
 x_r = \frac{\sum_{p \in W} x_p \cdot R_p}{\sum_p R_p}, \qquad
@@ -135,17 +126,7 @@ detector's seeds are positive response peaks, so it never hits this.
 Keep it when throughput matters more than sub-0.1 px accuracy. When an
 image refiner is set it does not run.
 
-## 5.4 Peak fit (Radon)
-
-The localizer of the deprecated Radon detector is part of peak detection itself: a closed-form
-3-point fit through the response maximum and its neighbours along each
-axis, on the supersampled response map (`RadonConfig::peak_fit`,
-Gaussian by default, parabolic as the alternative).
-[Part IV §4.4](part-04-radon-detector.md#44-peak-fit-pipeline)
-describes it. Because Radon peaks arrive already subpixel, an image
-refiner on Radon starts from the peak fit and keeps it as a fallback.
-
-## 5.5 SaddlePoint (image refiner)
+## 5.4 SaddlePoint (image refiner)
 
 Fits a 2D quadratic `f(x, y) = a·x² + b·x·y + c·y² + d·x + e·y + g`
 to a `(2r + 1)²` image patch and returns the saddle point (the
@@ -156,8 +137,7 @@ window — Newton steps, refitting on the patch resampled bilinearly at
 each position — until the fitted saddle is within 0.001 px of the window
 centre; re-centred, the window is point-symmetric about the corner and
 that pull vanishes. Where this does not converge it returns the single
-fit; on ChESS that single fit is the corner's
-position, on Radon the corner keeps its peak-fit position instead.
+fit, which is then the corner's position.
 
 The determinant of the Hessian is `4·a·c − b²`. A true X‑junction is a
 saddle, so the Hessian should be indefinite (`det < 0`). The refiner
@@ -185,7 +165,7 @@ sweeps it has the lowest mean error of the built-in refiners on every
 clean, blurred and noisy row up to `σ_noise = 8`, and is within 0.003 px
 of (or below) `cv2.cornerSubPix` on the blurred rows.
 
-## 5.6 Picking a localizer and refiner
+## 5.5 Picking a localizer and refiner
 
 The measurement-driven comparison lives in Part IX. In short:
 

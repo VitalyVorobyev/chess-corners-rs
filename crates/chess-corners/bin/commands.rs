@@ -8,9 +8,8 @@
 
 use anyhow::{bail, Context, Result};
 use chess_corners::{
-    AxisEstimate, ChessConfig, ChessRing, CornerDescriptor, DetectionStrategy, Detector,
-    DetectorConfig, ImageRefiner, MultiscaleConfig, OnRefinerReject, SaddlePointConfig,
-    UpscaleConfig,
+    AxisEstimate, ChessRing, CornerDescriptor, Detector, DetectorConfig, ImageRefiner,
+    MultiscaleConfig, OnRefinerReject, SaddlePointConfig, UpscaleConfig,
 };
 use clap::ValueEnum;
 use image::{ImageBuffer, ImageReader, Luma};
@@ -37,7 +36,7 @@ impl Level {
 }
 
 /// Image-refiner selector exposed by the CLI (`--refiner`), with default
-/// tuning. `none` keeps the detector's own subpixel localizer.
+/// tuning. `none` keeps the center of mass of the response.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RefinerSel {
@@ -124,9 +123,9 @@ pub struct DetectionOverrides {
     pub chess_ring: Option<ChessRing>,
     pub nms_radius: Option<u32>,
     pub min_cluster_size: Option<u32>,
-    /// Override the image refiner (either strategy).
+    /// Override the image refiner.
     pub refiner: Option<RefinerSel>,
-    /// Override what a ChESS detection does with a corner the image refiner
+    /// Override what happens to a corner the image refiner
     /// rejects.
     pub on_refiner_reject: Option<OnRefinerReject>,
     /// Integer upscale factor override. `Some(0)` means no override;
@@ -166,9 +165,6 @@ pub struct DetectionDump {
     pub detector: DetectorConfig,
     pub corners: Vec<CornerOut>,
 }
-
-/// Where the book says what replaces the Radon detector.
-const REPLACING_RADON: &str = "https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#213-replacing-the-radon-detector";
 
 /// The warning for a setting that has another value than the one 3.0 fixes it at.
 fn no_longer_constant<T: PartialEq + Display>(name: &str, value: T, constant: T) -> Option<String> {
@@ -238,14 +234,7 @@ fn deprecation_warnings(cfg: &DetectorConfig, implied_levels: bool) -> Vec<Strin
             .flatten(),
         );
     }
-    let DetectionStrategy::Chess(chess) = cfg.strategy else {
-        warnings.push(format!(
-            "the Radon detector is deprecated: use `--level thorough`; {REPLACING_RADON} says \
-             what to set for small squares"
-        ));
-        return warnings;
-    };
-    let (own, fixed) = (cfg.detection, fixed.detection);
+    let (own, fixed) = (cfg.chess_params(), fixed.chess_params());
     warnings.extend(no_longer_constant(
         "nms_radius",
         own.nms_radius,
@@ -256,13 +245,12 @@ fn deprecation_warnings(cfg: &DetectorConfig, implied_levels: bool) -> Vec<Strin
         own.min_cluster_size,
         fixed.min_cluster_size,
     ));
-    let fixed = ChessConfig::default();
     warnings.extend(no_longer_constant(
         "center_of_mass.radius",
-        chess.center_of_mass.radius,
+        own.center_of_mass.radius,
         fixed.center_of_mass.radius,
     ));
-    if chess.ring != fixed.ring {
+    if own.use_radius10 {
         warnings.push(
             "the \"broad\" ring is deprecated: for blurred boards lower the threshold instead"
                 .to_string(),
@@ -333,19 +321,8 @@ impl From<&CornerDescriptor> for CornerOut {
 }
 
 fn log_active_refiner(cfg: &DetectorConfig) {
-    let localizer = match &cfg.strategy {
-        DetectionStrategy::Chess(chess) => format!("{:?}", chess.center_of_mass),
-        DetectionStrategy::Radon(radon) => format!("{:?} peak fit", radon.peak_fit),
-        _ => "<unknown strategy>".to_string(),
-    };
-    info!("localizer: {localizer}; image refiner: {:?}", cfg.refiner);
-}
-
-fn chess_strategy_mut(cfg: &mut DetectorConfig) -> Option<&mut ChessConfig> {
-    match &mut cfg.strategy {
-        DetectionStrategy::Chess(c) => Some(c),
-        _ => None,
-    }
+    let localizer = cfg.chess_params().center_of_mass;
+    info!("localizer: {localizer:?}; image refiner: {:?}", cfg.refiner);
 }
 
 pub fn apply_overrides(cfg: &mut DetectionConfig, overrides: DetectionOverrides) {
@@ -365,8 +342,7 @@ pub fn apply_overrides(cfg: &mut DetectionConfig, overrides: DetectionOverrides)
         upscale_factor,
     } = overrides;
 
-    // Multiscale overrides apply to the top-level multiscale field,
-    // which is honoured by both ChESS and Radon strategies. Any single
+    // Any single
     // multiscale override coerces `multiscale` from `SingleScale` →
     // `Pyramid { defaults }` so subsequent fields land somewhere visible.
     if pyramid_levels.is_some() || pyramid_min_size.is_some() || refinement_radius.is_some() {
@@ -398,17 +374,11 @@ pub fn apply_overrides(cfg: &mut DetectionConfig, overrides: DetectionOverrides)
         cfg.detector.threshold = v;
     }
     if let Some(v) = chess_ring {
-        if let Some(chess) = chess_strategy_mut(&mut cfg.detector) {
-            chess.ring = v;
-        }
+        cfg.detector = cfg.detector.with_chess(|chess| chess.ring = v);
     }
     if let Some(v) = on_refiner_reject {
-        if let Some(chess) = chess_strategy_mut(&mut cfg.detector) {
-            chess.on_refiner_reject = v;
-        }
+        cfg.detector = cfg.detector.with_chess(|chess| chess.on_refiner_reject = v);
     }
-    // NMS / clustering are shared detection knobs honoured by both
-    // strategies; they live on `DetectorConfig::detection`.
     if let Some(v) = nms_radius {
         cfg.detector.detection.nms_radius = v;
     }
@@ -474,64 +444,9 @@ mod tests {
         DetectionOverrides::default()
     }
 
-    fn radon_detection_config() -> DetectionConfig {
-        let mut detector = DetectorConfig::radon();
-        // Sanity: confirm `DetectorConfig::radon()` actually selects the
-        // Radon strategy, so the regression below tests the intended
-        // dispatch path.
-        assert!(matches!(detector.strategy, DetectionStrategy::Radon(_)));
-        // Pin the shared NMS / cluster fields away from defaults so the
-        // override path is observable.
-        detector.detection.nms_radius = 7;
-        detector.detection.min_cluster_size = 3;
-        DetectionConfig {
-            image: PathBuf::from("ignored.png"),
-            output_json: None,
-            output_png: None,
-            log_level: None,
-            detector,
-            implied_levels: false,
-        }
-    }
-
     #[test]
-    fn nms_radius_override_applies_to_active_radon_strategy() {
-        let mut cfg = radon_detection_config();
-        apply_overrides(
-            &mut cfg,
-            DetectionOverrides {
-                nms_radius: Some(11),
-                ..empty_overrides()
-            },
-        );
-        assert!(matches!(cfg.detector.strategy, DetectionStrategy::Radon(_)));
-        assert_eq!(cfg.detector.detection.nms_radius, 11);
-    }
-
-    #[test]
-    fn min_cluster_size_override_applies_to_active_radon_strategy() {
-        let mut cfg = radon_detection_config();
-        apply_overrides(
-            &mut cfg,
-            DetectionOverrides {
-                min_cluster_size: Some(5),
-                ..empty_overrides()
-            },
-        );
-        assert!(matches!(cfg.detector.strategy, DetectionStrategy::Radon(_)));
-        assert_eq!(cfg.detector.detection.min_cluster_size, 5);
-    }
-
-    #[test]
-    fn nms_overrides_still_apply_to_chess_strategy() {
-        let mut cfg = DetectionConfig {
-            image: PathBuf::from("ignored.png"),
-            output_json: None,
-            output_png: None,
-            log_level: None,
-            detector: DetectorConfig::chess(),
-            implied_levels: false,
-        };
+    fn nms_overrides_reach_the_detector() {
+        let mut cfg = config_file(r#"{"image": "a.png"}"#).resolve(None).unwrap();
         apply_overrides(
             &mut cfg,
             DetectionOverrides {
@@ -540,31 +455,8 @@ mod tests {
                 ..empty_overrides()
             },
         );
-        assert!(matches!(cfg.detector.strategy, DetectionStrategy::Chess(_)));
-        assert_eq!(cfg.detector.detection.nms_radius, 9);
-        assert_eq!(cfg.detector.detection.min_cluster_size, 4);
-    }
-
-    // The shared detection knobs must reach both detectors' low-level
-    // params. If a future change drops the threading for one strategy,
-    // this fails fast — better than a silent CLI-override no-op.
-    #[test]
-    fn shared_detection_params_reach_both_strategies() {
-        let cfg = DetectorConfig::chess().with_detection(|d| {
-            d.nms_radius = 5;
-            d.min_cluster_size = 3;
-        });
-        let chess = cfg.chess_params();
-        assert_eq!(chess.nms_radius, 5);
-        assert_eq!(chess.min_cluster_size, 3);
-
-        let cfg = DetectorConfig::radon().with_detection(|d| {
-            d.nms_radius = 6;
-            d.min_cluster_size = 2;
-        });
-        let radon = cfg.radon_detector_params();
-        assert_eq!(radon.nms_radius, 6);
-        assert_eq!(radon.min_cluster_size, 2);
+        let params = cfg.detector.chess_params();
+        assert_eq!((params.nms_radius, params.min_cluster_size), (9, 4));
     }
 
     fn detection_config_with_upscale(upscale: UpscaleConfig) -> DetectionConfig {
@@ -638,7 +530,7 @@ mod tests {
     #[test]
     fn run_reports_the_library_error_for_an_invalid_config() {
         for (detector, needle) in [
-            (DetectorConfig::chess().with_radon(|_| {}), "fraction"),
+            (DetectorConfig::chess().with_threshold(-1.0), "threshold"),
             (
                 DetectorConfig::chess().with_merge_radius(-1.0),
                 "merge_radius",
@@ -746,7 +638,6 @@ mod tests {
                 r#""strategy": {"chess": {"ring": "broad", "center_of_mass": {"radius": 1}}}"#,
                 &["center_of_mass.radius", "ring"],
             ),
-            (r#""strategy": {"radon": {}}"#, &["Radon"]),
         ] {
             let json = format!(r#"{{"image": "a.png", "detector": {{{detector}}}}}"#);
             let cfg = config_file(&json).resolve(None).unwrap();
@@ -811,7 +702,7 @@ mod tests {
     #[test]
     fn a_level_and_a_detector_block_conflict() {
         for json in [
-            r#"{"image": "a.png", "detector": {"strategy": {"radon": {}}}}"#,
+            r#"{"image": "a.png", "detector": {"strategy": {"chess": {}}}}"#,
             r#"{"image": "a.png", "detector": {"threshold": 50.0}}"#,
         ] {
             let err = config_file(json).resolve(Some(Level::Fast)).unwrap_err();
@@ -847,9 +738,17 @@ mod tests {
                 "{json}: {err}"
             );
         }
-        let removed = r#"{"image": "a.png", "detector": {"uncertainty": "off"}}"#;
-        let err = serde_json::from_str::<ConfigFile>(removed).unwrap_err();
-        let message = err.to_string();
-        assert!(message.contains("`uncertainty` was removed"), "{message}");
+        for (detector, path) in [
+            (r#"{"uncertainty": "off"}"#, "uncertainty"),
+            (r#"{"strategy": {"radon": {}}}"#, "strategy.radon"),
+        ] {
+            let json = format!(r#"{{"image": "a.png", "detector": {detector}}}"#);
+            let err = serde_json::from_str::<ConfigFile>(&json).unwrap_err();
+            let message = err.to_string();
+            assert!(
+                message.contains(&format!("`{path}` was removed")),
+                "{message}"
+            );
+        }
     }
 }

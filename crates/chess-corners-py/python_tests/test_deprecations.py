@@ -58,11 +58,6 @@ def _set(target, name, value):
 @pytest.mark.parametrize(
     ("use", "message"),
     [
-        (lambda: DetectorConfig.radon(), "thorough"),
-        (lambda: DetectorConfig.radon_multiscale(), "thorough"),
-        (lambda: DetectorConfig().with_radon(ray_radius=3), "thorough"),
-        (lambda: chess_corners.RadonConfig(), "thorough"),
-        (lambda: DetectorConfig.from_dict({"strategy": {"radon": {}}}), "thorough"),
         (lambda: MultiscaleConfig.pyramid(levels=3), "fast"),
         (lambda: MultiscaleConfig.pyramid(levels=1), r"single_scale\(\)"),
         (
@@ -101,10 +96,6 @@ def _set(target, name, value):
         (
             lambda: chess_corners.SaddlePointConfig.from_dict({"min_abs_det": 0.0}),
             r"fixes it at 0\.0001",
-        ),
-        (
-            lambda: chess_corners.Detector().detection_report(_board()).search.removed_not_saddle,
-            "only the deprecated Radon detector",
         ),
     ],
 )

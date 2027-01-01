@@ -2,8 +2,9 @@
 // The settings that become constants keep working until 3.0.
 #![allow(deprecated)]
 
+use super::neighbors::{count_positive_neighbors, is_local_max};
 use super::response::chess_response_u8;
-use crate::detect::{count_positive_neighbors, is_local_max, Corner, CornerDescriptor, RejectSink};
+use crate::detect::{Corner, CornerDescriptor};
 use crate::imageview::ImageView;
 use crate::orientation::describe_corners;
 use crate::refine::{
@@ -108,11 +109,7 @@ pub fn detect_corners_from_response_with_refiner(
 /// reach the patch edge except where the patch touches that border, so an
 /// ROI finds exactly the full-frame peaks that lie this margin inside it.
 ///
-/// Used by the [`DenseDetector`](crate::DenseDetector) trait
-/// implementor for ChESS, which threads the refiner radius from the
-/// orchestrator into peak detection so the response and refinement
-/// stages address the same valid pixel region. See
-/// [`detect_corners_from_response_with_refiner`] for the fused
+/// See [`detect_corners_from_response_with_refiner`] for the fused
 /// variant that combines both stages.
 #[cfg_attr(
     feature = "tracing",
@@ -123,34 +120,28 @@ pub fn detect_peaks_from_response_with_refine_radius(
     params: &ChessParams,
     refine_radius: i32,
 ) -> Vec<Corner> {
-    search_peaks(resp, params, refine_radius, &mut ())
+    search_peaks(resp, params, refine_radius).0
 }
 
-/// The acceptance threshold on the response: a peak must exceed it.
-pub(crate) fn response_floor(params: &ChessParams) -> f32 {
-    params.threshold.max(0.0)
-}
-
-/// [`detect_peaks_from_response_with_refine_radius`], reporting the
-/// candidates it drops to `rejects`.
+/// [`detect_peaks_from_response_with_refine_radius`] and the number of
+/// candidates it dropped for having too few positive neighbours.
 pub(crate) fn search_peaks(
     resp: &ResponseMap,
     params: &ChessParams,
     refine_radius: i32,
-    rejects: &mut impl RejectSink,
-) -> Vec<Corner> {
+) -> (Vec<Corner>, usize) {
     let w = resp.w;
     let h = resp.h;
 
     if w == 0 || h == 0 {
-        return Vec::new();
+        return (Vec::new(), 0);
     }
 
     // Absolute response floor. The paper's acceptance criterion is
     // "R > 0", so we use a strict comparison below; the default
     // `threshold = 0.0` reduces to "accept any strictly positive
     // response", the paper's contract.
-    let thr = response_floor(params);
+    let thr = params.threshold.max(0.0);
 
     let nms_r = params.nms_radius as i32;
     let ring_r = params.ring_radius() as usize;
@@ -167,10 +158,11 @@ pub(crate) fn search_peaks(
     let xs = vx0 + margin..vx1.saturating_sub(margin);
     let ys = vy0 + margin..vy1.saturating_sub(margin);
     if xs.is_empty() {
-        return Vec::new();
+        return (Vec::new(), 0);
     }
 
     let mut corners = Vec::new();
+    let mut isolated = 0;
 
     for y in ys {
         let row = &resp.data[y * w..(y + 1) * w][xs.clone()];
@@ -195,7 +187,7 @@ pub(crate) fn search_peaks(
                 let cluster_size =
                     count_positive_neighbors(resp.data(), resp.w, resp.h, x, y, nms_r);
                 if cluster_size < params.min_cluster_size {
-                    rejects.isolated();
+                    isolated += 1;
                     continue;
                 }
 
@@ -204,15 +196,14 @@ pub(crate) fn search_peaks(
         }
     }
 
-    corners
+    (corners, isolated)
 }
 
 /// Stage 2 of detection: subpixel localization of the peaks with
 /// `refiner` — the ChESS center-of-mass localizer, which reads `response`,
 /// or an image refiner, which reads `image`.
 ///
-/// Detector-agnostic: works on any `Vec<Corner>` regardless of whether
-/// the peaks came from the ChESS or Radon detector. Each input peak
+/// Each input peak
 /// is fed to `refiner` with a [`RefineContext`] containing the image
 /// view and the optional response map. Peaks the refiner rejects
 /// (status not [`RefineStatus::Accepted`]) are dropped from the

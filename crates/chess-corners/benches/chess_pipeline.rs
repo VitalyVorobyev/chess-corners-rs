@@ -3,7 +3,7 @@
 //! Measures end-to-end `Detector::detect_u8` latency under
 //! `DetectorConfig::chess()`, single-scale and with the three-level pyramid,
 //! without an image refiner. `benches/levels.rs` times the levels.
-//! Complements `chess-corners-core/benches/radon_response.rs`,
+//! Complements `chess-corners-core/benches/chess_response.rs`,
 //! which benches only the dense response stage.
 //!
 //! Runs on:

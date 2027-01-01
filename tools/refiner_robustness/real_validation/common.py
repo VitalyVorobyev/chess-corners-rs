@@ -3,8 +3,8 @@
 Run (from this directory, with the chess_corners bindings installed):
 
     python detect.py <dataset_root>
-    python calibrate.py <dataset_root> --set all     # and/or --set chess
-    python analyze.py --set all
+    python calibrate.py <dataset_root>
+    python analyze.py
 
 Report: docs/reference/real-benchmark.md.
 
@@ -16,7 +16,7 @@ cameras by the token. Target: ChArUco 22 x 22 squares, 1.35 mm squares,
 
 Everything derived from the images is written to ``out/`` next to this file
 (gitignored), or to ``$RV_OUT`` when set. ``$RV_SADDLE_RADIUS`` sets the
-window radius of the saddle-point localizers (default 2) for ``detect.py``.
+window radius of the saddle-point localizer (default 2) for ``detect.py``.
 
 Conventions: image pixels with the origin at the top-left pixel *centre*
 (OpenCV, and the chess-corners detector); board frame from
@@ -47,7 +47,7 @@ TOKEN = re.compile(r"^Cam\d+_(?P<tok>([+-]\d+\.\d)Rx([+-]\d+\.\d)Ry([+-]\d+\.\d)
 
 # Localizers. `cSP-11` is cv2.cornerSubPix with an 11x11 window, seeded from
 # the rounded reference corners.
-LOCALIZERS = ["CoM", "SaddlePoint", "Radon", "Radon+SP", "cSP-11"]
+LOCALIZERS = ["CoM", "SaddlePoint", "cSP-11"]
 
 
 def parse_token(name: str):
@@ -170,13 +170,8 @@ def _detector(name: str):
     import chess_corners as cc
 
     if name not in _DET:
-        if name in ("Radon", "Radon+SP"):
-            cfg = cc.DetectorConfig.radon().without_refiner().without_orientation()
-            if name == "Radon+SP":
-                cfg.refiner = _saddle_point()
-        else:
-            cfg = cc.DetectorConfig.chess().without_orientation()
-            cfg.refiner = {"CoM": None, "SaddlePoint": _saddle_point()}[name]
+        cfg = cc.DetectorConfig.chess().without_orientation()
+        cfg.refiner = {"CoM": None, "SaddlePoint": _saddle_point()}[name]
         _DET[name] = cc.Detector(cfg)
     return _DET[name]
 

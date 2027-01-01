@@ -1,4 +1,4 @@
-//! `ChessConfig::on_refiner_reject`: what a ChESS detection does with the
+//! `ChessConfig::on_refiner_reject`: what the detector does with the
 //! corners the image refiner rejects or does not converge on.
 //!
 //! `KeepCenterOfMass` must keep every corner the image refiner converged on
@@ -9,7 +9,7 @@
 //! Which corners the image refiner converged on comes from the refinement
 //! stage of the core crate, run on the whole image.
 
-// It covers the deprecated Radon detector and settings too.
+// It covers the deprecated settings too.
 #![allow(deprecated)]
 
 use std::collections::HashSet;

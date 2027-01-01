@@ -31,7 +31,7 @@ pub enum ChessRing {
 // Per-strategy config
 // ---------------------------------------------------------------------------
 
-/// Configuration for the ChESS detector branch of [`crate::DetectionStrategy`].
+/// Settings of the ChESS detector, in [`crate::DetectionStrategy::Chess`].
 ///
 /// Its setting is [`on_refiner_reject`](ChessConfig::on_refiner_reject), which
 /// can give the corners an image refiner rejects or does not converge on their
@@ -79,8 +79,7 @@ fn is_drop(v: &OnRefinerReject) -> bool {
 /// does not converge on a peak whose re-centred fit does not settle; that
 /// corner gets the less accurate integer-grid fit. On a clean board both are
 /// rare; on a cluttered or blurred one they include real corners the center
-/// of mass localizes. The Radon detector always keeps such a corner at its
-/// peak-fit position.
+/// of mass localizes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]

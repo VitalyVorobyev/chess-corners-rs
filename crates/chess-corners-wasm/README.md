@@ -153,7 +153,7 @@ Construct one with a preset and tweak only the fields you need:
 | `balanced()` (the default) | full resolution | 7 px and more | 40 px and more |
 | `thorough()` | double resolution | 5 px and more | 20 px and more |
 
-`chess()` has the detector's own subpixel localizer and no image refiner.
+`chess()` has no image refiner: its corners are the centers of mass of the response.
 `fast()` saves time on large images; on small ones with many corners it can be
 slower than `balanced()`. PuzzleBoard squares below 20 px need `thorough()`.
 
@@ -236,7 +236,7 @@ const roundTrip = JSON.parse(cfg.toJson());
 Every key is optional; omitted fields take their defaults, so `'{}'` is
 `DetectorConfig.balanced()`.
 An unknown key at any level throws an `Error` that names it
-(``unknown field `treshold`, ...``); for a key of an older version the message
+(``unknown field `treshold`, ...``); for a setting of an older version the message
 says what to do instead. In a bundler the schema file can be imported from
 `@vitavision/chess-corners/schemas/detector_config.json`; the package has
 no `exports` map, so any deep import path works.
@@ -248,7 +248,6 @@ no `exports` map, so any deep import path works.
 | Method | Description |
 |--------|-------------|
 | `new ChessDetector()` | Create detector with the default config, `DetectorConfig.balanced()` |
-| `ChessDetector.multiscale()` | Deprecated; use `new ChessDetector()`, or `ChessDetector.withConfig(DetectorConfig.fast())` for chessboards with squares of 14 px or more |
 | `ChessDetector.withConfig(cfg)` | Create detector seeded from a typed `DetectorConfig` |
 | `detector.getConfig()` | Snapshot the live configuration as a `DetectorConfig` |
 | `detector.applyConfig(cfg)` | Replace the configuration with the given `DetectorConfig` |
@@ -270,17 +269,10 @@ A map position `p` is the input position `origin + p / scale`, in x and in y.
 
 ### Deprecated
 
-These work until 3.0; the type declarations name the replacement of each:
-
-- the Radon detector: `radon()`, `radonMultiscale()`, `withRadon()`,
-  `RadonConfig`. Use `thorough()`; [Replacing the Radon
-  detector](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#213-replacing-the-radon-detector)
-  says what to set for small squares.
-- settings that become constants: `mergeRadius`, `detection`, the numbers of the
-  pyramid, `strategy.chess.ring` and `strategy.chess.centerOfMass`, and
-  `detMargin`, `maxOffset` and `minAbsDet` of `SaddlePointConfig`.
-- the other response maps: `diagnosticsResponse`, `diagnosticsResponseRgba` and
-  `diagnosticsRadonHeatmap*`. Use `diagnosticsResponseMap`.
+These settings become constants, and work until then; the type declarations give
+the value of each: `mergeRadius`, `detection`, the numbers of the pyramid,
+`strategy.chess.ring` and `strategy.chess.centerOfMass`, and `detMargin`,
+`maxOffset` and `minAbsDet` of `SaddlePointConfig`.
 
 ### Output format
 
@@ -302,7 +294,7 @@ The orientation fit is the dominant per-corner cost, and it is optional. When it
 
 ## Binary size
 
-~415 KB raw, ~169 KB gzipped (single-scale, no parallelism, no SIMD; default features, no `--features` flags; includes the JSON config path). Reproduce with:
+~311 KB raw, ~127 KB gzipped (no parallelism, no SIMD; default features; includes the JSON config path). Reproduce with:
 
 ```bash
 wasm-pack build crates/chess-corners-wasm --target web --release

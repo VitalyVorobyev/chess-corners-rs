@@ -20,8 +20,7 @@
 //!   and affine-skewed variants used by the orientation/descriptor fits.
 //! - [`aa_chessboard`] — anti-aliased board with caller-chosen cell size,
 //!   subpixel `offset`, and `dark`/`bright` levels; the refiner-accuracy
-//!   fixtures. [`hostile_chessboard`] is its low-contrast, heavily blurred
-//!   Radon-vs-ChESS variant.
+//!   fixtures.
 //! - [`optical_chessboard`] — a board on any [`Lattice`] (rotated, sheared)
 //!   formed as a camera forms it: Gaussian lens blur, then exact
 //!   integration over each pixel. Corners sit exactly on the lattice
@@ -58,8 +57,8 @@ mod texture;
 
 pub use angles::line_delta;
 pub use boards::{
-    aa_chessboard, expected_corner_count, hostile_chessboard, rotated_chessboard, synth_chessboard,
-    synth_chessboard_soft, synth_chessboard_warped, ORIENT_CORNER, ORIENT_DIM,
+    aa_chessboard, rotated_chessboard, synth_chessboard, synth_chessboard_soft,
+    synth_chessboard_warped, ORIENT_CORNER, ORIENT_DIM,
 };
 pub use lattice::{area_chessboard, lattice_area_chessboard, optical_chessboard, Lattice};
 pub use noise::{add_gaussian_noise, add_signal_dependent_noise, gaussian_blur};

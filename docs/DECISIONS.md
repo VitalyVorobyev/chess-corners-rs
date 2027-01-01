@@ -12,16 +12,15 @@ code comments and [`reference/`](reference/) use them.
 the crate root required it. The stable API could not be called without an unstable
 type. Export a type from the root, or make it `pub(crate)`. [DEBT-01, DEBT-02]
 
-### `DenseDetector` and `CornerRefiner` are sealed
-Their methods can then change in a minor release, as `localize_peaks` did in 2.2.
+### `CornerRefiner` is sealed
+Its methods can then change in a minor release.
 Refiners dispatch through the `Refiner` enum.
 Reopens if a user needs a refiner of their own. [API-06]
 
 ### Refinement is one optional stage, not a list of all localizers
-Each detector keeps the localizer that reads its own response map, inside its
+The detector keeps the localizer that reads its response map, the center of mass, inside its
 strategy config. `DetectorConfig::refiner` holds image refiners only.
-Rejected: one enum with `CenterOfMass` and `PeakFit` too. Half of its variants would
-be invalid for either detector. `ImageRefiner` stays an enum with a single variant,
+Rejected: one enum with `CenterOfMass` too. `None` already means it. `ImageRefiner` stays an enum with a single variant,
 so that a second refiner is not a breaking change. [UQ-19]
 
 ### A level is a constructor and nothing remembers it
@@ -61,7 +60,7 @@ The `std` feature is reserved and changes nothing. Do not advertise `no_std`.
 A single quadratic fit is pulled toward its window centre by 0.12 px RMS on sharp
 corners. Re-centring removes it (≤ 0.004 px, axis-aligned). It has the lowest error in 18
 of 19 synthetic conditions and on all four real sets. The exception is strong shading
-(±15% over 5 squares), where Radon's peak fit is better: 0.073 against 0.103 px.
+(±15% over 5 squares), where the peak fit of the removed Radon detector was better: 0.073 against 0.103 px.
 Evidence: [re-centring](reference/refiner-accuracy.md#re-centring),
 [other optics and real images](reference/refiner-accuracy.md#other-optics-and-real-images). [UQ-07, UQ-22, UQ-23]
 
@@ -129,23 +128,13 @@ without them `thorough()` loses 13 points of recall on ChArUco squares of 11 px,
 Evidence: [noise peaks](reference/detector-comparison.md#noise-peaks-kept-by-keepcenterofmass). [#161]
 
 ### The Radon detector goes in 3.0
-Deprecated in 2.4 by the project owner, who knew the losses; the rule of the benchmark did not decide
+Removed by the project owner, who knew the losses; the rule of the benchmark did not decide
 it. On images as photographed, ChESS matches or beats it in every class, on ChArUco squares of 11 px with
 `upscale` 4 and radius 1. Nothing equals it on evenly blurred ChArUco boards without white insets: there
 it finds 2–18 points more, at 11 px from an added blur of σ 0.5 px, at 15 px from σ 1 px.
 Reopens with photographs, not added blur, of boards that need it.
 Evidence: [Radon against ChESS](reference/real-benchmark.md#radon-against-chess). What users do instead:
-[book §2.1.3](../book/src/part-02-using-the-detector.md#213-replacing-the-radon-detector).
-
-Until then these choices hold:
-- A peak must be a saddle in the image. Otherwise sharp boards near 45° give peaks beside edges. The
-  price is recall on sheared 4–6 px squares with strong blur. [UQ-20]
-- The threshold is a fraction of the frame's strongest response, so one sharp corner can remove
-  the blurred ones. Every local reference that was tried adds false corners or loses good ones
-  ([evidence](reference/detector-comparison.md#radon-threshold)). [UQ-33]
-- `radon_multiscale` has two levels: with three, a peak can lie outside its search window. [UQ-21]
-- The response keeps its summed-area tables: summing each ray directly gains at most 9–11% of a
-  frame, below the 15% set in advance. [RADON-05]
+[book §13.2](../book/src/part-13-migrating-to-3.0.md#132-the-radon-detector).
 
 ### Settings that never win become constants in 3.0
 Deprecated in 2.4: `nms_radius` 2, `merge_radius` 3, `min_cluster_size` 2, pyramid `levels` 2, `min_size` 128,
@@ -258,7 +247,7 @@ cost more than it saves. Reopens if config changes keep missing a binding. [DEBT
 
 ### A binding does not translate an unknown Rust variant into another one
 A silent default makes a wrong setting look valid. Python raises. C traps for the newer
-tags, but strategy, ring, peak fit, orientation and upscale still fall back, and so do
+tags, but ring, orientation and upscale still fall back, and so do
 the WASM getters. Do not add fallbacks. [UQ-42]
 
 ## Research that said no

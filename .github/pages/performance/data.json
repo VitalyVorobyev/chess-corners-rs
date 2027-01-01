@@ -9,18 +9,17 @@
     "warmup": 8,
     "generated": "2026-12-30",
     "source": "scripts/gen-perf-data.sh",
-    "note": "Public testimages/ only. Each figure is the p50 over the measured iterations, decomposed into four stages: response (dense response map), detection (threshold + non-maximum suppression + cluster filter; for Radon this also runs the 3-point Gaussian peak fit, its only subpixel step), refinement (image-domain subpixel), and orientation (two-axis fit + descriptor assembly). total_ms is the sum of the four stage p50s; throughput is whole-pipeline megapixels per second. Per image we measure a matrix: ChESS over refiner {center_of_mass, saddle_point} x orientation {ring_fit, disk_fit, off}, and Radon over orientation {ring_fit, disk_fit, off} without an image refiner (its subpixel step is the built-in Gaussian peak fit). The orientation=off rows isolate the per-corner orientation cost, which is the single largest stage on corner-dense frames. ChESS reads the threshold as an absolute response floor (30 in these rows) and Radon as a fraction of the per-frame maximum (default 0.28); the two response scores are defined on different scales, so the detectors' corner counts are not directly comparable. No image refiner runs in the Radon rows, so their refinement stage reads zero. Built with the default crate features, single-threaded. One configuration runs repeatedly on the same image, so these totals are lower than the level times above, where the presets take turns.",
-    "matrix_note": "Compare the orientation column across ring_fit / disk_fit / off to read the per-corner orientation cost, and across ChESS / Radon to compare detectors. Refiner and orientation method do not visibly move corners, so a single overlay per detector (default refiner + ring_fit) is shown."
+    "note": "Public testimages/ only. Each figure is the p50 over the measured iterations, decomposed into four stages: response (dense response map), detection (threshold + non-maximum suppression + cluster filter), refinement (subpixel), and orientation (two-axis fit + descriptor assembly). total_ms is the sum of the four stage p50s; throughput is whole-pipeline megapixels per second. Per image we measure a matrix: refiner {center_of_mass, saddle_point} x orientation {ring_fit, disk_fit, off}. The orientation=off rows isolate the per-corner orientation cost, which is the single largest stage on corner-dense frames. The threshold is 30. Built with the default crate features, single-threaded. One configuration runs repeatedly on the same image, so these totals are lower than the level times above, where the presets take turns.",
+    "matrix_note": "Compare the orientation column across ring_fit / disk_fit / off to read the per-corner orientation cost. Refiner and orientation method do not visibly move corners, so a single overlay (center_of_mass + ring_fit) is shown."
   },
   "images": [
     {
       "label": "Marker board (small)",
       "file": "testimages/small.png",
-      "note": "A 0.39 MP marker board viewed obliquely, with the lower region out of focus. ChESS's absolute response floor still admits the blurred, out-of-board texture, so its candidate set is large and the per-corner orientation fit is a sizeable share of its cost; Radon's higher relative floor rejects most of that texture and keeps a much smaller set here.",
+      "note": "A 0.39 MP marker board viewed obliquely, with the lower region out of focus. The threshold still admits the blurred, out-of-board texture, so the candidate set is large and the per-corner orientation fit is a sizeable share of the cost.",
       "configs": [
         {
-          "id": "chess__center_of_mass__ring_fit",
-          "detector": "chess",
+          "id": "center_of_mass__ring_fit",
           "refiner": "center_of_mass",
           "orientation": "ring_fit",
           "corner_count": 381,
@@ -34,8 +33,7 @@
           "throughput_mpix_s": 235.35
         },
         {
-          "id": "chess__center_of_mass__disk_fit",
-          "detector": "chess",
+          "id": "center_of_mass__disk_fit",
           "refiner": "center_of_mass",
           "orientation": "disk_fit",
           "corner_count": 381,
@@ -49,8 +47,7 @@
           "throughput_mpix_s": 91.54
         },
         {
-          "id": "chess__center_of_mass__off",
-          "detector": "chess",
+          "id": "center_of_mass__off",
           "refiner": "center_of_mass",
           "orientation": "off",
           "corner_count": 381,
@@ -64,8 +61,7 @@
           "throughput_mpix_s": 1283.17
         },
         {
-          "id": "chess__saddle_point__ring_fit",
-          "detector": "chess",
+          "id": "saddle_point__ring_fit",
           "refiner": "saddle_point",
           "orientation": "ring_fit",
           "corner_count": 182,
@@ -79,8 +75,7 @@
           "throughput_mpix_s": 502.91
         },
         {
-          "id": "chess__saddle_point__disk_fit",
-          "detector": "chess",
+          "id": "saddle_point__disk_fit",
           "refiner": "saddle_point",
           "orientation": "disk_fit",
           "corner_count": 182,
@@ -94,8 +89,7 @@
           "throughput_mpix_s": 178.92
         },
         {
-          "id": "chess__saddle_point__off",
-          "detector": "chess",
+          "id": "saddle_point__off",
           "refiner": "saddle_point",
           "orientation": "off",
           "corner_count": 182,
@@ -107,68 +101,19 @@
           },
           "total_ms": 0.3449,
           "throughput_mpix_s": 1127.28
-        },
-        {
-          "id": "radon__gaussian_peak__ring_fit",
-          "detector": "radon",
-          "refiner": "gaussian_peak",
-          "orientation": "ring_fit",
-          "corner_count": 72,
-          "stages": {
-            "detection": 1.2759,
-            "orientation": 0.163,
-            "refinement": 0.0,
-            "response": 9.2381
-          },
-          "total_ms": 10.677,
-          "throughput_mpix_s": 36.41
-        },
-        {
-          "id": "radon__gaussian_peak__disk_fit",
-          "detector": "radon",
-          "refiner": "gaussian_peak",
-          "orientation": "disk_fit",
-          "corner_count": 72,
-          "stages": {
-            "detection": 1.2913,
-            "orientation": 0.7542,
-            "refinement": 0.0,
-            "response": 9.2509
-          },
-          "total_ms": 11.2964,
-          "throughput_mpix_s": 34.42
-        },
-        {
-          "id": "radon__gaussian_peak__off",
-          "detector": "radon",
-          "refiner": "gaussian_peak",
-          "orientation": "off",
-          "corner_count": 72,
-          "stages": {
-            "detection": 1.2928,
-            "orientation": 0.0,
-            "refinement": 0.0,
-            "response": 9.0978
-          },
-          "total_ms": 10.3906,
-          "throughput_mpix_s": 37.42
         }
       ],
       "width": 720,
       "height": 540,
-      "overlays": {
-        "chess": "./img/small__chess.png",
-        "radon": "./img/small__radon.png"
-      }
+      "overlay": "./img/small__chess.png"
     },
     {
       "label": "Chessboard (mid)",
       "file": "testimages/mid.png",
-      "note": "A 0.59 MP chessboard photographed against a textured wall. Both detectors reject the wall texture and keep a clean board-corner set of comparable size, so their corner counts \u2014 and the orientation cost that scales with them \u2014 are close on this frame.",
+      "note": "A 0.59 MP chessboard photographed against a textured wall. Few corners are found on the wall, so the orientation cost, which scales with the corner count, is small on this frame.",
       "configs": [
         {
-          "id": "chess__center_of_mass__ring_fit",
-          "detector": "chess",
+          "id": "center_of_mass__ring_fit",
           "refiner": "center_of_mass",
           "orientation": "ring_fit",
           "corner_count": 81,
@@ -182,8 +127,7 @@
           "throughput_mpix_s": 965.34
         },
         {
-          "id": "chess__center_of_mass__disk_fit",
-          "detector": "chess",
+          "id": "center_of_mass__disk_fit",
           "refiner": "center_of_mass",
           "orientation": "disk_fit",
           "corner_count": 81,
@@ -197,8 +141,7 @@
           "throughput_mpix_s": 516.39
         },
         {
-          "id": "chess__center_of_mass__off",
-          "detector": "chess",
+          "id": "center_of_mass__off",
           "refiner": "center_of_mass",
           "orientation": "off",
           "corner_count": 81,
@@ -212,8 +155,7 @@
           "throughput_mpix_s": 1459.24
         },
         {
-          "id": "chess__saddle_point__ring_fit",
-          "detector": "chess",
+          "id": "saddle_point__ring_fit",
           "refiner": "saddle_point",
           "orientation": "ring_fit",
           "corner_count": 77,
@@ -227,8 +169,7 @@
           "throughput_mpix_s": 1058.93
         },
         {
-          "id": "chess__saddle_point__disk_fit",
-          "detector": "chess",
+          "id": "saddle_point__disk_fit",
           "refiner": "saddle_point",
           "orientation": "disk_fit",
           "corner_count": 77,
@@ -242,8 +183,7 @@
           "throughput_mpix_s": 554.76
         },
         {
-          "id": "chess__saddle_point__off",
-          "detector": "chess",
+          "id": "saddle_point__off",
           "refiner": "saddle_point",
           "orientation": "off",
           "corner_count": 77,
@@ -255,59 +195,11 @@
           },
           "total_ms": 0.4168,
           "throughput_mpix_s": 1415.12
-        },
-        {
-          "id": "radon__gaussian_peak__ring_fit",
-          "detector": "radon",
-          "refiner": "gaussian_peak",
-          "orientation": "ring_fit",
-          "corner_count": 77,
-          "stages": {
-            "detection": 1.9413,
-            "orientation": 0.1235,
-            "refinement": 0.0,
-            "response": 15.5256
-          },
-          "total_ms": 17.5904,
-          "throughput_mpix_s": 33.53
-        },
-        {
-          "id": "radon__gaussian_peak__disk_fit",
-          "detector": "radon",
-          "refiner": "gaussian_peak",
-          "orientation": "disk_fit",
-          "corner_count": 77,
-          "stages": {
-            "detection": 1.735,
-            "orientation": 0.601,
-            "refinement": 0.0,
-            "response": 15.4897
-          },
-          "total_ms": 17.8257,
-          "throughput_mpix_s": 33.09
-        },
-        {
-          "id": "radon__gaussian_peak__off",
-          "detector": "radon",
-          "refiner": "gaussian_peak",
-          "orientation": "off",
-          "corner_count": 77,
-          "stages": {
-            "detection": 1.9315,
-            "orientation": 0.0001,
-            "refinement": 0.0,
-            "response": 15.5295
-          },
-          "total_ms": 17.4611,
-          "throughput_mpix_s": 33.78
         }
       ],
       "width": 1024,
       "height": 576,
-      "overlays": {
-        "chess": "./img/mid__chess.png",
-        "radon": "./img/mid__radon.png"
-      }
+      "overlay": "./img/mid__chess.png"
     },
     {
       "label": "Marker board (large)",
@@ -315,8 +207,7 @@
       "note": "A 3.1 MP marker board. Response and detection scale with the pixel count while orientation scales with the corner count, so the heavy stages are closer in size here than on the smaller frames. The committed preview is downscaled to 1024 px wide; detection runs on the full-resolution image.",
       "configs": [
         {
-          "id": "chess__center_of_mass__ring_fit",
-          "detector": "chess",
+          "id": "center_of_mass__ring_fit",
           "refiner": "center_of_mass",
           "orientation": "ring_fit",
           "corner_count": 586,
@@ -330,8 +221,7 @@
           "throughput_mpix_s": 875.1
         },
         {
-          "id": "chess__center_of_mass__disk_fit",
-          "detector": "chess",
+          "id": "center_of_mass__disk_fit",
           "refiner": "center_of_mass",
           "orientation": "disk_fit",
           "corner_count": 586,
@@ -345,8 +235,7 @@
           "throughput_mpix_s": 418.78
         },
         {
-          "id": "chess__center_of_mass__off",
-          "detector": "chess",
+          "id": "center_of_mass__off",
           "refiner": "center_of_mass",
           "orientation": "off",
           "corner_count": 586,
@@ -360,8 +249,7 @@
           "throughput_mpix_s": 1397.85
         },
         {
-          "id": "chess__saddle_point__ring_fit",
-          "detector": "chess",
+          "id": "saddle_point__ring_fit",
           "refiner": "saddle_point",
           "orientation": "ring_fit",
           "corner_count": 585,
@@ -375,8 +263,7 @@
           "throughput_mpix_s": 853.52
         },
         {
-          "id": "chess__saddle_point__disk_fit",
-          "detector": "chess",
+          "id": "saddle_point__disk_fit",
           "refiner": "saddle_point",
           "orientation": "disk_fit",
           "corner_count": 585,
@@ -390,8 +277,7 @@
           "throughput_mpix_s": 415.66
         },
         {
-          "id": "chess__saddle_point__off",
-          "detector": "chess",
+          "id": "saddle_point__off",
           "refiner": "saddle_point",
           "orientation": "off",
           "corner_count": 585,
@@ -403,59 +289,11 @@
           },
           "total_ms": 2.3342,
           "throughput_mpix_s": 1347.67
-        },
-        {
-          "id": "radon__gaussian_peak__ring_fit",
-          "detector": "radon",
-          "refiner": "gaussian_peak",
-          "orientation": "ring_fit",
-          "corner_count": 279,
-          "stages": {
-            "detection": 10.2427,
-            "orientation": 0.4368,
-            "refinement": 0.0,
-            "response": 77.3532
-          },
-          "total_ms": 88.0327,
-          "throughput_mpix_s": 35.73
-        },
-        {
-          "id": "radon__gaussian_peak__disk_fit",
-          "detector": "radon",
-          "refiner": "gaussian_peak",
-          "orientation": "disk_fit",
-          "corner_count": 279,
-          "stages": {
-            "detection": 10.2945,
-            "orientation": 2.2435,
-            "refinement": 0.0,
-            "response": 77.4558
-          },
-          "total_ms": 89.9938,
-          "throughput_mpix_s": 34.95
-        },
-        {
-          "id": "radon__gaussian_peak__off",
-          "detector": "radon",
-          "refiner": "gaussian_peak",
-          "orientation": "off",
-          "corner_count": 279,
-          "stages": {
-            "detection": 10.3395,
-            "orientation": 0.0002,
-            "refinement": 0.0,
-            "response": 77.4616
-          },
-          "total_ms": 87.8013,
-          "throughput_mpix_s": 35.83
         }
       ],
       "width": 2048,
       "height": 1536,
-      "overlays": {
-        "chess": "./img/large__chess.png",
-        "radon": "./img/large__radon.png"
-      }
+      "overlay": "./img/large__chess.png"
     }
   ],
   "level_timings": {

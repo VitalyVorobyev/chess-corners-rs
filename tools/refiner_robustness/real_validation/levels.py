@@ -24,8 +24,8 @@ needs larger squares here than on a plain chessboard.
 
 The levels mirror ``crates/chess-corners/tests/common/levels.rs``; synthetic
 counterpart: ``crates/chess-corners/examples/levels_report.rs``. A pyramid level
-is never smaller than 128 px, so at 1/8 (256 x 192) the ChESS and Radon
-pyramids run single-scale.
+is never smaller than 128 px, so at 1/8 (256 x 192) the pyramids run
+single-scale.
 """
 from __future__ import annotations
 
@@ -55,16 +55,10 @@ def configs() -> dict:
         "chess_multiscale": cc.DetectorConfig.chess().with_multiscale(
             cc.MultiscaleConfig.pyramid_default()
         ),
-        "radon": cc.DetectorConfig.radon().without_refiner(),
-        "radon_multiscale": cc.DetectorConfig.radon_multiscale().without_refiner(),
-        "radon+saddle_point": cc.DetectorConfig.radon(),
-        "radon_multiscale+saddle_point": cc.DetectorConfig.radon_multiscale(),
     }
     small_window = cc.SaddlePointConfig()
     small_window.radius = 1
-    for name in ("thorough", "radon"):
-        preset = getattr(cc.DetectorConfig, name)()
-        named[f"{name}, refiner radius 1"] = preset.with_refiner(cc.ImageRefiner.saddle_point(small_window))
+    named["thorough, refiner radius 1"] = named["thorough"].with_refiner(cc.ImageRefiner.saddle_point(small_window))
     return {name: cc.Detector(cfg.without_orientation()) for name, cfg in named.items()}
 
 

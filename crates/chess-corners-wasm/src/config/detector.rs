@@ -1,6 +1,6 @@
 //! `#[wasm_bindgen]` wrapper for the top-level `DetectorConfig`.
 
-// The bindings offer the Radon detector and the deprecated settings until 3.0.
+// The bindings offer the deprecated settings until 3.0.
 #![allow(deprecated)]
 
 use chess_corners::{
@@ -14,7 +14,7 @@ use super::multiscale::MultiscaleConfig;
 use super::refiners::ImageRefiner;
 use super::strategy::{DetectionParams, DetectionStrategy};
 use super::upscale::UpscaleConfig;
-use super::{cell, Cell, ChessRing, OrientationMethod, PeakFitMode};
+use super::{cell, Cell, ChessRing, OrientationMethod};
 
 // ---------------------------------------------------------------------------
 // DetectorConfig
@@ -137,37 +137,6 @@ impl DetectorConfig {
         Self::from_value(RsDetectorConfig::chess())
     }
 
-    /// Three-level coarse-to-fine ChESS preset without an image refiner.
-    /// JS: `DetectorConfig.chessMultiscale()`.
-    ///
-    /// @deprecated Use `DetectorConfig.balanced()`, or `DetectorConfig.fast()`
-    /// for chessboards with squares of 14 px or more.
-    #[wasm_bindgen(js_name = chessMultiscale)]
-    pub fn chess_multiscale() -> Self {
-        Self::chess().with_multiscale(&MultiscaleConfig::pyramid_default())
-    }
-
-    /// Radon detector. Its `threshold` is a fraction of the frame's maximum
-    /// response.
-    /// JS: `DetectorConfig.radon()`.
-    ///
-    /// @deprecated Use `DetectorConfig.thorough()`.
-    /// <https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#213-replacing-the-radon-detector>
-    /// says what to set for small squares.
-    pub fn radon() -> Self {
-        Self::from_value(RsDetectorConfig::radon())
-    }
-
-    /// Radon seeded at half resolution. JS: `DetectorConfig.radonMultiscale()`.
-    ///
-    /// @deprecated Use `DetectorConfig.thorough()`.
-    /// <https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#213-replacing-the-radon-detector>
-    /// says what to set for small squares.
-    #[wasm_bindgen(js_name = radonMultiscale)]
-    pub fn radon_multiscale() -> Self {
-        Self::from_value(RsDetectorConfig::radon_multiscale())
-    }
-
     // ---- JSON interchange ----
 
     /// Parse a `DetectorConfig` from JSON in the same shape as
@@ -180,7 +149,7 @@ impl DetectorConfig {
     /// the saddle-point refiner with radius 3, and `null` is none. Throws an `Error`
     /// when the text is not valid JSON (the engine's `SyntaxError`), when
     /// a key is unknown at any level (message such as ``unknown field
-    /// `treshold`, expected one of ...``; for a removed key it says what to do
+    /// `treshold`, expected one of ...``; for a removed setting it says what to do
     /// instead), or when a value has the wrong
     /// type or an unknown enum variant (message such as `invalid type:
     /// string "high", expected f32`). Semantic validation (for example the
@@ -294,11 +263,7 @@ impl DetectorConfig {
     /// Set `cfg.strategy.chess.onRefinerReject` directly.
     #[wasm_bindgen(js_name = withChess)]
     pub fn with_chess(&self, opts: &js_sys::Object) -> Result<DetectorConfig, JsValue> {
-        let mut out = self.deep_clone();
-        // Ensure the strategy is Chess; switch if currently Radon.
-        if out.strategy.kind() != "chess" {
-            out.strategy.use_chess();
-        }
+        let out = self.deep_clone();
         let keys = js_sys::Object::keys(opts);
         for i in 0..keys.length() {
             let key = keys.get(i);
@@ -325,79 +290,8 @@ impl DetectorConfig {
         Ok(out)
     }
 
-    /// Return a copy of this config with Radon strategy fields patched
-    /// from a plain JS options object. The threshold is kept: start from
-    /// `DetectorConfig.radon()`, or set it to a fraction too, because a
-    /// detector rejects a ChESS threshold above 1 under Radon.
-    ///
-    /// Accepted keys (all optional):
-    /// - `rayRadius`: integer
-    /// - `imageUpsample`: integer
-    /// - `responseBlurRadius`: integer
-    /// - `peakFit`: `PeakFitMode`
-    ///
-    /// Unknown keys throw `Error("unexpected option: '<key>'")`.
-    /// JS: `cfg.withRadon({ rayRadius: 6, imageUpsample: 2, responseBlurRadius: 1, peakFit: PeakFitMode.Gaussian })`.
-    ///
-    /// @deprecated Use `DetectorConfig.thorough()`.
-    /// <https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#213-replacing-the-radon-detector>
-    /// says what to set for small squares.
-    #[wasm_bindgen(js_name = withRadon)]
-    pub fn with_radon(&self, opts: &js_sys::Object) -> Result<DetectorConfig, JsValue> {
-        let mut out = self.deep_clone();
-        // Ensure the strategy is Radon; switch if currently Chess.
-        if out.strategy.kind() != "radon" {
-            out.strategy.use_radon();
-        }
-        let keys = js_sys::Object::keys(opts);
-        for i in 0..keys.length() {
-            let key = keys.get(i);
-            let key_str = key.as_string().unwrap_or_default();
-            let val = js_sys::Reflect::get(opts, &key)?;
-            match key_str.as_str() {
-                "rayRadius" => {
-                    let r = val
-                        .as_f64()
-                        .ok_or_else(|| JsValue::from_str("rayRadius must be a number"))?
-                        as u32;
-                    out.strategy.radon().set_ray_radius(r);
-                }
-                "imageUpsample" => {
-                    let r = val
-                        .as_f64()
-                        .ok_or_else(|| JsValue::from_str("imageUpsample must be a number"))?
-                        as u32;
-                    out.strategy.radon().set_image_upsample(r);
-                }
-                "responseBlurRadius" => {
-                    let r = val
-                        .as_f64()
-                        .ok_or_else(|| JsValue::from_str("responseBlurRadius must be a number"))?
-                        as u32;
-                    out.strategy.radon().set_response_blur_radius(r);
-                }
-                "peakFit" => {
-                    let disc = val.as_f64().ok_or_else(|| {
-                        JsValue::from_str("peakFit must be a PeakFitMode enum value")
-                    })? as u8;
-                    let mode = if disc == PeakFitMode::Gaussian as u8 {
-                        PeakFitMode::Gaussian
-                    } else {
-                        PeakFitMode::Parabolic
-                    };
-                    out.strategy.radon().set_peak_fit(mode);
-                }
-                other => {
-                    return Err(JsValue::from_str(&format!("unexpected option: '{other}'")));
-                }
-            }
-        }
-        Ok(out)
-    }
-
-    /// Return a copy of this config with the shared detection params
-    /// (NMS / clustering thresholds honoured by both strategies) patched
-    /// from a plain JS options object.
+    /// Return a copy of this config with the detection params (NMS /
+    /// clustering thresholds) patched from a plain JS options object.
     ///
     /// Accepted keys (all optional):
     /// - `nmsRadius`: integer
@@ -460,7 +354,7 @@ impl DetectorConfig {
         self.threshold = v;
     }
 
-    /// Shared NMS / clustering thresholds. Returns a wrapper backed by
+    /// NMS / clustering thresholds. Returns a wrapper backed by
     /// the same cells as the parent; edits propagate without a
     /// round-trip.
     ///
@@ -612,15 +506,14 @@ mod json_tests {
     //! delegate to (the glue itself needs a JS host; it is exercised by
     //! `crates/chess-corners-wasm/tests/smoke.mjs` against the built package).
     use super::*;
+    use chess_corners::OnRefinerReject;
 
-    fn presets() -> [(&'static str, RsDetectorConfig); 6] {
+    fn presets() -> [(&'static str, RsDetectorConfig); 4] {
         [
             ("fast", RsDetectorConfig::fast()),
             ("balanced", RsDetectorConfig::balanced()),
             ("thorough", RsDetectorConfig::thorough()),
             ("chess", RsDetectorConfig::chess()),
-            ("radon", RsDetectorConfig::radon()),
-            ("radon_multiscale", RsDetectorConfig::radon_multiscale()),
         ]
     }
 
@@ -637,12 +530,11 @@ mod json_tests {
 
     #[test]
     fn json_is_snake_case_externally_tagged() {
-        let json = serde_json::to_value(
-            DetectorConfig::from_value(RsDetectorConfig::radon_multiscale()).snapshot(),
-        )
-        .unwrap();
+        let json =
+            serde_json::to_value(DetectorConfig::from_value(RsDetectorConfig::fast()).snapshot())
+                .unwrap();
         assert!(json.get("merge_radius").is_some(), "{json}");
-        assert!(json["strategy"].get("radon").is_some(), "{json}");
+        assert!(json["strategy"].get("chess").is_some(), "{json}");
         assert!(json["multiscale"].get("pyramid").is_some(), "{json}");
         assert_eq!(json["upscale"], "disabled");
     }
@@ -652,16 +544,12 @@ mod json_tests {
         let empty: RsDetectorConfig = serde_json::from_str("{}").unwrap();
         assert_eq!(empty, RsDetectorConfig::default());
         let partial: RsDetectorConfig = serde_json::from_str(
-            r#"{"threshold": 55.0, "strategy": {"radon": {"ray_radius": 6}}}"#,
+            r#"{"threshold": 55.0, "strategy": {"chess": {"on_refiner_reject": "keep_center_of_mass"}}}"#,
         )
         .unwrap();
-        assert_eq!(partial.threshold, 55.0);
-        match partial.strategy {
-            chess_corners::DetectionStrategy::Radon(r) => {
-                assert_eq!(r.ray_radius, 6);
-                assert_eq!(r.image_upsample, 2, "unspecified field keeps default");
-            }
-            other => panic!("expected radon strategy, got {other:?}"),
-        }
+        let expected = RsDetectorConfig::default()
+            .with_threshold(55.0)
+            .with_chess(|c| c.on_refiner_reject = OnRefinerReject::KeepCenterOfMass);
+        assert_eq!(partial, expected);
     }
 }

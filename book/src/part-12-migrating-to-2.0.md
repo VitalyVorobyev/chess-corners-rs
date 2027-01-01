@@ -8,8 +8,8 @@ score is the one output whose values change (§12.6).
 
 This chapter lists every breaking change with before and after code
 for each binding. Most programs need only §12.2 and §12.3. 3.0 removes the
-position covariance and its settings: if you go on to it, skip §12.2 and delete
-that code ([Part XIII](part-13-migrating-to-3.0.md)).
+position covariance and the Radon detector: if you go on to it, skip §12.2 and what
+concerns Radon, and replace that code ([Part XIII](part-13-migrating-to-3.0.md)).
 
 | Change | Affects | What to do |
 |---|---|---|

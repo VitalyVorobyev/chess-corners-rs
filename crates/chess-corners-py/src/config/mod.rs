@@ -19,7 +19,7 @@ create_exception!(_native, ConfigError, PyValueError);
 
 pub use detector::DetectorConfig;
 pub use multiscale::MultiscaleConfig;
-pub use parse::{ChessRing, OnRefinerReject, OrientationMethod, PeakFitMode};
+pub use parse::{ChessRing, OnRefinerReject, OrientationMethod};
 pub use refiners::{CenterOfMassConfig, ImageRefiner, SaddlePointConfig};
-pub use strategy::{ChessConfig, DetectionParams, DetectionStrategy, RadonConfig};
+pub use strategy::{ChessConfig, DetectionParams, DetectionStrategy};
 pub use upscale::UpscaleConfig;

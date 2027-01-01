@@ -1,10 +1,9 @@
 """Does the benchmark measure what it says? Exits with 1 if a check fails.
 
-    python selfcheck.py MANIFEST OUT --repeat CELL --hires CELL [--config balanced]
+    python selfcheck.py MANIFEST OUT --repeat CELL [--config balanced]
 
-`--repeat` names a cell with at least two captures of the same poses and a rig file, `--hires` a
-ChArUco cell with the scale 4. The configs `balanced` and `radon` of the runner's presets must be
-stored for both. Overlays for the eye go to OUT/overlays.
+`--repeat` names a cell with at least two captures of the same poses and a rig file. The config
+`balanced` of the runner's presets must be stored for it. Overlays for the eye go to OUT/overlays.
 """
 from __future__ import annotations
 
@@ -128,7 +127,6 @@ def main() -> int:
     p.add_argument("manifest", type=Path)
     p.add_argument("out", type=Path)
     p.add_argument("--repeat", required=True)
-    p.add_argument("--hires", required=True)
     p.add_argument("--config", default="balanced", help="config that gets the injected faults")
     a = p.parse_args()
     manifest = R.load_manifest(a.manifest)
@@ -137,13 +135,6 @@ def main() -> int:
     mid = {"id": "mid", "root": str(MID.parent), "target": {"kind": "none"}, "images": [{"view": "0", "cam": 0, "path": MID.name}]}
     out = detect_presets([mid], a.out / "selfcheck")
     check("corners of balanced() on mid.png", len(R.load_raw(out, mid, 1, "balanced")["0", 0]["corners"]), 77, 77)
-    captures, _ = C.select(manifest, a.hires)
-    # The published value: 1 px radius, 40 px margin, every projected corner, no pattern fit.
-    cell = C.load_cell(captures, 4, ["radon"], a.out, use_pattern=False, radius=(1.0, np.inf))
-    use = cell.ref["border"] >= 40
-    check("recall of radon() at 1/4 scale as published, %", 100 * np.isfinite(cell.found["radon"][use, 0]).mean(), 97.5, 98.5)
-    cell = C.load_cell(captures, 4, ["radon"], a.out)
-    print(f"     the same as scored here, %: {100 * np.isfinite(cell.found['radon'][cell.scored(), 0]).mean():.2f}")
 
     print("\ntruth against the localizers: a shift that all of them share is an error of the truth.")
     print("Fixed to the board or to the image, it would cancel in the other frame.")

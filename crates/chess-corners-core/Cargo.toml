@@ -22,12 +22,6 @@ std = []
 rayon = ["dep:rayon"]
 simd = []
 tracing = ["dep:tracing"]
-# Deprecated with the Radon detector, goes in 3.0.
-# Opt-in: use `u32` for the whole-image Radon summed-area-table
-# elements instead of the default `i64`. `u32` halves SAT memory. Each
-# element is a sum along one image line, so it is exact while
-# 255 · max(W, H) ≤ u32::MAX (a side of 16.8 million pixels).
-radon-sat-u32 = []
 # Opt-in: derive `schemars::JsonSchema` for the serde-serializable config
 # types so a JSON Schema of the detector config can be generated.
 schemars = ["dep:schemars"]
@@ -57,10 +51,6 @@ harness = false
 
 [[bench]]
 name = "nms_scaling"
-harness = false
-
-[[bench]]
-name = "radon_response"
 harness = false
 
 [[bench]]

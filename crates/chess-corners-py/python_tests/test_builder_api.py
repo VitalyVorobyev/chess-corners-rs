@@ -1,11 +1,10 @@
 """Tests for the ergonomic builder surface on DetectorConfig.
 
 Covers:
-- Preset classmethods: fast(), balanced(), thorough(), chess(), radon(),
-  radon_multiscale() and the deprecated chess_multiscale()
+- Preset classmethods: fast(), balanced(), thorough(), chess()
 - Top-level chainable builders: with_threshold, with_multiscale, with_upscale,
   with_orientation_method, with_merge_radius
-- Strategy-nested builders: with_chess(**kwargs), with_radon(**kwargs)
+- Nested builders: with_chess(**kwargs), with_detection(**kwargs)
 """
 from __future__ import annotations
 
@@ -13,7 +12,7 @@ import pytest
 
 import chess_corners
 
-# The deprecated settings and the Radon detector keep working until 3.0.
+# The deprecated settings keep working until 3.0.
 pytestmark = pytest.mark.filterwarnings("ignore:.* (is|are) deprecated:DeprecationWarning")
 
 
@@ -89,30 +88,6 @@ def test_chess_preset_is_single_scale_chess_strategy():
     cfg = chess_corners.DetectorConfig.chess()
     assert cfg.strategy.kind == "chess"
     assert cfg.multiscale.kind == "single_scale"
-
-
-def test_chess_multiscale_preset_warns_and_is_the_config_its_message_names():
-    with pytest.warns(DeprecationWarning, match=r"use DetectorConfig\.balanced\(\)"):
-        cfg = chess_corners.DetectorConfig.chess_multiscale()
-    assert cfg.to_dict() == {**CHESS, "multiscale": _pyramid(3)}
-    named = chess_corners.DetectorConfig.chess().with_multiscale(
-        chess_corners.MultiscaleConfig.pyramid_default()
-    )
-    assert cfg.to_dict() == named.to_dict()
-
-
-def test_radon_preset_is_single_scale_radon_strategy():
-    cfg = chess_corners.DetectorConfig.radon()
-    assert cfg.strategy.kind == "radon"
-    assert cfg.multiscale.kind == "single_scale"
-    assert cfg.refiner == chess_corners.ImageRefiner.saddle_point()
-
-
-def test_radon_multiscale_preset_is_pyramid_radon_strategy():
-    cfg = chess_corners.DetectorConfig.radon_multiscale()
-    assert cfg.strategy.kind == "radon"
-    assert cfg.to_dict()["multiscale"] == _pyramid(2)
-    assert cfg.refiner == chess_corners.ImageRefiner.saddle_point()
 
 
 # ---------------------------------------------------------------------------
@@ -230,8 +205,7 @@ def test_with_chess_ring_kwarg_sets_ring():
     assert cfg.strategy.chess.ring == chess_corners.ChessRing.BROAD
 
 
-def test_with_chess_nms_radius_kwarg_now_rejected():
-    # nms_radius is a shared detection knob, no longer a chess kwarg.
+def test_with_chess_nms_radius_kwarg_rejected():
     with pytest.raises(TypeError, match="unexpected keyword argument: 'nms_radius'"):
         chess_corners.DetectorConfig.chess().with_chess(nms_radius=4)
 
@@ -253,11 +227,11 @@ def test_with_chess_unknown_kwarg_raises_type_error():
 
 
 # ---------------------------------------------------------------------------
-# with_detection(**kwargs)  — shared NMS / clustering knobs
+# with_detection(**kwargs)  — NMS / clustering knobs
 # ---------------------------------------------------------------------------
 
 
-def test_with_detection_kwargs_set_shared_params():
+def test_with_detection_kwargs_set_the_params():
     cfg = chess_corners.DetectorConfig.chess().with_detection(
         nms_radius=4, min_cluster_size=3
     )
@@ -265,67 +239,6 @@ def test_with_detection_kwargs_set_shared_params():
     assert cfg.detection.min_cluster_size == 3
 
 
-def test_with_detection_applies_to_radon_strategy_too():
-    cfg = chess_corners.DetectorConfig.radon().with_detection(nms_radius=6)
-    assert cfg.strategy.kind == "radon"
-    assert cfg.detection.nms_radius == 6
-
-
 def test_with_detection_unknown_kwarg_raises_type_error():
     with pytest.raises(TypeError, match="unexpected keyword argument: 'bad_key'"):
         chess_corners.DetectorConfig.chess().with_detection(bad_key=1)
-
-
-def test_with_chess_on_radon_config_switches_strategy_and_preserves_threshold():
-    """with_chess on a Radon-strategy config switches strategy to Chess
-    and preserves the top-level threshold unchanged."""
-    radon_cfg = chess_corners.DetectorConfig.radon()
-    original_threshold = radon_cfg.threshold
-
-    chess_cfg = radon_cfg.with_chess(ring=chess_corners.ChessRing.BROAD)
-
-    assert chess_cfg.strategy.kind == "chess"
-    assert chess_cfg.strategy.chess.ring == chess_corners.ChessRing.BROAD
-    # Threshold is preserved (not reset to chess preset defaults).
-    assert abs(chess_cfg.threshold - original_threshold) < 1e-6
-
-
-# ---------------------------------------------------------------------------
-# with_radon(**kwargs)
-# ---------------------------------------------------------------------------
-
-
-def test_with_radon_ray_radius_kwarg():
-    cfg = chess_corners.DetectorConfig.radon().with_radon(ray_radius=6)
-    assert cfg.strategy.radon.ray_radius == 6
-
-
-def test_with_radon_image_upsample_kwarg():
-    cfg = chess_corners.DetectorConfig.radon().with_radon(image_upsample=2)
-    assert cfg.strategy.radon.image_upsample == 2
-
-
-def test_with_radon_unknown_kwarg_raises_type_error():
-    with pytest.raises(TypeError, match="unexpected keyword argument: 'bad_key'"):
-        chess_corners.DetectorConfig.radon().with_radon(bad_key=1)
-
-
-def test_with_radon_refiner_kwarg_rejected():
-    with pytest.raises(TypeError, match="unexpected keyword argument: 'refiner'"):
-        chess_corners.DetectorConfig.radon().with_radon(
-            refiner=chess_corners.ImageRefiner.saddle_point()
-        )
-
-
-def test_refiner_survives_strategy_switches():
-    refiner = chess_corners.ImageRefiner.saddle_point()
-    cfg = chess_corners.DetectorConfig.chess().with_refiner(refiner)
-    assert cfg.with_radon(ray_radius=7).refiner == refiner
-    assert cfg.with_radon().with_chess().refiner == refiner
-
-
-def test_with_radon_on_chess_config_switches_strategy():
-    chess_cfg = chess_corners.DetectorConfig.chess()
-    radon_cfg = chess_cfg.with_radon(ray_radius=7)
-    assert radon_cfg.strategy.kind == "radon"
-    assert radon_cfg.strategy.radon.ray_radius == 7

@@ -1,13 +1,13 @@
 //! Dict-deserialization helpers, shared enums, and JSON utilities.
 
-// `ChessRing` and `PeakFitMode` are deprecated in the facade.
+// `ChessRing` is deprecated in the facade.
 #![allow(deprecated)]
 
 use std::collections::BTreeSet;
 
 use chess_corners::{
-    removed_key_note, ChessRing as RsChessRing, OnRefinerReject as RsOnRefinerReject,
-    OrientationMethod as RsOrientationMethod, PeakFitMode as RsPeakFitMode,
+    removed_setting_note, ChessRing as RsChessRing, OnRefinerReject as RsOnRefinerReject,
+    OrientationMethod as RsOrientationMethod,
 };
 use pyo3::exceptions::{PyOverflowError, PyRuntimeError};
 use pyo3::prelude::*;
@@ -76,6 +76,15 @@ pub(crate) fn accept_dict_or_bare_string<'py>(
     Err(config_error(format!("{path} must be an object or string")))
 }
 
+/// What to tell a user whose config has the removed `name`, a key or an enum
+/// value, under `path`.
+pub(crate) fn removed_note(path: &str, name: &str) -> Option<String> {
+    match path {
+        "config" => removed_setting_note(name),
+        _ => removed_setting_note(&format!("{path}.{name}")),
+    }
+}
+
 pub(crate) fn reject_unknown_keys(
     dict: &Bound<'_, PyDict>,
     allowed: &[&str],
@@ -91,7 +100,7 @@ pub(crate) fn reject_unknown_keys(
     }
     if !unknown.is_empty() {
         unknown.sort();
-        if let Some(note) = unknown.iter().find_map(|key| removed_key_note(key)) {
+        if let Some(note) = unknown.iter().find_map(|key| removed_note(path, key)) {
             return Err(config_error(note));
         }
         return Err(config_error(format!(
@@ -279,10 +288,10 @@ py_enum!(
 );
 
 py_enum!(
-    /// What a ChESS detection does with a corner the image refiner rejects
+    /// What the detector does with a corner the image refiner rejects
     /// or does not converge on. `DROP` *(default)* drops a rejected corner
     /// and keeps a non-converged one at its integer-grid fit;
-    /// `KEEP_CENTER_OF_MASS` gives either the ChESS center-of-mass position.
+    /// `KEEP_CENTER_OF_MASS` gives either the center-of-mass position.
     /// Ignored when no image refiner is set.
     OnRefinerReject,
     RsOnRefinerReject,
@@ -294,16 +303,6 @@ py_enum!(
             KeepCenterOfMass,
             "keep_center_of_mass"
         ),
-    ]
-);
-
-py_enum!(
-    /// Subpixel peak fit of the Radon detector. Deprecated with it.
-    PeakFitMode,
-    RsPeakFitMode,
-    [
-        (Parabolic, "PARABOLIC", Parabolic, "parabolic"),
-        (Gaussian, "GAUSSIAN", Gaussian, "gaussian"),
     ]
 );
 

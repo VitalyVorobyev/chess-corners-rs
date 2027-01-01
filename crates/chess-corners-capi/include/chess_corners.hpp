@@ -90,16 +90,14 @@ private:
 /// saddle-point window in pixels, `1` to `255`, or `0` for its default (`2`);
 /// it has no effect without a refiner.
 ///
-/// `on_refiner_reject` is one of the `CC_ON_REFINER_REJECT_*` tags: what a
-/// ChESS detection does with a corner the image refiner rejects or does not
+/// `on_refiner_reject` is one of the `CC_ON_REFINER_REJECT_*` tags: what the
+/// detector does with a corner the image refiner rejects or does not
 /// converge on. Every preset but `Config::thorough()` selects
 /// `CC_ON_REFINER_REJECT_DROP`.
 ///
 /// Deprecated, because 3.0 fixes them at the values of the presets:
 /// `nms_radius` (2), `min_cluster_size` (2), `merge_radius` (3 px),
-/// `pyramid_levels` (2) and `chess_ring` (canonical). Deprecated with the Radon
-/// detector (see `CC_STRATEGY_RADON`): `ray_radius`, `image_upsample`,
-/// `response_blur_radius` and `peak_fit`.
+/// `pyramid_levels` (2) and `chess_ring` (canonical).
 struct Config {
     cc_strategy_t strategy;
     float threshold;
@@ -111,10 +109,6 @@ struct Config {
     float merge_radius;
     std::uint32_t upscale_factor;
     cc_chess_ring_t chess_ring;
-    std::uint32_t ray_radius;
-    std::uint32_t image_upsample;
-    std::uint32_t response_blur_radius;
-    cc_peak_fit_t peak_fit;
     cc_on_refiner_reject_t on_refiner_reject;
     std::uint32_t pyramid_levels;
     std::uint32_t refiner_radius;
@@ -135,10 +129,6 @@ struct Config {
         out.merge_radius = c.merge_radius;
         out.upscale_factor = c.upscale_factor;
         out.chess_ring = c.chess_ring;
-        out.ray_radius = c.ray_radius;
-        out.image_upsample = c.image_upsample;
-        out.response_blur_radius = c.response_blur_radius;
-        out.peak_fit = c.peak_fit;
         out.on_refiner_reject = c.on_refiner_reject;
         out.pyramid_levels = c.pyramid_levels;
         out.refiner_radius = c.refiner_radius;
@@ -158,10 +148,6 @@ struct Config {
         c.merge_radius = merge_radius;
         c.upscale_factor = upscale_factor;
         c.chess_ring = chess_ring;
-        c.ray_radius = ray_radius;
-        c.image_upsample = image_upsample;
-        c.response_blur_radius = response_blur_radius;
-        c.peak_fit = peak_fit;
         c.on_refiner_reject = on_refiner_reject;
         c.pyramid_levels = pyramid_levels;
         c.refiner_radius = refiner_radius;
@@ -184,31 +170,6 @@ struct Config {
     static Config thorough() noexcept { return from_c(cc_config_thorough()); }
     /// The ChESS detector alone: single-scale, with no image refiner.
     static Config chess() noexcept { return from_c(cc_config_chess()); }
-    /// Three-level coarse-to-fine ChESS preset without an image refiner.
-    [[deprecated(
-        "use Config::balanced(), or Config::fast() for chessboards with squares of 14 px or "
-        "more")]]
-    static Config chess_multiscale() noexcept { return from_c(cc_config_chess_multiscale()); }
-    // The C functions are deprecated too: warn the caller, not every file that
-    // includes this header.
-#if defined(_MSC_VER)
-#pragma warning(push)
-#pragma warning(disable : 4996)
-#elif defined(__GNUC__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
-#endif
-    /// Radon detector. Deprecated, see `CC_STRATEGY_RADON`.
-    [[deprecated("use Config::thorough(); see CC_STRATEGY_RADON")]]
-    static Config radon() noexcept { return from_c(cc_config_radon()); }
-    /// Radon seeded at half resolution. Deprecated, see `CC_STRATEGY_RADON`.
-    [[deprecated("use Config::thorough(); see CC_STRATEGY_RADON")]]
-    static Config radon_multiscale() noexcept { return from_c(cc_config_radon_multiscale()); }
-#if defined(_MSC_VER)
-#pragma warning(pop)
-#elif defined(__GNUC__)
-#pragma GCC diagnostic pop
-#endif
 
 private:
     // Tag used by the default constructor to build an uninitialized aggregate

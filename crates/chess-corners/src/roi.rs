@@ -10,10 +10,10 @@
 
 use core::ops::Range;
 
-use chess_corners_core::{ChessDetector, DenseDetector, RadonDetector, Roi};
+use chess_corners_core::{ChessDetector, Roi};
 
 use crate::multiscale::MIN_SEARCH;
-use crate::{DetectionStrategy, DetectorConfig, ImageRefiner, MultiscaleConfig};
+use crate::{DetectorConfig, ImageRefiner, MultiscaleConfig};
 
 /// Where detection inside an ROI runs and which corners it keeps, in pixels
 /// of the image, as `[x, y]` ranges.
@@ -101,23 +101,9 @@ fn pyramid_levels(size: [usize; 2], cfg: &DetectorConfig) -> u8 {
 fn margin(cfg: &DetectorConfig, step: usize) -> usize {
     // The detector's reach around a peak and its own localizer's radius, in
     // working pixels.
-    let (detector, localizer) = match &cfg.strategy {
-        DetectionStrategy::Chess(_) => {
-            let params = cfg.chess_params();
-            let border = ChessDetector.roi_border(&params);
-            (
-                f64::from(border) + f64::from(params.ring_radius()),
-                f64::from(params.center_of_mass.radius),
-            )
-        }
-        DetectionStrategy::Radon(radon) => {
-            let border = RadonDetector.roi_border(&cfg.radon_detector_params());
-            (
-                f64::from(border) + f64::from(radon.response_blur_radius),
-                1.0,
-            )
-        }
-    };
+    let params = cfg.chess_params();
+    let detector = f64::from(ChessDetector.roi_border(&params)) + f64::from(params.ring_radius());
+    let localizer = f64::from(params.center_of_mass.radius);
     // The image refiner's window and largest move, in input pixels.
     let (refiner, max_offset) = match cfg.refiner {
         Some(ImageRefiner::SaddlePoint(saddle)) => {

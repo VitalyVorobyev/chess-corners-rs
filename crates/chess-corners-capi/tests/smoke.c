@@ -79,27 +79,18 @@ int main(void) {
     }
 
     /* The ChESS preset and a zero-initialised config run no image refiner; the
-     * Radon preset runs the saddle-point one, and an unknown tag is
-     * rejected. */
+     * default runs the saddle-point one, and an unknown tag is rejected. */
     const cc_config zeroed = {0};
-    cc_config radon = cc_config_radon();
-    if (radon.refiner != CC_IMAGE_REFINER_SADDLE_POINT ||
+    cc_config bad_refiner = cc_config_default();
+    if (bad_refiner.refiner != CC_IMAGE_REFINER_SADDLE_POINT ||
         cc_config_chess().refiner != CC_IMAGE_REFINER_NONE ||
         zeroed.refiner != CC_IMAGE_REFINER_NONE) {
         fprintf(stderr, "a preset has the wrong image refiner\n");
         free(img);
         return 9;
     }
-    cc_result radon_out = {NULL, 0};
-    if (cc_detect_u8(img, w, h, &radon, &radon_out) != CC_OK || radon_out.len == 0) {
-        fprintf(stderr, "Radon saddle-point detection failed\n");
-        cc_result_free(&radon_out);
-        free(img);
-        return 9;
-    }
-    cc_result_free(&radon_out);
-    radon.refiner = 99;
-    if (cc_detect_u8(img, w, h, &radon, &ignored) != CC_ERR_INVALID_CONFIG) {
+    bad_refiner.refiner = 99;
+    if (cc_detect_u8(img, w, h, &bad_refiner, &ignored) != CC_ERR_INVALID_CONFIG) {
         fprintf(stderr, "unknown image-refiner tag was not rejected\n");
         free(img);
         return 10;

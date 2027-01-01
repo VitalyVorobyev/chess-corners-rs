@@ -13,15 +13,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* Marks a deprecated function; the compiler warns where it is called. */
-#if defined(_MSC_VER)
-#define CC_DEPRECATED(note) __declspec(deprecated(note))
-#elif defined(__GNUC__)
-#define CC_DEPRECATED(note) __attribute__((deprecated(note)))
-#else
-#define CC_DEPRECATED(note)
-#endif
-
 /**
  * Status returned by fallible entry points.
  *
@@ -48,8 +39,8 @@ typedef enum cc_status {
    */
   CC_ERR_UPSCALE,
   /**
-   * The configuration was invalid (e.g. an enum tag was out of range, a
-   * Radon threshold was above `1`, or `refiner_radius` was above `255`).
+   * The configuration was invalid (e.g. an enum tag was out of range, or
+   * `refiner_radius` was above `255`).
    */
   CC_ERR_INVALID_CONFIG,
   /**
@@ -99,19 +90,9 @@ typedef uint32_t cc_orientation_method_t;
 typedef uint32_t cc_chess_ring_t;
 
 /**
- * Radon subpixel peak-fit tag stored in `cc_config::peak_fit`.
- *
- * Applies to the Radon strategy only; ignored when `strategy` is
- * `CC_STRATEGY_CHESS`. Deprecated with it, see `CC_STRATEGY_RADON`.
- */
-typedef uint32_t cc_peak_fit_t;
-
-/**
- * What a ChESS detection does with a corner the image refiner rejects or
- * does not converge on, stored in `cc_config::on_refiner_reject`.
- *
- * Applies to the ChESS strategy with an image refiner only; ignored
- * otherwise.
+ * What the detector does with a corner the image refiner rejects or does not
+ * converge on, stored in `cc_config::on_refiner_reject`. Ignored without an
+ * image refiner.
  */
 typedef uint32_t cc_on_refiner_reject_t;
 
@@ -125,18 +106,16 @@ typedef uint32_t cc_on_refiner_reject_t;
  * pyramid's minimum level size and refinement radius. A zero-initialised
  * `refiner` is `CC_IMAGE_REFINER_NONE`.
  *
- * Fields that do not apply to the active `strategy` are ignored. A field
- * marked deprecated goes in 3.0; leave it at the value of the preset.
+ * A field marked deprecated goes in 3.0; leave it at the value of the preset.
  */
 typedef struct cc_config {
   /**
-   * One of the `CC_STRATEGY_*` constants.
+   * `CC_STRATEGY_CHESS`.
    */
   cc_strategy_t strategy;
   /**
-   * Acceptance threshold, finite and `>= 0`. ChESS reads it as an
-   * absolute response floor; Radon as a fraction (at most `1`) of the
-   * per-frame maximum.
+   * Acceptance threshold, finite and `>= 0`: an absolute floor on the
+   * response.
    */
   float threshold;
   /**
@@ -180,51 +159,25 @@ typedef struct cc_config {
    */
   uint32_t upscale_factor;
   /**
-   * One of the `CC_CHESS_RING_*` constants. Applies to the ChESS
-   * strategy only. Deprecated, see `cc_chess_ring_t`.
+   * One of the `CC_CHESS_RING_*` constants. Deprecated, see `cc_chess_ring_t`.
    */
   cc_chess_ring_t chess_ring;
   /**
-   * Radon ray half-length in working-resolution pixels (ray has
-   * `2·ray_radius + 1` samples). Applies to the Radon strategy only;
-   * ignored for ChESS. Clamped to at least `1` by the core detector.
-   * Deprecated, see `CC_STRATEGY_RADON`.
-   */
-  uint32_t ray_radius;
-  /**
-   * Radon image-level supersampling factor applied before ray
-   * integration (`1` or `2`). Applies to the Radon strategy only;
-   * ignored for ChESS. Values `≥ 3` are clamped to `2`. Deprecated, see
-   * `CC_STRATEGY_RADON`.
-   */
-  uint32_t image_upsample;
-  /**
-   * Half-size of the box blur applied to the Radon response map (`0`
-   * disables it). Applies to the Radon strategy only; ignored for ChESS.
-   * Deprecated, see `CC_STRATEGY_RADON`.
-   */
-  uint32_t response_blur_radius;
-  /**
-   * One of the `CC_PEAK_FIT_*` constants. Applies to the Radon strategy
-   * only; ignored for ChESS. Deprecated, see `CC_STRATEGY_RADON`.
-   */
-  cc_peak_fit_t peak_fit;
-  /**
    * One of the `CC_ON_REFINER_REJECT_*` constants (any other value is
-   * `CC_ERR_INVALID_CONFIG`): what a ChESS detection does with a corner
-   * the image refiner rejects or does not converge on. Applies to the
-   * ChESS strategy with an image refiner only. Every preset but
+   * `CC_ERR_INVALID_CONFIG`): what the detector does with a corner the
+   * image refiner rejects or does not converge on. Ignored without an image
+   * refiner. Every preset but
    * `cc_config_thorough()` and a zero-initialised config select
    * `CC_ON_REFINER_REJECT_DROP`.
    */
   cc_on_refiner_reject_t on_refiner_reject;
   /**
    * Number of pyramid levels, the full-resolution image included. It has no
-   * effect until `multiscale` is non-zero. Then it is `2` to `255`, or `0` for the strategy's
-   * preset (three for ChESS, two for Radon). Each level halves the
-   * resolution, and detection starts on the smallest; levels whose shorter
-   * side would fall below 128 px are left out. `1` and values above `255`
-   * are `CC_ERR_INVALID_CONFIG`. Deprecated: 3.0 fixes it at 2.
+   * effect until `multiscale` is non-zero. Then it is `2` to `255`, or `0`
+   * for three. Each level halves the resolution, and detection starts on the
+   * smallest; levels whose shorter side would fall below 128 px are left
+   * out. `1` and values above `255` are `CC_ERR_INVALID_CONFIG`.
+   * Deprecated: 3.0 fixes it at 2.
    */
   uint32_t pyramid_levels;
   /**
@@ -310,13 +263,6 @@ typedef struct cc_result {
 #define CC_STRATEGY_CHESS 0
 
 /**
- * Whole-image Radon detector. Deprecated: use `cc_config_thorough()`;
- * <https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#213-replacing-the-radon-detector>
- * says what to set for small squares.
- */
-#define CC_STRATEGY_RADON 1
-
-/**
  * No image refiner (the zero-initialised value).
  */
 #define CC_IMAGE_REFINER_NONE 0
@@ -324,9 +270,7 @@ typedef struct cc_result {
 /**
  * Saddle-point refiner. It replaces the center of mass, starts
  * from the integer peak and drops a corner it rejects (unless
- * `cc_config::on_refiner_reject` keeps it). Under the deprecated
- * `CC_STRATEGY_RADON` it starts from the peak fit, and a corner whose refinement does not
- * converge keeps its peak-fit position.
+ * `cc_config::on_refiner_reject` keeps it).
  */
 #define CC_IMAGE_REFINER_SADDLE_POINT 1
 
@@ -365,19 +309,9 @@ typedef struct cc_result {
 #define CC_ON_REFINER_REJECT_DROP 0
 
 /**
- * Give either corner the ChESS center-of-mass position.
+ * Give either corner the center-of-mass position.
  */
 #define CC_ON_REFINER_REJECT_KEEP_CENTER_OF_MASS 1
-
-/**
- * Parabolic fit on the raw response values.
- */
-#define CC_PEAK_FIT_PARABOLIC 0
-
-/**
- * Parabolic fit on `log(response)` (Gaussian peak). The Radon default.
- */
-#define CC_PEAK_FIT_GAUSSIAN 1
 
 #ifdef __cplusplus
 extern "C" {
@@ -415,30 +349,6 @@ struct cc_config cc_config_thorough(void);
  * The ChESS detector alone: single-scale, with no image refiner.
  */
 struct cc_config cc_config_chess(void);
-
-/**
- * Three-level coarse-to-fine ChESS preset without an image refiner.
- *
- * Deprecated: use `cc_config_balanced()`, or `cc_config_fast()` for
- * chessboards with squares of 14 px or more.
- */
-struct cc_config cc_config_chess_multiscale(void);
-
-/**
- * Radon detector.
- *
- * Deprecated: use `cc_config_thorough()`, see `CC_STRATEGY_RADON`.
- */
-CC_DEPRECATED("use cc_config_thorough(); see CC_STRATEGY_RADON")
-struct cc_config cc_config_radon(void);
-
-/**
- * Radon seeded at half resolution.
- *
- * Deprecated: use `cc_config_thorough()`, see `CC_STRATEGY_RADON`.
- */
-CC_DEPRECATED("use cc_config_thorough(); see CC_STRATEGY_RADON")
-struct cc_config cc_config_radon_multiscale(void);
 
 /**
  * Detect corners in an 8-bit, row-major grayscale image without padding
@@ -504,8 +414,7 @@ enum cc_status cc_detector_detect_u8(struct cc_detector *detector,
  * `cc_detector_detect_u8` inside a rectangle of the image only.
  *
  * Returns the corners with `x0 <= x < x1` and `y0 <= y < y1` that the whole
- * image gives, in full-image coordinates. With Radon a few can differ; the
- * section on regions of interest in the book lists the limits. The part of
+ * image gives, in full-image coordinates. The part of
  * the rectangle outside the image is ignored. An empty one (`x0 >= x1` or
  * `y0 >= y1`) is `CC_ERR_INVALID_ROI`.
  *

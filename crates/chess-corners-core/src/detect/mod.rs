@@ -1,23 +1,9 @@
-//! Feature-detection pipelines.
-//!
-//! Two independent detector families share a common output type:
-//!
-//! - [`chess`] — the ChESS (Chess-board Extraction by Subtraction and
-//!   Summation) detector: 16-sample ring kernel, NMS, cluster filtering,
-//!   pluggable subpixel refinement.
-//! - [`radon`] — the Duda-Frese (2018) localized Radon detector:
-//!   integral-image (SAT) ray sums, peak detection, Gaussian peak fit.
-//!
-//! Both families produce the same [`Corner`] / [`CornerDescriptor`]
-//! values, then go through the orthogonal subpixel-refinement and
-//! orientation-fit stages defined in [`crate::refine`] and
-//! [`crate::orientation`].
+//! Corner detection: the [`chess`] detector, the merging of duplicates, and
+//! the corner types. Subpixel refinement and the orientation fit are stages of
+//! their own, in [`crate::refine`] and [`crate::orientation`].
 
 pub mod chess;
-pub mod dense;
 mod merge;
-mod neighbors;
-pub mod radon;
 
 pub use chess::detect::{
     detect_corners_from_response, detect_corners_from_response_with_refiner,
@@ -25,7 +11,6 @@ pub use chess::detect::{
     refine_corners_on_image_with_fallback,
 };
 pub use merge::merge_corners_simple;
-pub(crate) use neighbors::{count_positive_neighbors, is_local_max};
 
 /// A detected corner candidate (subpixel position with raw response strength).
 #[derive(Clone, Debug)]
@@ -55,62 +40,12 @@ impl Corner {
 
     /// Whether a refiner ran on this corner but did not place it: it rejected
     /// the corner or did not converge. The corner then sits at the position
-    /// of the fallback refiner, at its Radon peak fit, or at the saddle-point
-    /// fit around the detected pixel, which are less accurate.
+    /// of the fallback refiner, or at the saddle-point fit around the detected
+    /// pixel, which are less accurate.
     #[doc(hidden)]
     #[inline]
     pub fn at_fallback_position(&self) -> bool {
         self.at_fallback
-    }
-}
-
-/// How many candidates a peak search dropped, by reason. A candidate is a
-/// local maximum of the response above the acceptance threshold.
-#[doc(hidden)]
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-#[non_exhaustive]
-pub struct PeakRejects {
-    /// The strongest value of the searched response, at least 0.
-    pub strongest_response: f32,
-    /// Fewer than `min_cluster_size` neighbours have a positive response.
-    pub isolated: usize,
-    /// The image around a Radon peak is not a saddle. Always 0 for ChESS.
-    pub not_saddle: usize,
-}
-
-impl PeakRejects {
-    /// Nothing dropped yet from the search of `response`.
-    pub(crate) fn of_response(response: &[f32]) -> Self {
-        Self {
-            strongest_response: response.iter().copied().fold(0.0, f32::max),
-            ..Self::default()
-        }
-    }
-}
-
-/// Where a peak search reports the candidates it drops. A search without a
-/// report uses `()`, which compiles to nothing.
-pub(crate) trait RejectSink: Default + Send {
-    fn isolated(&mut self) {}
-    fn not_saddle(&mut self) {}
-    /// Add what another row of the same search dropped.
-    #[cfg(feature = "rayon")]
-    fn absorb(&mut self, _other: Self) {}
-}
-
-impl RejectSink for () {}
-
-impl RejectSink for PeakRejects {
-    fn isolated(&mut self) {
-        self.isolated += 1;
-    }
-    fn not_saddle(&mut self) {
-        self.not_saddle += 1;
-    }
-    #[cfg(feature = "rayon")]
-    fn absorb(&mut self, other: Self) {
-        self.isolated += other.isolated;
-        self.not_saddle += other.not_saddle;
     }
 }
 
@@ -193,8 +128,8 @@ pub struct CornerDescriptor {
     /// Subpixel y position in full-resolution image pixels.
     pub y: f32,
 
-    /// Raw, **unnormalized** detector response at the detected peak. For
-    /// the ChESS path this is `R = SR − DR − 16·MR`
+    /// Raw, **unnormalized** detector response at the detected peak,
+    /// `R = SR − DR − 16·MR`
     /// (see [`chess_response_u8`](crate::chess_response_u8)). Units are 8-bit
     /// pixel sums; data-dependent. Do not interpret it as a probability,
     /// a contrast, or a normalized strength.

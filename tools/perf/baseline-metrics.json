@@ -94,26 +94,6 @@
       }
     },
     {
-      "id": "radon_response/640x480_up1",
-      "median_ns": 1735544.3,
-      "throughput": {
-        "kind": "elements",
-        "count": 307200,
-        "per_second": 177004992.1,
-        "unit": "elem/s"
-      }
-    },
-    {
-      "id": "radon_response/1280x720_up1",
-      "median_ns": 7107145.9,
-      "throughput": {
-        "kind": "elements",
-        "count": 921600,
-        "per_second": 129672306.5,
-        "unit": "elem/s"
-      }
-    },
-    {
       "id": "pyramid_builders/box_image_pyramid/reuse_buffers/640x480",
       "median_ns": 7493.8,
       "throughput": {

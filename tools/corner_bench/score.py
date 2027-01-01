@@ -58,8 +58,7 @@ def sensitivity_table(captures: list[dict], scale: int, names: list[str], out: P
     for order in (0, 1, 3):
         variants[f"cameras alone, correction of degree {order}"] = {"use_pattern": False, "refs": rebuilt(order=order)}
     for n in R.LOCALIZERS:
-        rest = [m for m in R.LOCALIZERS if m != n]
-        variants[f"cameras alone, poses without {n}"] = {"use_pattern": False, "refs": rebuilt(localizers=rest)}
+        variants[f"cameras alone, poses from {n}"] = {"use_pattern": False, "refs": rebuilt(localizers=[n])}
     lines = ["| reference | " + " | ".join(names) + " |", "|---|" + "---|" * len(names)]
     for title, kw in variants.items():
         cell = C.load_cell(captures, scale, names, out, **kw)

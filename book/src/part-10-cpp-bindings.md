@@ -273,18 +273,12 @@ These fields stay:
 
 These are deprecated and go in 3.0; the header says so at each. Leave them at the
 values of the preset:
+`nms_radius`, `min_cluster_size`, `merge_radius`, `pyramid_levels` (`2` to `255`, or
+`0` for three levels) and `chess_ring`.
 
-- `nms_radius`, `min_cluster_size`, `merge_radius`, `pyramid_levels` (`2` to `255`, or
-  `0` for three levels) and `chess_ring`, which 3.0 fixes.
-- `CC_STRATEGY_RADON` with `ray_radius`, `image_upsample`, `response_blur_radius` and
-  `peak_fit`; see
-  [Replacing the Radon detector](part-02-using-the-detector.md#213-replacing-the-radon-detector).
-  The compiler warns where `cc_config_radon()` or `Config::radon()` is called.
-
-Fields that do not apply are ignored: those of the other `strategy`,
-`pyramid_levels` while `multiscale` is `0`, and `refiner_radius` while
-`refiner` is `CC_IMAGE_REFINER_NONE`. So it is safe to start from any preset
-and set only what you need.
+Fields that do not apply are ignored: `pyramid_levels` while `multiscale` is `0`, and
+`refiner_radius` while `refiner` is `CC_IMAGE_REFINER_NONE`. So it is safe to start from
+any preset and set only what you need.
 
 **Upscaling and validation.** `upscale_factor` is `0` to disable
 upscaling (the explicit off-state), or `2`/`3`/`4` to bilinearly upscale

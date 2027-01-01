@@ -14,10 +14,10 @@ One breaking release that makes the library smaller. No date.
 [benchmark on real images](reference/real-benchmark.md) decided which settings.
 
 - **Config.** From 24 settings to 6. What never won becomes a constant.
-- **Detector.** ChESS is the only one; the Radon detector goes.
+- **Detector.** ChESS is the only one; the Radon detector is removed.
 - **Corner.** Position, response, axes and their `fit_std_error`. The position covariance,
   its settings and the noise estimate are removed.
-- **Leftovers.** Everything deprecated in 2.x (`API-17`), features that do nothing,
+- **Leftovers.** The deprecated settings (`API-17`), features that do nothing,
   and the parts of core that only the facade uses.
 
 ## Later

@@ -140,19 +140,15 @@ gives their sizes); the last ranks them:
 
 | Localizer | Corner-local error, RMS per axis | Error over SaddlePoint, blurred corners included |
 |-----------|---------------------------------:|-------------------------------------------------:|
-| Radon + `ImageRefiner::SaddlePoint` | 0.038 px | — |
 | `SaddlePoint`                       | 0.040 px | — |
 | `cv2.cornerSubPix`, 11×11 window    | 0.045 px | +0.16 px |
-| Radon peak fit                      | 0.056 px | — |
 | `CenterOfMass`                      | 0.103 px | +0.07 px |
 
-The first column covers the corners every localizer finds, about 70%
-of the board corners; the Radon detector misses the most blurred ones.
-The second adds them for the ChESS refiners and `cornerSubPix` (error
-over SaddlePoint, \\(\sqrt{\text{rms}^2 - \text{rms}_{SP}^2}\\) per
-axis). The synthetic ranking holds on real data. This is one dataset, one camera type and
-one target; treat the sizes as indicative and the ordering as the
-finding.
+The first column covers about 70% of the board corners, without the most
+blurred ones. The second includes those (error over SaddlePoint,
+\\(\sqrt{\text{rms}^2 - \text{rms}_{SP}^2}\\) per axis). The synthetic ranking
+holds on real data. This is one dataset, one camera type and one target;
+treat the sizes as indicative and the ordering as the finding.
 
 ## 9.7 Throughput vs accuracy
 
@@ -242,26 +238,11 @@ has the stage times of each configuration.
 - `simd` needs nightly Rust and is not a general speedup: on Apple Silicon a
   frame takes about 10% longer with it. Measure it on your target first.
 
-### 9.8.1 How the deprecated Radon pipeline uses threads
-
-With the `rayon` feature:
-
-1. **The 2× upsampling and the response** run row-parallel.
-2. **The four cumulative sums** are built in parallel with each other, each on
-   one thread.
-3. **The box blur, suppression and the peak fit** run row-parallel, with the
-   results concatenated in row order, so the output is deterministic.
-
-`merge_corners_simple` hashes candidates by grid cell, with cells the size of
-the merge radius. Its time is close to linear in the number of candidates and
-its memory does not depend on the image size, which matters where Radon emits
-thousands of candidates.
-
 The test `crates/chess-corners/tests/level_contract.rs` bounds recall,
 RMS subpixel error and false corners on boards with exactly known
-corners, for ChESS at half, full and double resolution and for the
-Radon presets, and checks the three test images against their reference
-corners, so a change that costs accuracy fails at `cargo test`.
+corners, at half, full and double resolution, and checks the three test
+images against their reference corners, so a change that costs accuracy
+fails at `cargo test`.
 
 ## 9.9 Comparison with OpenCV
 
@@ -295,12 +276,10 @@ On the same dataset `findChessboardCornersSB` takes ~115 ms per frame, about
 Build with the `tracing` feature to emit JSON spans for each pipeline
 step. Named spans:
 
-- `single_scale` — single-scale path body.
 - `coarse_detect` — response computation + candidate extraction.
 - `refine` — per-seed refinement (carries `seeds` count).
 - `merge` — cross-level duplicate suppression.
 - `build_pyramid` — pyramid construction.
-- `radon_detect` — Radon path only.
 
 Capture traces via the CLI's `--json-trace` flag: one JSON object per
 line, with each span's busy time on its close event.
@@ -350,15 +329,14 @@ python3 tools/render_level_timings.py levels.json
 
 # Criterion benchmarks (default features); the
 # *_pipeline benches time the whole detector on the three test images
-cargo bench -p chess-corners        --bench radon_pipeline
 cargo bench -p chess-corners        --bench chess_pipeline
 cargo bench -p chess-corners        --bench levels
 cargo bench -p chess-corners-core   --bench refiners
-cargo bench -p chess-corners-core   --bench radon_response
+cargo bench -p chess-corners-core   --bench chess_response
 
 # Same benches under SIMD + rayon
-cargo bench -p chess-corners        --bench radon_pipeline --features rayon,simd
-cargo bench -p chess-corners-core   --bench radon_response --features rayon,simd
+cargo bench -p chess-corners        --bench chess_pipeline --features rayon,simd
+cargo bench -p chess-corners-core   --bench chess_response --features rayon,simd
 
 # Save a baseline before optimizing, then re-run with --baseline <name>
 cargo bench --workspace -- --save-baseline before
@@ -367,7 +345,6 @@ cargo bench --workspace -- --baseline before
 # Flamegraph / samply harness for hot-path profiling.
 # Outputs under testdata/out/profiles/.
 tools/profile.sh chess  testimages/large.png
-tools/profile.sh radon  testimages/large.png
 tools/profile.sh refiner saddle  testimages/mid.png
 tools/profile.sh samply chess testimages/large.png
 ```

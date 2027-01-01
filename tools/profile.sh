@@ -5,9 +5,8 @@
 #
 # Usage:
 #   tools/profile.sh chess <image>           # ChESS multiscale
-#   tools/profile.sh radon <image>           # whole-image Radon
 #   tools/profile.sh refiner <kind> <image>  # ChESS multiscale + refiner
-#   tools/profile.sh samply <chess|radon> <image>  # samply variant (UI)
+#   tools/profile.sh samply <image>          # samply variant (UI)
 #
 #   tools/profile.sh -h
 #
@@ -24,7 +23,7 @@ OUT_DIR="$ROOT/testdata/out/profiles"
 mkdir -p "$OUT_DIR"
 
 usage() {
-    sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 die() {
@@ -97,16 +96,16 @@ case "$cmd" in
     -h|--help|help)
         usage
         ;;
-    chess|radon)
+    chess)
         image="${1:-}"
         require_image "$image"
         label="${cmd}-$(basename "$image" .png)"
         case "$(choose_profiler)" in
             flamegraph)
-                run_flamegraph "$label" --mode "$cmd" --image "$image" --iters 200
+                run_flamegraph "$label" --image "$image" --iters 200
                 ;;
             samply)
-                run_samply "$label" --mode "$cmd" --image "$image" --iters 200
+                run_samply "$label" --image "$image" --iters 200
                 ;;
         esac
         ;;
@@ -118,20 +117,18 @@ case "$cmd" in
         label="refiner-${kind}-$(basename "$image" .png)"
         case "$(choose_profiler)" in
             flamegraph)
-                run_flamegraph "$label" --mode chess --refiner "$kind" --image "$image" --iters 200
+                run_flamegraph "$label" --refiner "$kind" --image "$image" --iters 200
                 ;;
             samply)
-                run_samply "$label" --mode chess --refiner "$kind" --image "$image" --iters 200
+                run_samply "$label" --refiner "$kind" --image "$image" --iters 200
                 ;;
         esac
         ;;
     samply)
-        sub="${1:-}"
-        image="${2:-}"
-        [[ "$sub" == "chess" || "$sub" == "radon" ]] || die "samply expects <chess|radon> <image>"
+        image="${1:-}"
         require_image "$image"
-        label="samply-${sub}-$(basename "$image" .png)"
-        run_samply "$label" --mode "$sub" --image "$image" --iters 200
+        label="samply-$(basename "$image" .png)"
+        run_samply "$label" --image "$image" --iters 200
         ;;
     *)
         usage

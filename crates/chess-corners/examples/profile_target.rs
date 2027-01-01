@@ -12,13 +12,12 @@
 //! Usage:
 //!
 //! ```sh
-//! profile_target --mode <chess|radon> \
-//!                [--refiner <none|saddle>] \
+//! profile_target [--refiner <none|saddle>] \
 //!                --image <path> \
 //!                [--iters N]
 //! ```
 
-// It profiles the deprecated Radon detector and three-level pyramid.
+// It profiles the deprecated three-level pyramid.
 #![allow(deprecated)]
 
 use chess_corners::{Detector, DetectorConfig, ImageRefiner, MultiscaleConfig};
@@ -28,26 +27,11 @@ use std::error::Error;
 use std::path::PathBuf;
 use std::time::Instant;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Mode {
-    Chess,
-    Radon,
-}
-
-/// Image refiner: `None` keeps the detector's own localizer (ChESS center
-/// of mass, Radon peak fit).
+/// Image refiner: `None` keeps the center of mass of the response.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum RefinerSel {
     None,
     Saddle,
-}
-
-fn parse_mode(s: &str) -> Result<Mode, String> {
-    match s {
-        "chess" => Ok(Mode::Chess),
-        "radon" => Ok(Mode::Radon),
-        other => Err(format!("unknown mode '{other}' (expected chess|radon)")),
-    }
 }
 
 fn parse_refiner(s: &str) -> Result<RefinerSel, String> {
@@ -59,14 +43,12 @@ fn parse_refiner(s: &str) -> Result<RefinerSel, String> {
 }
 
 struct Args {
-    mode: Mode,
     refiner: RefinerSel,
     image: PathBuf,
     iters: u32,
 }
 
 fn parse_args() -> Result<Args, Box<dyn Error>> {
-    let mut mode = None;
     let mut refiner = RefinerSel::None;
     let mut image = None;
     let mut iters: u32 = 200;
@@ -74,10 +56,6 @@ fn parse_args() -> Result<Args, Box<dyn Error>> {
     let mut argv = env::args().skip(1);
     while let Some(arg) = argv.next() {
         match arg.as_str() {
-            "--mode" => {
-                let v = argv.next().ok_or("--mode requires a value")?;
-                mode = Some(parse_mode(&v)?);
-            }
             "--refiner" => {
                 let v = argv.next().ok_or("--refiner requires a value")?;
                 refiner = parse_refiner(&v)?;
@@ -91,19 +69,15 @@ fn parse_args() -> Result<Args, Box<dyn Error>> {
                 iters = v.parse()?;
             }
             "--help" | "-h" => {
-                println!(
-                    "profile_target --mode <chess|radon> [--refiner <none|saddle>] --image <path> [--iters N]"
-                );
+                println!("profile_target [--refiner <none|saddle>] --image <path> [--iters N]");
                 std::process::exit(0);
             }
             other => return Err(format!("unknown flag '{other}'").into()),
         }
     }
 
-    let mode = mode.ok_or("--mode is required")?;
     let image = image.ok_or("--image is required")?;
     Ok(Args {
-        mode,
         refiner,
         image,
         iters,
@@ -116,10 +90,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let (w, h) = (img.width(), img.height());
     let data = img.into_raw();
 
-    let cfg = match args.mode {
-        Mode::Chess => DetectorConfig::chess().with_multiscale(MultiscaleConfig::pyramid_default()),
-        Mode::Radon => DetectorConfig::radon(),
-    };
+    let cfg = DetectorConfig::chess().with_multiscale(MultiscaleConfig::pyramid_default());
     let cfg = match args.refiner {
         RefinerSel::None => cfg.without_refiner(),
         RefinerSel::Saddle => cfg.with_refiner(ImageRefiner::saddle_point()),
@@ -129,11 +100,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     // Warm up: pages, caches, and any one-time allocations.
     let warm = detector.detect_u8(&data, w, h).unwrap();
     println!(
-        "warm: {} corners in {}x{} ({:?} mode, refiner={:?})",
+        "warm: {} corners in {}x{} (refiner={:?})",
         warm.len(),
         w,
         h,
-        as_str_mode(args.mode),
         as_str_refiner(args.refiner),
     );
 
@@ -150,13 +120,6 @@ fn main() -> Result<(), Box<dyn Error>> {
         args.iters, per_iter_ms, total
     );
     Ok(())
-}
-
-fn as_str_mode(m: Mode) -> &'static str {
-    match m {
-        Mode::Chess => "chess",
-        Mode::Radon => "radon",
-    }
 }
 
 fn as_str_refiner(r: RefinerSel) -> &'static str {

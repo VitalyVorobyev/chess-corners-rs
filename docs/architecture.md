@@ -26,9 +26,8 @@ chess-corners-py   chess-corners-wasm   chess-corners-capi      unpublished; eac
 
 | From | To | Place |
 |---|---|---|
-| strategy | detector type, core params, border and ring | `dispatch_strategy` in `chess-corners/src/multiscale.rs` |
-| `refiner` | core refiner | `core_image_refiner`, same file |
-| other fields | `ChessParams`, `RadonDetectorParams` | `chess_params()` and `radon_detector_params()` in `config/detection.rs` |
+| the detector's fields | `ChessParams` | `chess_params()` in `config/detection.rs` |
+| `refiner`, `on_refiner_reject`, `merge_radius` | core refiners and the merge radius | `Settings` in `chess-corners/src/multiscale.rs` |
 | any field | range check | `DetectorConfig::validate`, called by `Detector::new` and `set_config` |
 
 A new field goes through these, then into Python (with its `.pyi`), WASM, C (`cc_config`),
@@ -43,9 +42,9 @@ the C++ header and the JSON schema.
 |---|---|---|
 | 1. Upscale, optional | `upscale.rs` | input |
 | 2. Pyramid, optional | `box-image-pyramid/src/pyramid.rs` | working image |
-| 3. Response | `detect/chess/response.rs`, `detect/radon/response.rs` | working image or a level |
-| 4. Threshold, suppression, cluster size; Radon adds a saddle test | `detect/{chess,radon}/detect.rs` | response map |
-| 5. The detector's own localizer | `refine/center_of_mass.rs`; the peak fit in `detect/radon/` | response map |
+| 3. Response | `detect/chess/response.rs` | working image or a level |
+| 4. Threshold, suppression, cluster size | `detect/chess/detect.rs` | response map |
+| 5. The detector's own localizer | `refine/center_of_mass.rs` | response map |
 | 6. Image refiner, optional | `refine/saddle_point.rs` | **input** |
 | 7. Merge duplicates | `detect/merge.rs` | corner positions |
 | 8. Axes and descriptor | `orientation/` | working image |
@@ -61,10 +60,8 @@ What the code does not make obvious:
 - `Detector::diagnostics()` runs this same pipeline and counts what each stage drops.
   A stage that drops corners adds its count to `SearchReport`; `tests/diagnostics.rs`
   checks that the counts add up to the number of corners.
-- A corner that SaddlePoint rejects is dropped with ChESS, unless `on_reject` keeps the
-  center of mass. Radon always keeps its peak fit.
-- The Radon threshold is a fraction of the strongest peak. Windows are searched
-  separately, so `retain_frame_peaks` applies it again over all of them.
+- A corner that SaddlePoint rejects is dropped, unless `on_refiner_reject` keeps the
+  center of mass.
 - DiskFit solves twice, on a disk of 5.5 px and on one of 8 px. It keeps the second result
   unless the residual shows that the larger disk reaches other corners.
 - `detect_u8_roi` runs all stages on a crop with a margin that covers what they read
@@ -88,12 +85,8 @@ a corner on a canvas whose origin is the edge of the first pixel, add 0.5.
 |---|---|
 | Results, `merge_radius`, SaddlePoint radius and `max_offset` | input pixels |
 | ChESS ring and suppression radii, pyramid `min_size` and `refinement_radius` | working image or level |
-| Radon radii | working image or level, times `image_upsample` |
 
-The Radon detector is deprecated.
-
-Two consequences. `upscale` halves the ring's footprint on the board but not the refiner
-window's. And Radon has a second, internal upsampling, independent of `upscale`.
+So `upscale` halves the ring's footprint on the board but not the refiner window's.
 
 ## Tests and benches by stage
 
@@ -101,11 +94,10 @@ window's. And Radon has a second, internal upsampling, independent of `upscale`.
 |---|---|---|
 | Pyramid | `box-image-pyramid`: `pyramid_perf` | unit tests in the crate |
 | ChESS response, suppression | core: `chess_response`, `nms_scaling` | unit tests in `response.rs` |
-| Radon response | core: `radon_response` | `tests/radon_pipeline.rs` |
 | Localizers | core: `refiners` | `tests/on_refiner_reject.rs` |
 | Orientation | core: `descriptor_fit` | `tests/orientation_slot_parity.rs` |
-| Upscale | facade: `upscale` | `tests/upscale_pipeline.rs` |
-| Whole frame | facade: `levels`, `chess_pipeline`, `radon_pipeline` | `tests/level_contract.rs`, `snapshot_regression.rs`, `determinism.rs` |
+| Upscale | facade: `levels` (`thorough`) | `tests/upscale_pipeline.rs` |
+| Whole frame | facade: `levels`, `chess_pipeline` | `tests/level_contract.rs`, `snapshot_regression.rs`, `determinism.rs` |
 
 `level_contract.rs` is the accuracy gate: recall, RMS error and false corners of each level
 on boards with exactly known corners.

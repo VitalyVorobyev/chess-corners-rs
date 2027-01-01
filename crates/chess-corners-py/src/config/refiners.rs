@@ -244,13 +244,10 @@ impl SaddlePointConfig {
 // ---------------------------------------------------------------------------
 
 /// Subpixel refinement of each corner on the input image, replacing the
-/// detector's own localizer. An immutable value: build one with
+/// center of mass. An immutable value: build one with
 /// `ImageRefiner.saddle_point(cfg=None)`.
 ///
-/// On the ChESS detector it replaces the center of mass, starts from the
-/// integer peak and drops corners it rejects. On the Radon detector it
-/// starts from the peak fit and keeps the peak fit where it does not
-/// converge.
+/// It starts from the integer peak and drops corners it rejects.
 #[pyclass(module = "chess_corners", frozen, eq, from_py_object)]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ImageRefiner {

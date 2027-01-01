@@ -1,17 +1,14 @@
 //! What each speed/accuracy level promises, checked on boards with exactly
 //! known corners: the smallest cell it handles, its localization error, how
 //! many false corners it reports, and that a slower level finds at least the
-//! corners of a faster one. Radon has its own, smaller guard. The images in
-//! `testimages/` are checked against the reference corners of their boards.
+//! corners of a faster one. The images in `testimages/` are checked against the
+//! reference corners of their boards.
 //!
 //! The bounds are this test's own measured values plus the margin stated at
 //! each constant, wide enough for numerically different but equivalent code
 //! (SIMD, `rayon`) and too narrow for a loss of accuracy. To see the measured
 //! values, run with `-- --nocapture`. `examples/levels_report.rs` measures the
 //! same configurations on a finer matrix, with their run times.
-
-// It guards the deprecated Radon presets too.
-#![allow(deprecated)]
 
 use std::sync::OnceLock;
 
@@ -262,37 +259,6 @@ fn levels_limit_false_corners_on_texture() {
         let rate = count as f64 / megapixels;
         eprintln!("{name}: {rate:.0} false corners per megapixel");
         assert!(rate <= max, "{name}: {rate:.0} false corners per megapixel");
-    }
-}
-
-/// The Radon presets, at a small and a larger cell. Margins as for the
-/// levels; the blurred single-scale row also reports false corners along the
-/// edges of the larger cells (0.022 per true corner).
-#[test]
-fn radon_presets_keep_their_accuracy() {
-    let cases = score_boards(
-        [DetectorConfig::radon(), DetectorConfig::radon_multiscale()],
-        &[SHARP, BLURRED],
-        &[8, 16],
-    );
-    let contracts = [
-        (
-            "radon",
-            [
-                bounds(&SHARP, 0.99, 0.0175, 0.005),
-                bounds(&BLURRED, 0.99, 0.0392, 0.027),
-            ],
-        ),
-        (
-            "radon_multiscale",
-            [
-                bounds(&SHARP, 0.99, 0.0175, 0.005),
-                bounds(&BLURRED, 0.99, 0.0392, 0.0062),
-            ],
-        ),
-    ];
-    for (i, (name, bounds)) in contracts.into_iter().enumerate() {
-        check(name, &cases, i, 8, &bounds);
     }
 }
 

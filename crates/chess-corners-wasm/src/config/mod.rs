@@ -5,10 +5,10 @@
 //!
 //! Each wrapper stores its inner Rust value in a shared
 //! `Rc<RefCell<T>>` cell, and compound wrappers (`DetectorConfig`,
-//! `DetectionStrategy`, `ChessConfig`, `RadonConfig`,
-//! `MultiscaleConfig`) hold `Rc` handles to their children's cells. A
-//! getter returns a wrapper backed by the same cell as the parent,
-//! so chained mutation propagates without a round-trip:
+//! `DetectionStrategy`, `ChessConfig`, `MultiscaleConfig`) hold `Rc`
+//! handles to their children's cells. A getter returns a wrapper backed
+//! by the same cell as the parent, so chained mutation propagates
+//! without a round-trip:
 //!
 //! ```js
 //! const cfg = DetectorConfig.fast();
@@ -23,17 +23,6 @@
 //! observes the previous cell — matching natural attribute-
 //! reassignment semantics in JS.
 //!
-//! ## Strategy discriminants
-//!
-//! [`DetectionStrategy`] is a tagged wrapper carrying both a
-//! [`ChessConfig`] and a [`RadonConfig`] cell plus an internal
-//! `kind` discriminant. Only the cell matching the active `kind` is
-//! snapshotted into the Rust `RsDetectionStrategy`. Field edits to
-//! the *inactive* variant are kept in their cell and become visible
-//! again as soon as the discriminant flips back — this mirrors what
-//! a JS developer expects when they pre-populate both branches
-//! before choosing one.
-//!
 //! Single-threaded `Rc<RefCell<T>>` is sound on
 //! `wasm32-unknown-unknown`; wasm-bindgen modules are not shared
 //! across worker threads.
@@ -44,7 +33,7 @@
 //! These wrappers add the JS-facing attribute layer in the WASM
 //! crate only.
 
-// The bindings offer the Radon detector and the deprecated settings until 3.0.
+// The bindings offer the deprecated settings until 3.0.
 #![allow(deprecated)]
 
 use std::cell::RefCell;
@@ -52,7 +41,7 @@ use std::rc::Rc;
 
 use chess_corners::{
     ChessRing as RsChessRing, OnRefinerReject as RsOnRefinerReject,
-    OrientationMethod as RsOrientationMethod, PeakFitMode as RsPeakFitMode,
+    OrientationMethod as RsOrientationMethod,
 };
 use wasm_bindgen::prelude::*;
 
@@ -107,11 +96,11 @@ impl From<RsChessRing> for ChessRing {
     }
 }
 
-/// What a ChESS detection does with a corner the image refiner rejects or
+/// What the detector does with a corner the image refiner rejects or
 /// does not converge on. Mirrors [`chess_corners::OnRefinerReject`].
 ///
 /// `Drop` (= 0, default): drop a rejected corner, keep a non-converged one
-/// at its integer-grid fit. `KeepCenterOfMass` (= 1): give either the ChESS
+/// at its integer-grid fit. `KeepCenterOfMass` (= 1): give either the
 /// center-of-mass position. Ignored when no image refiner is set.
 #[wasm_bindgen]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -134,41 +123,6 @@ impl From<RsOnRefinerReject> for OnRefinerReject {
         match v {
             RsOnRefinerReject::KeepCenterOfMass => OnRefinerReject::KeepCenterOfMass,
             _ => OnRefinerReject::Drop,
-        }
-    }
-}
-
-/// Subpixel peak-fit mode (Radon). Mirrors
-/// [`chess_corners::PeakFitMode`].
-///
-/// @deprecated Use `DetectorConfig.thorough()`.
-/// <https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#213-replacing-the-radon-detector>
-/// says what to set for small squares.
-#[wasm_bindgen]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PeakFitMode {
-    Parabolic = 0,
-    Gaussian = 1,
-}
-
-impl From<PeakFitMode> for RsPeakFitMode {
-    fn from(v: PeakFitMode) -> Self {
-        match v {
-            PeakFitMode::Parabolic => RsPeakFitMode::Parabolic,
-            PeakFitMode::Gaussian => RsPeakFitMode::Gaussian,
-        }
-    }
-}
-
-impl From<RsPeakFitMode> for PeakFitMode {
-    fn from(v: RsPeakFitMode) -> Self {
-        match v {
-            RsPeakFitMode::Parabolic => PeakFitMode::Parabolic,
-            RsPeakFitMode::Gaussian => PeakFitMode::Gaussian,
-            // The core enum is `#[non_exhaustive]`. New variants
-            // would land here; map them to `Gaussian` (the default)
-            // until the wrapper learns the new variant.
-            _ => PeakFitMode::Gaussian,
         }
     }
 }
@@ -218,7 +172,7 @@ pub(crate) use detector::config_to_json;
 pub use detector::DetectorConfig;
 pub use multiscale::MultiscaleConfig;
 pub use refiners::{CenterOfMassConfig, ImageRefiner, SaddlePointConfig};
-pub use strategy::{ChessConfig, DetectionParams, DetectionStrategy, RadonConfig};
+pub use strategy::{ChessConfig, DetectionParams, DetectionStrategy};
 pub use upscale::UpscaleConfig;
 
 #[cfg(test)]
@@ -294,8 +248,6 @@ mod tests {
 
     #[test]
     fn detection_field_edits_propagate() {
-        // Shared NMS / clustering knobs live on `detection` and are
-        // honoured regardless of the active strategy.
         let cfg = DetectorConfig::chess();
         let mut detection = cfg.detection();
         detection.set_nms_radius(7);
@@ -343,20 +295,6 @@ mod tests {
     }
 
     #[test]
-    fn radon_config_field_edits_propagate() {
-        let cfg = DetectorConfig::radon();
-        let mut radon = cfg.strategy().radon();
-        radon.set_ray_radius(7);
-        radon.set_image_upsample(2);
-        let snap = cfg.snapshot();
-        let RsDetectionStrategy::Radon(s) = snap.strategy else {
-            panic!("expected radon strategy")
-        };
-        assert_eq!(s.ray_radius, 7);
-        assert_eq!(s.image_upsample, 2);
-    }
-
-    #[test]
     fn threshold_numeric_round_trip() {
         let mut cfg = DetectorConfig::new();
         cfg.set_threshold(3.5);
@@ -375,22 +313,6 @@ mod tests {
         cfg.set_threshold(0.25);
         let snap2 = cfg.snapshot();
         assert!((snap2.threshold - 0.25).abs() < f32::EPSILON);
-    }
-
-    #[test]
-    fn detection_strategy_switch_preserves_inactive_branch_state() {
-        let mut ds = DetectionStrategy::default_chess();
-        // Pre-populate the radon branch while chess is active.
-        let mut radon = ds.radon();
-        radon.set_ray_radius(11);
-        radon.set_image_upsample(2);
-        // Flip discriminant to radon — branch state must survive.
-        ds.use_radon();
-        assert_eq!(ds.kind(), "radon");
-        match ds.snapshot() {
-            RsDetectionStrategy::Radon(r) => assert_eq!(r.ray_radius, 11),
-            other => panic!("expected radon, got {other:?}"),
-        }
     }
 
     #[test]
@@ -459,27 +381,9 @@ mod tests {
         assert_eq!(cfg.snapshot().orientation_method, None);
     }
 
-    #[test]
-    fn radon_multiscale_preset_has_radon_strategy_and_multiscale() {
-        let cfg = DetectorConfig::radon_multiscale();
-        let snap = cfg.snapshot();
-        assert!(
-            matches!(snap.strategy, RsDetectionStrategy::Radon(_)),
-            "radon_multiscale preset must use Radon strategy"
-        );
-        assert!(
-            matches!(snap.multiscale, RsMultiscaleConfig::Pyramid { .. }),
-            "radon_multiscale preset must enable pyramid multiscale"
-        );
-    }
-
-    // ---- New 0.10.0 API ----
-
     /// Every factory, the constructor included, is the Rust config of its name.
     #[test]
     fn factories_are_the_rust_presets() {
-        let chess_pyramid =
-            RsDetectorConfig::chess().with_multiscale(RsMultiscaleConfig::pyramid_default());
         for (name, js, rust) in [
             ("new", DetectorConfig::new(), RsDetectorConfig::default()),
             ("fast", DetectorConfig::fast(), RsDetectorConfig::fast()),
@@ -494,17 +398,6 @@ mod tests {
                 RsDetectorConfig::thorough(),
             ),
             ("chess", DetectorConfig::chess(), RsDetectorConfig::chess()),
-            (
-                "chess_multiscale",
-                DetectorConfig::chess_multiscale(),
-                chess_pyramid,
-            ),
-            ("radon", DetectorConfig::radon(), RsDetectorConfig::radon()),
-            (
-                "radon_multiscale",
-                DetectorConfig::radon_multiscale(),
-                RsDetectorConfig::radon_multiscale(),
-            ),
         ] {
             assert_eq!(js.snapshot(), rust, "{name}");
         }
@@ -521,20 +414,6 @@ mod tests {
         assert!(
             matches!(snap.multiscale, RsMultiscaleConfig::SingleScale),
             "chess() preset must be single-scale"
-        );
-    }
-
-    #[test]
-    fn chess_multiscale_preset_has_pyramid() {
-        let cfg = DetectorConfig::chess_multiscale();
-        let snap = cfg.snapshot();
-        assert!(
-            matches!(snap.strategy, RsDetectionStrategy::Chess(_)),
-            "chess_multiscale() preset must use Chess strategy"
-        );
-        assert!(
-            matches!(snap.multiscale, RsMultiscaleConfig::Pyramid { .. }),
-            "chess_multiscale() preset must enable pyramid multiscale"
         );
     }
 
@@ -646,27 +525,25 @@ mod tests {
         saddle.set_max_offset(1.0);
         assert_eq!(refiner.get_saddle_point().max_offset(), 4.0);
 
-        for base in [RsDetectorConfig::chess(), RsDetectorConfig::radon()] {
-            let cfg = DetectorConfig::from_value_pub(base.without_refiner());
-            assert_eq!(cfg.snapshot().refiner, None);
-            let on = cfg.with_refiner(&refiner);
-            assert_eq!(on.snapshot().refiner, Some(refiner.snapshot()));
-            assert_eq!(cfg.snapshot().refiner, None, "original unchanged");
-            assert!(on.refiner().ok().flatten().is_some());
+        let cfg = DetectorConfig::chess();
+        assert_eq!(cfg.snapshot().refiner, None);
+        let on = cfg.with_refiner(&refiner);
+        assert_eq!(on.snapshot().refiner, Some(refiner.snapshot()));
+        assert_eq!(cfg.snapshot().refiner, None, "original unchanged");
+        assert!(on.refiner().ok().flatten().is_some());
 
-            let json = serde_json::to_value(on.snapshot()).unwrap();
-            assert_eq!(json["refiner"]["saddle_point"]["max_offset"], 4.0);
-            let back: RsDetectorConfig = serde_json::from_value(json).unwrap();
-            assert_eq!(back, on.snapshot());
+        let json = serde_json::to_value(on.snapshot()).unwrap();
+        assert_eq!(json["refiner"]["saddle_point"]["max_offset"], 4.0);
+        let back: RsDetectorConfig = serde_json::from_value(json).unwrap();
+        assert_eq!(back, on.snapshot());
 
-            let off = on.without_refiner();
-            assert_eq!(off.snapshot().refiner, None);
-            assert!(off.refiner().ok().flatten().is_none());
-            assert_eq!(
-                serde_json::to_value(off.snapshot()).unwrap()["refiner"],
-                serde_json::Value::Null
-            );
-        }
+        let off = on.without_refiner();
+        assert_eq!(off.snapshot().refiner, None);
+        assert!(off.refiner().ok().flatten().is_none());
+        assert_eq!(
+            serde_json::to_value(off.snapshot()).unwrap()["refiner"],
+            serde_json::Value::Null
+        );
 
         let default_payload = ImageRefiner::saddle_point();
         assert_eq!(
@@ -676,29 +553,9 @@ mod tests {
     }
 
     #[test]
-    fn refiner_survives_strategy_switches() {
-        let refiner = ImageRefiner::saddle_point();
-        let cfg = DetectorConfig::chess().with_refiner(&refiner);
-        let mut switched = cfg.clone();
-        switched.strategy().use_radon();
-        assert_eq!(switched.snapshot().refiner, Some(refiner.snapshot()));
-        assert_eq!(switched.strategy().kind(), "radon");
-        switched.strategy().use_chess();
-        assert_eq!(switched.snapshot().refiner, Some(refiner.snapshot()));
-        let _ = &mut switched;
-    }
-
-    #[test]
     fn removed_refiner_json_shapes_are_rejected() {
-        for text in [
-            r#"{"strategy": {"chess": {"refiner": "center_of_mass"}}}"#,
-            r#"{"strategy": {"radon": {"refiner": "peak_fit"}}}"#,
-        ] {
-            assert!(
-                serde_json::from_str::<RsDetectorConfig>(text).is_err(),
-                "{text}"
-            );
-        }
+        let text = r#"{"strategy": {"chess": {"refiner": "center_of_mass"}}}"#;
+        assert!(serde_json::from_str::<RsDetectorConfig>(text).is_err());
         let ok: RsDetectorConfig =
             serde_json::from_str(r#"{"refiner": {"saddle_point": {}}}"#).unwrap();
         assert_eq!(
@@ -732,7 +589,7 @@ mod tests {
 
     #[cfg(target_arch = "wasm32")]
     #[test]
-    fn with_detection_opts_set_shared_params() {
+    fn with_detection_opts_set_the_params() {
         let cfg = DetectorConfig::chess();
         let opts = js_sys::Object::new();
         js_sys::Reflect::set(
@@ -776,94 +633,6 @@ mod tests {
         );
     }
 
-    #[cfg(target_arch = "wasm32")]
-    #[test]
-    fn with_radon_opts_round_trips_all_four_knobs() {
-        let cfg = DetectorConfig::radon();
-        let opts = js_sys::Object::new();
-        js_sys::Reflect::set(
-            &opts,
-            &JsValue::from_str("rayRadius"),
-            &JsValue::from_f64(6.0),
-        )
-        .unwrap();
-        js_sys::Reflect::set(
-            &opts,
-            &JsValue::from_str("imageUpsample"),
-            &JsValue::from_f64(2.0),
-        )
-        .unwrap();
-        js_sys::Reflect::set(
-            &opts,
-            &JsValue::from_str("responseBlurRadius"),
-            &JsValue::from_f64(3.0),
-        )
-        .unwrap();
-        js_sys::Reflect::set(
-            &opts,
-            &JsValue::from_str("peakFit"),
-            &JsValue::from_f64(PeakFitMode::Gaussian as u8 as f64),
-        )
-        .unwrap();
-        let cfg2 = cfg.with_radon(&opts).expect("with_radon must succeed");
-        let snap = cfg2.snapshot();
-        let RsDetectionStrategy::Radon(r) = snap.strategy else {
-            panic!("expected radon strategy")
-        };
-        assert_eq!(r.ray_radius, 6);
-        assert_eq!(r.image_upsample, 2);
-        assert_eq!(r.response_blur_radius, 3);
-        assert_eq!(r.peak_fit, chess_corners::PeakFitMode::Gaussian);
-
-        // Also assert through the nested RadonConfig wrapper, not just the
-        // snapshot, so this covers the same cell-backed surface the
-        // top-level `strategy.radon()` getter exposes.
-        assert_eq!(cfg2.strategy().radon().response_blur_radius(), 3);
-        assert_eq!(cfg2.strategy().radon().peak_fit(), PeakFitMode::Gaussian);
-    }
-
-    #[cfg(target_arch = "wasm32")]
-    #[test]
-    fn with_radon_opts_unknown_key_returns_error() {
-        let cfg = DetectorConfig::radon();
-        let opts = js_sys::Object::new();
-        js_sys::Reflect::set(&opts, &JsValue::from_str("badKey"), &JsValue::from_f64(1.0)).unwrap();
-        let err = cfg
-            .with_radon(&opts)
-            .expect_err("unknown key must produce an error");
-        let msg = err.as_string().unwrap_or_default();
-        assert!(
-            msg.contains("unexpected option: 'badKey'"),
-            "error message must name the unknown key; got: {msg}"
-        );
-    }
-
-    #[cfg(target_arch = "wasm32")]
-    #[test]
-    fn with_chess_opts_on_radon_config_switches_strategy() {
-        // Calling with_chess on a radon config must flip strategy to Chess.
-        let cfg = DetectorConfig::radon();
-        let snap_before = cfg.snapshot();
-        assert!(matches!(
-            snap_before.strategy,
-            RsDetectionStrategy::Radon(_)
-        ));
-
-        let opts = js_sys::Object::new();
-        js_sys::Reflect::set(
-            &opts,
-            &JsValue::from_str("ring"),
-            &JsValue::from_f64(ChessRing::Broad as u8 as f64),
-        )
-        .unwrap();
-        let cfg2 = cfg.with_chess(&opts).expect("with_chess must succeed");
-        let snap = cfg2.snapshot();
-        assert!(
-            matches!(snap.strategy, RsDetectionStrategy::Chess(_)),
-            "strategy must flip to Chess"
-        );
-    }
-
     /// Pin the integer discriminants of every `#[wasm_bindgen]` numeric enum.
     ///
     /// wasm-bindgen exposes these values to JavaScript callers as plain
@@ -875,10 +644,6 @@ mod tests {
         // ChessRing
         assert_eq!(ChessRing::Canonical as u32, 0);
         assert_eq!(ChessRing::Broad as u32, 1);
-
-        // PeakFitMode
-        assert_eq!(PeakFitMode::Parabolic as u32, 0);
-        assert_eq!(PeakFitMode::Gaussian as u32, 1);
 
         // OrientationMethod
         assert_eq!(OrientationMethod::RingFit as u32, 0);

@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>chess-corners-rs · Performance</title>
-<meta name="description" content="Per-image, per-stage corner-detection timing matrix for chess-corners-rs (ChESS and the deprecated Radon detector, all refiners and orientation methods), measured on public sample images." />
+<meta name="description" content="Per-image, per-stage corner-detection timing matrix for chess-corners-rs (all refiners and orientation methods), measured on public sample images." />
 <link rel="icon" type="image/svg+xml" href="../img/vv-logo.svg" />
 <style>
   :root {
@@ -54,12 +54,10 @@
   .legend span { display: inline-flex; align-items: center; gap: 6px; }
   .sw { width: 11px; height: 11px; border-radius: 3px; display: inline-block; }
   .desc { color: var(--muted); font-size: 13px; margin: 0 0 14px; }
-  /* Overlay detector toggle + filter chips (clickable variant of .chip). */
-  .toggle { display: inline-flex; gap: 6px; margin: 0 0 12px; }
-  .toggle button, .fchip { font: inherit; cursor: pointer; background: var(--card);
+  /* Filter chips (clickable variant of .chip). */
+  .fchip { font: inherit; cursor: pointer; background: var(--card);
     border: 1px solid var(--edge); color: var(--muted); border-radius: 999px; padding: 5px 12px; font-size: 12.5px; }
-  .toggle button:hover, .fchip:hover { color: var(--ink); }
-  .toggle button.on { color: var(--ink); border-color: var(--blue); background: rgba(91,157,255,.14); }
+  .fchip:hover { color: var(--ink); }
   .fchip.on { color: var(--ink); border-color: var(--blue); background: rgba(91,157,255,.12); }
   .filters { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 6px 0 14px; align-items: center; }
   .filtergroup { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
@@ -78,8 +76,6 @@
   table.matrix td.cfg { text-align: left; }
   table.matrix td.cfg.mut { color: var(--muted); }
   table.matrix tr:hover td { background: rgba(255,255,255,.025); }
-  .det-chess { color: var(--blue); font-weight: 600; }
-  .det-radon { color: var(--amber); font-weight: 600; }
   .scell .v { display: block; }
   .scell .spark { height: 3px; border-radius: 2px; margin-top: 3px; margin-left: auto; min-width: 2px; }
   /* Orientation stage — the dominant cost, made prominent. */
@@ -98,7 +94,7 @@
   <header class="top">
     <h1>Performance</h1>
     <div class="sub">Where the milliseconds go, measured per image on the public sample frames — not generic
-      aggregates. Each frame is run as a matrix of detector configurations (ChESS and the deprecated Radon, every refiner and
+      aggregates. Each frame is run as a matrix of detector configurations (every refiner and
       orientation method), decomposed into four stages. On corner-dense frames the per-corner orientation fit,
       not the dense response, dominates the wall-clock cost.</div>
   </header>
@@ -128,7 +124,6 @@ const el = (tag, cls) => { const e = document.createElement(tag); if (cls) e.cla
 // Column model. `stage` columns carry a colour and render a value + sparkbar;
 // the orientation stage is flagged `prominent` so it stands out.
 const COLS = [
-  { key: "detector", label: "detector", type: "s" },
   { key: "refiner", label: "refiner", type: "s" },
   { key: "orientation", label: "orientation", type: "s" },
   { key: "corner_count", label: "corners", type: "n" },
@@ -170,7 +165,6 @@ function rowHtml(c) {
   // on dense configs that is orientation, which then visibly dominates.
   const maxStage = Math.max(s.response, s.detection, s.refinement, s.orientation, 0) || 1;
   return "<tr>" +
-    '<td class="cfg det-' + c.detector + '">' + c.detector + "</td>" +
     '<td class="cfg mut">' + c.refiner + "</td>" +
     '<td class="cfg mut">' + c.orientation + "</td>" +
     "<td>" + c.corner_count + "</td>" +
@@ -185,7 +179,6 @@ function rowHtml(c) {
 
 function visibleConfigs(configs, state) {
   let rows = configs.filter(c =>
-    (state.detector === "all" || c.detector === state.detector) &&
     (state.orientation === "all" || c.orientation === state.orientation));
   if (state.sortKey) {
     const col = COLS.find(x => x.key === state.sortKey);
@@ -211,30 +204,17 @@ function filterGroup(label, values, state, stateKey, onChange) {
 }
 
 function renderImageCard(img) {
-  const state = { detector: "all", orientation: "all", sortKey: null, sortDir: 1, overlay: "chess" };
+  const state = { orientation: "all", sortKey: null, sortDir: 1 };
   const card = el("div", "card imgcard");
 
   const h = el("h3");
   h.innerHTML = img.label + '<span class="kindtag">' + img.configs.length + " configs</span>";
   card.appendChild(h);
 
-  // Overlay with a ChESS / Radon toggle.
-  if (img.overlays) {
-    const toggle = el("div", "toggle");
-    const bChess = el("button", "on"); bChess.textContent = "ChESS overlay";
-    const bRadon = el("button"); bRadon.textContent = "Radon overlay (deprecated)";
+  if (img.overlay) {
     const fig = el("img", "preview");
-    fig.src = img.overlays.chess; fig.alt = img.label + " ChESS overlay"; fig.loading = "lazy";
-    bChess.onclick = () => {
-      state.overlay = "chess"; fig.src = img.overlays.chess; fig.alt = img.label + " ChESS overlay";
-      bChess.classList.add("on"); bRadon.classList.remove("on");
-    };
-    bRadon.onclick = () => {
-      state.overlay = "radon"; fig.src = img.overlays.radon; fig.alt = img.label + " Radon overlay";
-      bRadon.classList.add("on"); bChess.classList.remove("on");
-    };
-    toggle.append(bChess, bRadon);
-    card.append(toggle, fig);
+    fig.src = img.overlay; fig.alt = img.label + " detected corners"; fig.loading = "lazy";
+    card.append(fig);
   }
 
   const file = el("div", "file"); file.innerHTML = "<code>" + img.file + "</code>";
@@ -244,11 +224,9 @@ function renderImageCard(img) {
     "<span><b>" + mp(img.width, img.height) + "</b> MP</span>";
   card.append(file, meta);
 
-  // Filter chips: detector + orientation.
   const filters = el("div", "filters");
-  const detGroup = filterGroup("detector", ["all", "chess", "radon"], state, "detector", rerender);
   const oriGroup = filterGroup("orientation", ["all", "ring_fit", "disk_fit", "off"], state, "orientation", rerender);
-  filters.append(detGroup, oriGroup);
+  filters.append(oriGroup);
   card.append(filters);
 
   // Matrix table.
@@ -287,7 +265,6 @@ function renderImageCard(img) {
       th.classList.toggle("sorted", th.dataset.key === state.sortKey);
       th.innerHTML = thLabel(col, state);
     });
-    detGroup.update();
     oriGroup.update();
     tbody.innerHTML = visibleConfigs(img.configs, state).map(rowHtml).join("");
   }

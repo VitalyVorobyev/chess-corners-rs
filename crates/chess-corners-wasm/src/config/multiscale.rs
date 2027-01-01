@@ -1,6 +1,6 @@
 //! `#[wasm_bindgen]` wrapper for `MultiscaleConfig`.
 
-// The bindings offer the Radon detector and the deprecated settings until 3.0.
+// The bindings offer the deprecated settings until 3.0.
 #![allow(deprecated)]
 
 use chess_corners::MultiscaleConfig as RsMultiscaleConfig;

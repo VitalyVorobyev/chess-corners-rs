@@ -248,10 +248,6 @@ if(CHESS_CORNERS_BUILD_TESTS)
   add_dependencies(cc_cpp_detector chess_corners_cargo)
   add_test(NAME cc_cpp_detector COMMAND cc_cpp_detector)
 
-  # This test calls the deprecated functions on purpose.
-  target_compile_options(cc_c_smoke PRIVATE
-    $<IF:$<BOOL:${MSVC}>,/wd4996,-Wno-deprecated-declarations>)
-
   # A shared build-tree library may not sit on the default loader path.
   if(_cc_shared)
     if(APPLE)

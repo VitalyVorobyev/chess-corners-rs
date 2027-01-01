@@ -33,13 +33,6 @@ class OnRefinerReject(Enum):
     DROP = ...
     KEEP_CENTER_OF_MASS = ...
 
-class PeakFitMode(Enum):
-    """.. deprecated:: 2.4.0
-        It serves only the deprecated Radon detector."""
-
-    PARABOLIC = ...
-    GAUSSIAN = ...
-
 class OrientationMethod(Enum):
     RING_FIT = ...
     DISK_FIT = ...
@@ -92,7 +85,7 @@ class SaddlePointConfig:
     def print(self, *, file: TextIO | None = ..., indent: int = ..., sort_keys: bool = ...) -> None: ...
 
 # ---------------------------------------------------------------------------
-# DetectionParams (shared NMS / clustering knobs)
+# DetectionParams (NMS / clustering knobs)
 # ---------------------------------------------------------------------------
 
 class DetectionParams:
@@ -184,12 +177,9 @@ class UpscaleConfig:
 
 class ImageRefiner:
     """Subpixel refinement of each corner on the input image, replacing the
-    detector's own localizer. An immutable value, compared by value.
+    center of mass. An immutable value, compared by value.
 
-    On the ChESS detector it replaces the center of mass, starts from the
-    integer peak and drops corners it rejects. On the deprecated Radon
-    detector it starts from the peak fit and keeps the peak fit where it does
-    not converge."""
+    It starts from the integer peak and drops corners it rejects."""
 
     @classmethod
     def saddle_point(cls, cfg: SaddlePointConfig | None = None) -> "ImageRefiner": ...
@@ -239,42 +229,16 @@ class ChessConfig:
     def pretty(self, *, indent: int = ..., sort_keys: bool = ...) -> str: ...
     def print(self, *, file: TextIO | None = ..., indent: int = ..., sort_keys: bool = ...) -> None: ...
 
-class RadonConfig:
-    """.. deprecated:: 2.4.0
-        Use :meth:`DetectorConfig.thorough`. Creating one raises a
-        ``DeprecationWarning``."""
-
-    ray_radius: int
-    image_upsample: int
-    response_blur_radius: int
-    peak_fit: PeakFitMode
-    @deprecated("use DetectorConfig.thorough(); section 2.1.3 of the book says what to set for small squares")
-    def __init__(self) -> None: ...
-    def to_dict(self) -> dict[str, Any]: ...
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "RadonConfig": ...
-    def to_json(self, *, indent: int | None = ..., sort_keys: bool = ...) -> str: ...
-    @classmethod
-    def from_json(cls, text: str) -> "RadonConfig": ...
-    def pretty(self, *, indent: int = ..., sort_keys: bool = ...) -> str: ...
-    def print(self, *, file: TextIO | None = ..., indent: int = ..., sort_keys: bool = ...) -> None: ...
-
 # ---------------------------------------------------------------------------
 # Strategy dispatch
 # ---------------------------------------------------------------------------
 
 class DetectionStrategy:
     kind: str
-    chess: ChessConfig | None
-    @property
-    @deprecated("use DetectorConfig.thorough(); section 2.1.3 of the book says what to set for small squares")
-    def radon(self) -> RadonConfig | None: ...
+    chess: ChessConfig
     def __init__(self) -> None: ...
     @classmethod
     def from_chess(cls, strategy: ChessConfig) -> "DetectionStrategy": ...
-    @classmethod
-    @deprecated("use DetectorConfig.thorough(); section 2.1.3 of the book says what to set for small squares")
-    def from_radon(cls, strategy: RadonConfig) -> "DetectionStrategy": ...
     def to_dict(self) -> dict[str, Any]: ...
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "DetectionStrategy": ...
@@ -334,32 +298,6 @@ class DetectorConfig:
     def chess(cls) -> "DetectorConfig":
         """The ChESS detector alone: single-scale, with no image refiner."""
         ...
-    @classmethod
-    def chess_multiscale(cls) -> "DetectorConfig":
-        """Three-level coarse-to-fine ChESS preset without an image refiner.
-
-        .. deprecated:: 2.2.0
-            Use :meth:`balanced`, or :meth:`fast` for chessboards with
-            squares of 14 px or more. Raises a ``DeprecationWarning``."""
-        ...
-    @classmethod
-    @deprecated("use DetectorConfig.thorough(); section 2.1.3 of the book says what to set for small squares")
-    def radon(cls) -> "DetectorConfig":
-        """Radon detector.
-
-        .. deprecated:: 2.4.0
-            Use :meth:`thorough`. Raises a ``DeprecationWarning``.
-            https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#213-replacing-the-radon-detector
-            says what to set for small squares."""
-        ...
-    @classmethod
-    @deprecated("use DetectorConfig.thorough(); section 2.1.3 of the book says what to set for small squares")
-    def radon_multiscale(cls) -> "DetectorConfig":
-        """Radon seeded at half resolution.
-
-        .. deprecated:: 2.4.0
-            Use :meth:`thorough`. Raises a ``DeprecationWarning``."""
-        ...
     def with_threshold(self, threshold: float) -> "DetectorConfig": ...
     def with_multiscale(self, multiscale: MultiscaleConfig) -> "DetectorConfig": ...
     def with_upscale(self, upscale: UpscaleConfig) -> "DetectorConfig": ...
@@ -373,8 +311,6 @@ class DetectorConfig:
         """Change ``on_refiner_reject``. The other two arguments, ``ring`` and
         ``center_of_mass``, are deprecated and raise a ``DeprecationWarning``."""
         ...
-    @deprecated("use DetectorConfig.thorough(); section 2.1.3 of the book says what to set for small squares")
-    def with_radon(self, **kwargs: Any) -> "DetectorConfig": ...
     @deprecated("3.0 fixes nms_radius and min_cluster_size at 2: where another value finds more corners on real images, it adds false ones, or another preset finds more")
     def with_detection(self, **kwargs: Any) -> "DetectorConfig": ...
     def to_dict(self) -> dict[str, Any]: ...
@@ -438,8 +374,7 @@ class Detector:
 
         ``roi=(x0, y0, x1, y1)`` searches only that part of the image: the
         result has the corners with ``x0 <= x < x1`` and ``y0 <= y < y1`` that
-        the whole image gives, in full-image coordinates. With Radon a few can
-        differ; the section on regions of interest in the book lists the limits.
+        the whole image gives, in full-image coordinates.
         The part of the ROI outside the image is ignored. Raises ``ValueError``
         unless ``0 <= x0 < x1`` and ``0 <= y0 < y1``.
         """
@@ -451,24 +386,9 @@ class Detector:
         were, and how many each stage dropped. ``print()`` the result."""
         ...
     def response_map(self, image: np.ndarray) -> SearchedResponse:
-        """The response map the detector searches in ``image``: ChESS or Radon,
-        at the resolution the config searches."""
+        """The response map the detector searches in ``image``, at
+        the resolution the config searches."""
         ...
-    @deprecated("use Detector.response_map(), the map the detector searches")
-    def chess_response(self, image: np.ndarray) -> np.ndarray:
-        """The ChESS response at input resolution, whatever the config searches.
-
-        .. deprecated:: 2.3.0
-            Use :meth:`response_map`. Raises a ``DeprecationWarning``."""
-        ...
-    @deprecated("use Detector.response_map(), the map the detector searches")
-    def radon_heatmap(self, image: np.ndarray) -> np.ndarray:
-        """The Radon response, whatever the strategy and pyramid of the config.
-
-        .. deprecated:: 2.3.0
-            Use :meth:`response_map`. Raises a ``DeprecationWarning``."""
-        ...
-
 # ---------------------------------------------------------------------------
 # Diagnostics
 # ---------------------------------------------------------------------------
@@ -505,7 +425,7 @@ class DetectionReport:
 
 class SearchReport:
     """One search for corners in a response map. ``found`` is ``candidates``
-    less the four ``removed_*`` counts."""
+    less the two ``removed_*`` counts."""
 
     @property
     def width(self) -> int:
@@ -518,7 +438,7 @@ class SearchReport:
     @property
     def scale(self) -> float:
         """Pixels of the searched map per input pixel: below 1 with a pyramid,
-        above 1 with ``upscale`` and with Radon's ``image_upsample``."""
+        above 1 with ``upscale``."""
         ...
     @property
     def strongest_response(self) -> float:
@@ -528,16 +448,12 @@ class SearchReport:
         ...
     @property
     def threshold(self) -> float:
-        """The response a candidate must exceed: the config's ``threshold``
-        with ChESS, that fraction of the strongest response with Radon. In
-        ``window_search``, Radon candidates pass the threshold of their own
-        window; this one, taken from the strongest corner, is then applied to
-        what is left."""
+        """The response a candidate must exceed: the config's
+        ``threshold``."""
         ...
     @property
     def candidates(self) -> int:
-        """Local maxima of the response above the threshold (with Radon in
-        ``window_search``: above that of their window)."""
+        """Local maxima of the response above the threshold."""
         ...
     @property
     def removed_isolated(self) -> int:
@@ -545,23 +461,10 @@ class SearchReport:
         neighbours have a positive response."""
         ...
     @property
-    @deprecated("only the deprecated Radon detector counts it")
-    def removed_not_saddle(self) -> int:
-        """Radon candidates dropped because the image around them is an edge
-        and not a corner. Always 0 for ChESS."""
-        ...
-    @property
     def removed_by_refiner(self) -> int:
-        """ChESS candidates dropped because the refiner found no corner there.
-        Always 0 for Radon. ``thorough()`` keeps them at their center of mass
+        """Candidates dropped because the refiner found no corner there.
+        ``thorough()`` keeps them at their center of mass
         instead; see ``at_fallback_position``."""
-        ...
-    @property
-    @deprecated("only the deprecated Radon detector counts it")
-    def removed_below_frame_threshold(self) -> int:
-        """Radon corners dropped because they passed the threshold of their
-        window but not that of the whole image. Always 0 for ChESS and without
-        a pyramid."""
         ...
     @property
     def found(self) -> int:

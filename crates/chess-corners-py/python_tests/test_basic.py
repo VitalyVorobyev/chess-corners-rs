@@ -3,7 +3,7 @@ import pytest
 
 import chess_corners
 
-# The deprecated settings and the Radon detector keep working until 3.0.
+# The deprecated settings keep working until 3.0.
 pytestmark = pytest.mark.filterwarnings("ignore:.* (is|are) deprecated:DeprecationWarning")
 
 
@@ -129,21 +129,16 @@ def test_detector_constructor_signature():
 
 def test_detection_report_matches_detect():
     img = _checkerboard(square_size=16, squares=20)
-    for preset in ("fast", "balanced", "thorough", "chess", "radon", "radon_multiscale"):
+    for preset in ("fast", "balanced", "thorough", "chess"):
         detector = chess_corners.Detector(getattr(chess_corners.DetectorConfig, preset)())
         report = detector.detection_report(img)
         assert report.corners == len(detector.detect(img)) > 0, preset
         last = report.window_search or report.search
         assert report.corners == last.found - report.merged_duplicates, preset
         for search in filter(None, (report.search, report.window_search)):
-            removed = (
-                search.removed_isolated
-                + search.removed_not_saddle
-                + search.removed_by_refiner
-                + search.removed_below_frame_threshold
-            )
+            removed = search.removed_isolated + search.removed_by_refiner
             assert search.found == search.candidates - removed, preset
-        assert (report.window_search is not None) == (report.search.scale < 1 or preset == "radon_multiscale")
+        assert (report.window_search is not None) == (report.search.scale < 1)
         assert str(report).splitlines()[-1].split() == ["corners", str(report.corners)]
 
 
@@ -160,8 +155,6 @@ def test_response_map_is_the_searched_one():
         ("fast", 0.5, 0.5),
         ("balanced", 1.0, 0.0),
         ("thorough", 2.0, -0.25),
-        ("radon", 2.0, 0.0),
-        ("radon_multiscale", 1.0, 0.5),
     ):
         detector = chess_corners.Detector(getattr(chess_corners.DetectorConfig, preset)())
         response = detector.response_map(img)
@@ -170,19 +163,6 @@ def test_response_map_is_the_searched_one():
         assert response.map.shape == tuple(int(n * scale) for n in img.shape), preset
         search = detector.detection_report(img).search
         assert search.strongest_response == response.map.max(), preset
-
-
-def test_deprecated_response_maps():
-    img = _checkerboard(square_size=16, squares=8)
-    detector = chess_corners.Detector()
-    with pytest.warns(DeprecationWarning, match="response_map"):
-        response = detector.chess_response(img)
-    assert (response.dtype, response.shape) == (np.float32, img.shape)
-    assert response.max() > 0.0
-    with pytest.warns(DeprecationWarning, match="response_map"):
-        heatmap = detector.radon_heatmap(img)
-    assert (heatmap.dtype, heatmap.shape) == (np.float32, (2 * img.shape[0], 2 * img.shape[1]))
-    assert heatmap.max() > 0.0
 
 
 def test_typed_config_passes_through_ffi_directly():
@@ -227,17 +207,13 @@ def test_refiner_on_top_level_rejects_non_image_refiners():
 
 
 def test_detection_strategy_factory_and_accessor():
-    """`from_radon` factory builds a radon-variant strategy with the right tag."""
-
+    chess = chess_corners.ChessConfig()
+    chess.on_refiner_reject = chess_corners.OnRefinerReject.KEEP_CENTER_OF_MASS
     cfg = chess_corners.DetectorConfig()
-    cfg.strategy = chess_corners.DetectionStrategy.from_radon(
-        chess_corners.RadonConfig()
-    )
+    cfg.strategy = chess_corners.DetectionStrategy.from_chess(chess)
 
-    assert cfg.strategy.kind == "radon"
-    assert cfg.strategy.chess is None
-    assert cfg.strategy.radon is not None
-    assert isinstance(cfg.strategy.radon, chess_corners.RadonConfig)
+    assert cfg.strategy.kind == "chess"
+    assert cfg.strategy.chess.on_refiner_reject == chess.on_refiner_reject
 
 
 def test_multiscale_tagged_class_single_scale():
@@ -298,24 +274,6 @@ def test_detector_config_roundtrip():
     result = detector.detect(img)
     assert isinstance(result, chess_corners.Detections)
     assert result.xy.dtype == np.float32
-
-
-def test_radon_multiscale_classmethod():
-    """DetectorConfig.radon_multiscale() builds a valid radon+multiscale config."""
-
-    img = _checkerboard(square_size=16, squares=8)
-    cfg = chess_corners.DetectorConfig.radon_multiscale()
-
-    # Config shape checks.
-    assert cfg.strategy.kind == "radon"
-    assert cfg.multiscale.kind == "pyramid"
-
-    # End-to-end: detector must produce at least some corners.
-    cfg.threshold = 0.05
-    result = chess_corners.Detector(cfg).detect(img)
-    assert isinstance(result, chess_corners.Detections)
-    assert result.xy.dtype == np.float32
-    assert len(result) > 0, "radon_multiscale detector returned no corners"
 
 
 @pytest.mark.parametrize("preset", ["fast", "balanced", "thorough"])

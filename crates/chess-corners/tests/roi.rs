@@ -1,12 +1,12 @@
 //! Detection in a region of interest returns the corners that detection on
-//! the whole image returns there. Radon may differ near its threshold.
+//! the whole image returns there.
 
 // An ROI returns the corners of the whole image under deprecated settings too.
 #![allow(deprecated)]
 
 use chess_corners::{
-    ChessRing, CornerDescriptor, DetectionStrategy, Detector, DetectorConfig, ImageRefiner,
-    MultiscaleConfig, OrientationMethod, Roi, SaddlePointConfig,
+    ChessRing, CornerDescriptor, Detector, DetectorConfig, ImageRefiner, MultiscaleConfig,
+    OrientationMethod, Roi, SaddlePointConfig,
 };
 use chess_corners_testutil::{
     add_gaussian_noise, gaussian_blur, rotated_chessboard, textured_image,
@@ -14,25 +14,18 @@ use chess_corners_testutil::{
 use image::GrayImage;
 
 /// Every preset, and settings that widen what a corner depends on.
-fn configs() -> [(&'static str, DetectorConfig); 10] {
+fn configs() -> [(&'static str, DetectorConfig); 8] {
     let mut wide = SaddlePointConfig::default();
     (wide.radius, wide.max_offset) = (6, 6.0);
-    let mut small = DetectorConfig::radon()
-        .with_radon(|r| {
-            r.ray_radius = 1;
-            r.image_upsample = 1;
-            r.response_blur_radius = 0;
-        })
+    let small = DetectorConfig::chess()
+        .with_detection(|d| d.nms_radius = 1)
         .with_orientation_method(OrientationMethod::DiskFit)
         .with_merge_radius(0.0);
-    (small.refiner, small.detection.nms_radius) = (None, 1);
     [
         ("fast", DetectorConfig::fast()),
         ("balanced", DetectorConfig::balanced()),
         ("thorough", DetectorConfig::thorough()),
         ("chess", DetectorConfig::chess()),
-        ("radon", DetectorConfig::radon()),
-        ("radon_multiscale", DetectorConfig::radon_multiscale()),
         (
             "four levels",
             DetectorConfig::balanced().with_multiscale(MultiscaleConfig::pyramid(4, 32, 5)),
@@ -49,7 +42,7 @@ fn configs() -> [(&'static str, DetectorConfig); 10] {
             DetectorConfig::balanced().with_orientation_method(OrientationMethod::DiskFit),
         ),
         // The orientation fit reads farther than this detector.
-        ("small radon, disk fit", small),
+        ("small windows, disk fit", small),
     ]
 }
 
@@ -82,8 +75,6 @@ fn rois(w: u32, h: u32) -> Vec<[u32; 4]> {
         [0, h / 2, w / 2, h],
         [w - 60, h - 45, w + 1000, u32::MAX],
         [w / 2, h / 2, w / 2 + 1, h / 2 + 1],
-        // On the faint board, Radon loses a corner at its threshold here.
-        [182, 170, 193, 230],
     ];
     let mut state = 17u64;
     let mut below = |n: u32| {
@@ -135,20 +126,6 @@ fn roi_corners_are_the_whole_image_corners_inside_it() {
             let (w, h) = img.dimensions();
             let mut detector = Detector::new(cfg).unwrap();
             let whole = detector.detect(img).unwrap();
-            // Radon's threshold is a fraction of the strongest response in the
-            // searched pixels. An ROI may add corners below the threshold of
-            // the whole image, and lose those just above it. With a pyramid
-            // it also adds the corners whose seed is below it.
-            let (mut max_extra, mut max_lost) = (0.0, 0.0);
-            if let DetectionStrategy::Radon(_) = cfg.strategy {
-                let report = detector.diagnostics().report(img).unwrap();
-                let floor = report.window_search.unwrap_or(report.search).threshold;
-                max_lost = 1.05 * floor;
-                max_extra = match cfg.multiscale {
-                    MultiscaleConfig::SingleScale => floor,
-                    _ => f32::INFINITY,
-                };
-            }
             for bounds in rois(w, h) {
                 let what = format!("{image}, {name}, {bounds:?}");
                 let [x0, y0, x1, y1] = bounds.map(|v| v as usize);
@@ -165,13 +142,10 @@ fn roi_corners_are_the_whole_image_corners_inside_it() {
                     .collect();
                 compared += expected.len();
 
-                for c in expected.iter().filter(|c| c.response > max_lost) {
+                for c in &expected {
                     assert!(found.iter().any(|f| same(f, c)), "{what}: no {c:?}");
                 }
-                let extra = found
-                    .iter()
-                    .filter(|f| !expected.iter().any(|c| same(f, c)))
-                    .find(|f| f.response > max_extra);
+                let extra = found.iter().find(|f| !expected.iter().any(|c| same(f, c)));
                 assert!(extra.is_none(), "{what}: {extra:?}");
             }
         }

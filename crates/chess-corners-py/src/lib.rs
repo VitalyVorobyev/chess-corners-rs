@@ -1,8 +1,7 @@
 //! Native Python bindings for the chess-corners detector.
 //!
 //! Exposes a typed [`config::DetectorConfig`] mirroring the Rust
-//! facade tree (strategy-typed `ChessConfig` / `RadonConfig`,
-//! image refiner, tagged `MultiscaleConfig` / `UpscaleConfig`
+//! facade tree (`ChessConfig`, image refiner, tagged `MultiscaleConfig` / `UpscaleConfig`
 //! classes) plus a [`Detector`] PyClass that wraps the facade's
 //! reusable buffers.
 
@@ -14,16 +13,16 @@ use numpy::{
     ndarray::{Array1, Array2},
     IntoPyArray, PyReadonlyArray2,
 };
-use pyo3::exceptions::{PyDeprecationWarning, PyTypeError, PyValueError};
+use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyModule};
 
 use crate::config::{
     CenterOfMassConfig, ChessConfig, ChessRing, ConfigError, DetectionParams, DetectionStrategy,
     DetectorConfig, ImageRefiner, MultiscaleConfig, OnRefinerReject, OrientationMethod,
-    PeakFitMode, RadonConfig, SaddlePointConfig, UpscaleConfig,
+    SaddlePointConfig, UpscaleConfig,
 };
-use crate::diagnostics::{to_array, DetectionReport, SearchReport, SearchedResponse};
+use crate::diagnostics::{DetectionReport, SearchReport, SearchedResponse};
 
 /// Run `f` on the pixels, width and height of `image`, a C-contiguous `uint8`
 /// array of shape `(H, W)`, without the GIL.
@@ -263,8 +262,7 @@ impl Detector {
     /// `roi=(x0, y0, x1, y1)`, four integers, searches only that part of the
     /// image: the result has the corners with `x0 <= x < x1` and
     /// `y0 <= y < y1` that the whole image gives, in full-image coordinates.
-    /// With Radon a few can differ; the section on regions of interest in the
-    /// book lists the limits. The part of the ROI outside the image is
+    /// The part of the ROI outside the image is
     /// ignored. Raises `ValueError` unless `0 <= x0 < x1` and `0 <= y0 < y1`.
     #[pyo3(signature = (image, roi=None))]
     fn detect(
@@ -320,36 +318,6 @@ impl Detector {
         })?;
         Ok(SearchedResponse::new(py, response))
     }
-
-    /// Deprecated: use `response_map()`. The ChESS response at input
-    /// resolution, whatever the config searches.
-    #[pyo3(warn(
-        message = "Detector.chess_response() is deprecated: use Detector.response_map(), the map \
-                   the detector searches",
-        category = PyDeprecationWarning
-    ))]
-    #[allow(deprecated)]
-    fn chess_response(&self, py: Python<'_>, image: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
-        let map = with_image(image, |img, w, h| {
-            self.inner.diagnostics().chess_response_u8(img, w, h)
-        })?;
-        Ok(to_array(&map).into_pyarray(py).into_any().unbind())
-    }
-
-    /// Deprecated: use `response_map()`. The Radon response, whatever the
-    /// strategy and pyramid of the config.
-    #[pyo3(warn(
-        message = "Detector.radon_heatmap() is deprecated: use Detector.response_map(), the map \
-                   the detector searches",
-        category = PyDeprecationWarning
-    ))]
-    #[allow(deprecated)]
-    fn radon_heatmap(&self, py: Python<'_>, image: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
-        let map = with_image(image, |img, w, h| {
-            self.inner.diagnostics().radon_heatmap_u8(img, w, h)
-        })?;
-        Ok(to_array(&map).into_pyarray(py).into_any().unbind())
-    }
 }
 
 #[pymodule(name = "_native")]
@@ -362,7 +330,6 @@ fn native_module(py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<SearchedResponse>()?;
     m.add_class::<ChessRing>()?;
     m.add_class::<OnRefinerReject>()?;
-    m.add_class::<PeakFitMode>()?;
     m.add_class::<OrientationMethod>()?;
 
     m.add_class::<CenterOfMassConfig>()?;
@@ -372,7 +339,6 @@ fn native_module(py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<UpscaleConfig>()?;
     m.add_class::<ImageRefiner>()?;
     m.add_class::<ChessConfig>()?;
-    m.add_class::<RadonConfig>()?;
     m.add_class::<DetectionStrategy>()?;
     m.add_class::<DetectorConfig>()?;
     m.add_class::<Detector>()?;

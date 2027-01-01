@@ -14,11 +14,6 @@ The crate exposes three orthogonal components via its crate root:
   ring fit (16 samples) and disk fit (every pixel around the corner) (`describe_corners`,
   `OrientationMethod`).
 
-The Radon detector (`radon_response_u8`, `detect_peaks_from_radon`, and friends) is
-deprecated and goes in 3.0;
-[Replacing the Radon detector](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#213-replacing-the-radon-detector)
-says what to use instead.
-
 Rich corner descriptors carry both local grid axes, each with
 `fit_std_error`: the residual-based least-squares standard error of the
 axis fit, `√([(JᵀJ)⁻¹]θθ · SSR / (N − P))` over the fit's samples, in
@@ -32,7 +27,7 @@ Feature flags:
   library.
 - `rayon` – parallelize response computation over image rows and the
   refinement of large corner sets.
-- `simd` – explicit portable-SIMD response kernels (nightly only). The
+- `simd` – explicit portable-SIMD response kernel (nightly only). The
   compiler vectorizes the ChESS response without it.
 - `tracing` – emit structured spans around response and detector code
   for profiling.

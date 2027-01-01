@@ -10,10 +10,8 @@
 # Part I: Orientation
 
 Part of the [vitavision.dev](https://vitavision.dev/) computer-vision
-atlas. Self-contained algorithm overviews live at
-[vitavision.dev/atlas/chess-corners](https://vitavision.dev/atlas/chess-corners)
-and
-[vitavision.dev/atlas/duda-radon-corners](https://vitavision.dev/atlas/duda-radon-corners);
+atlas, which has a self-contained overview of the algorithm at
+[vitavision.dev/atlas/chess-corners](https://vitavision.dev/atlas/chess-corners);
 this book is the implementation reference for the Rust workspace.
 
 ## 1.1 What the library does
@@ -31,11 +29,6 @@ through a [multiscale pipeline](part-07-multiscale-and-pyramids.md). It is cover
 [vitavision.dev/atlas/chess-corners](https://vitavision.dev/atlas/chess-corners).
 [Which config do I need?](part-02-using-the-detector.md#21-which-config-do-i-need) says
 which configuration to start from.
-
-A second detector, the **Radon response** of Duda & Frese (2018), is deprecated.
-[Part IV](part-04-radon-detector.md) describes it until 3.0, and
-[Replacing the Radon detector](part-02-using-the-detector.md#213-replacing-the-radon-detector)
-says what to use instead.
 
 The detector places its peaks under a pixel at the center of mass of its response map.
 An optional image refiner — `SaddlePoint`, set on the top-level `refiner`
@@ -55,13 +48,13 @@ detector pipeline and use the same configuration schema.
 - Robotics and AR setups where a chessboard is a temporary alignment
   target.
 - Offline evaluation of external calibration pipelines: the
-  detectors here are deterministic and independent of OpenCV.
+  detector is deterministic and independent of OpenCV.
 
 Compared with other corner pipelines:
 
 - **Versus generic corner detectors** (Harris, Shi–Tomasi, FAST):
-  both detectors here are specialized for chessboard X-junctions
-  and reject edges, blobs, and texture that generic detectors
+  this detector is specialized for chessboard X-junctions
+  and rejects edges, blobs, and texture that generic detectors
   accept.
 - **Versus ID-based markers** (AprilTag, ArUco): this library
   detects unlabeled grid corners. It does not decode an ID, so you
@@ -81,7 +74,7 @@ below the facade.
 ├─ chess-corners         (high-level Rust API, CLI, multiscale pipeline)
 │                        ▲
 │                        │
-├─ chess-corners-core    (low-level algorithms: ChESS + Radon detectors,
+├─ chess-corners-core    (low-level algorithms: ChESS detector,
 │                         refiners, descriptors)
 │
 └─ box-image-pyramid     (standalone u8 pyramid builder, fully
@@ -107,14 +100,14 @@ Support directories:
 
 ## 1.4 The `CornerDescriptor` output
 
-Every detector in the workspace returns `Vec<CornerDescriptor>`.
+The detector returns `Vec<CornerDescriptor>`.
 The type lives in `chess-corners-core` and is re-exported by the
 facade. Fields:
 
 | Field           | Type                        | Meaning                                                                 |
 |-----------------|-----------------------------|-------------------------------------------------------------------------|
 | `x`, `y`        | `f32`                       | Subpixel position in input image pixels.                                |
-| `response`      | `f32`                       | Raw detector response at the peak. Scale is detector-specific.          |
+| `response`      | `f32`                       | Raw detector response at the peak.                                      |
 | `axes`          | `Option<[AxisEstimate; 2]>` | The two local grid axis directions, each with the standard error of its fit in radians (a fit-quality score, not a calibrated error bound) — or `None` when the orientation fit is disabled. |
 
 The two axes are **not** assumed orthogonal — projective warp or
@@ -139,15 +132,14 @@ positions you use.
   [Part II §2.1](part-02-using-the-detector.md#21-which-config-do-i-need).
 - To run the detector on an image: [Part II](part-02-using-the-detector.md).
 - To understand the ChESS response: [Part III](part-03-chess-detector.md).
-- To replace the deprecated Radon detector:
-  [Part II §2.1.3](part-02-using-the-detector.md#213-replacing-the-radon-detector).
 - To pick a localizer or image refiner: [Part V](part-05-refiners.md) for algorithms,
   [Part IX](part-09-benchmarks.md) for measurements.
 - Orientation methods (`RingFit` / `DiskFit`): [Part VI](part-06-orientation-methods.md).
 - Multiscale pipeline and image pyramid: [Part VII](part-07-multiscale-and-pyramids.md).
 - From C or C++: [Part X](part-10-cpp-bindings.md).
 - To contribute: [Part XI](part-11-contributing.md).
-- Upgrading from 1.x: [Part XII](part-12-migrating-to-2.0.md).
+- Upgrading: from 1.x [Part XII](part-12-migrating-to-2.0.md), from 2.x
+  [Part XIII](part-13-migrating-to-3.0.md).
 
 Rust API documentation builds alongside this book and is published
 at the same site:

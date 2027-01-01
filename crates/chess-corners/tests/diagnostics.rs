@@ -1,7 +1,7 @@
 //! The detection report and the searched response map describe the detection
 //! that `detect` runs.
 
-// It covers the deprecated Radon detector and settings too.
+// It covers the deprecated settings too.
 #![allow(deprecated)]
 
 use chess_corners::diagnostics::{DetectionReport, SearchReport};
@@ -11,14 +11,12 @@ use chess_corners::{
 use chess_corners_testutil::aa_chessboard;
 use image::{GrayImage, Luma};
 
-fn presets() -> [(&'static str, DetectorConfig); 6] {
+fn presets() -> [(&'static str, DetectorConfig); 4] {
     [
         ("fast", DetectorConfig::fast()),
         ("balanced", DetectorConfig::balanced()),
         ("thorough", DetectorConfig::thorough()),
         ("chess", DetectorConfig::chess()),
-        ("radon", DetectorConfig::radon()),
-        ("radon_multiscale", DetectorConfig::radon_multiscale()),
     ]
 }
 
@@ -44,10 +42,7 @@ fn checked_report(case: &str, cfg: DetectorConfig, img: &GrayImage) -> Detection
     );
 
     let accounted = |s: &SearchReport| {
-        let removed = s.removed_isolated
-            + s.removed_not_saddle
-            + s.removed_by_refiner
-            + s.removed_below_frame_threshold;
+        let removed = s.removed_isolated + s.removed_by_refiner;
         assert_eq!(s.candidates, removed + s.found, "{case}: {s:?}");
         assert!(s.at_fallback_position <= s.found, "{case}: {s:?}");
         if s.candidates > 0 {
@@ -85,18 +80,13 @@ fn every_preset_accounts_for_every_candidate() {
     for name in ["small", "mid", "large"] {
         images.push((name, test_image(name)));
     }
-    // In parallel, because Radon is slow in an unoptimized build.
-    std::thread::scope(|threads| {
-        for (name, img) in &images {
-            let photo = img.width() > 320;
-            for (preset, cfg) in presets() {
-                threads.spawn(move || {
-                    let report = checked_report(&format!("{preset} on {name}"), cfg, img);
-                    assert_eq!(report.corners > 0, photo, "{preset} on {name}");
-                });
-            }
+    for (name, img) in &images {
+        let photo = img.width() > 320;
+        for (preset, cfg) in presets() {
+            let report = checked_report(&format!("{preset} on {name}"), cfg, img);
+            assert_eq!(report.corners > 0, photo, "{preset} on {name}");
         }
-    });
+    }
     // Settings no preset has.
     for (case, cfg) in [
         (
@@ -106,14 +96,6 @@ fn every_preset_accounts_for_every_candidate() {
         (
             "upscaled pyramid",
             DetectorConfig::fast().with_upscale(UpscaleConfig::Fixed(2)),
-        ),
-        (
-            "upscaled Radon",
-            DetectorConfig::radon().with_upscale(UpscaleConfig::Fixed(2)),
-        ),
-        (
-            "Radon without a refiner",
-            DetectorConfig::radon_multiscale().without_refiner(),
         ),
         ("no merging", DetectorConfig::fast().with_merge_radius(0.0)),
     ] {
@@ -126,15 +108,20 @@ fn every_preset_accounts_for_every_candidate() {
 #[test]
 fn response_map_positions_map_to_the_input() {
     let img = board(280, 28);
-    let upscaled = |cfg: DetectorConfig| cfg.with_upscale(UpscaleConfig::Fixed(2));
     for (cfg, scale, origin) in [
         (DetectorConfig::fast(), 0.5, 0.5),
         (DetectorConfig::balanced(), 1.0, 0.0),
         (DetectorConfig::thorough(), 2.0, -0.25),
-        (DetectorConfig::radon(), 2.0, 0.0),
-        (DetectorConfig::radon_multiscale(), 1.0, 0.5),
-        (upscaled(DetectorConfig::radon()), 4.0, -0.25),
-        (upscaled(DetectorConfig::fast()), 1.0, 0.0),
+        (
+            DetectorConfig::balanced().with_upscale(UpscaleConfig::Fixed(4)),
+            4.0,
+            -0.375,
+        ),
+        (
+            DetectorConfig::fast().with_upscale(UpscaleConfig::Fixed(2)),
+            1.0,
+            0.0,
+        ),
     ] {
         let mut detector = Detector::new(cfg).unwrap();
         let response = detector.diagnostics().response_map(&img).unwrap();
@@ -200,16 +187,4 @@ fn the_stage_that_drops_corners_reports_them() {
     let fast = report(DetectorConfig::fast());
     assert_eq!(fast.search.scale, 0.5);
     assert_eq!(fast.window_search.unwrap().scale, 1.0);
-}
-
-/// The stages only Radon has: its saddle test, and the threshold of the frame
-/// on what the windows of a pyramid found.
-#[test]
-fn radon_stages_report_what_they_drop() {
-    let img = test_image("small");
-    let report = checked_report("small", DetectorConfig::radon_multiscale(), &img);
-    assert!(report.search.removed_not_saddle > 0, "{report}");
-    assert_eq!(report.search.removed_below_frame_threshold, 0);
-    let windows = report.window_search.unwrap();
-    assert!(windows.removed_below_frame_threshold > 0, "{windows}");
 }

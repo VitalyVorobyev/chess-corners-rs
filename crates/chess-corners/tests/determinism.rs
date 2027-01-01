@@ -17,8 +17,6 @@
 //! path has no reordering to guard against. Run via
 //! `cargo test -p chess-corners --features rayon` (or `--all-features`).
 
-// It covers the deprecated Radon detector too.
-#![allow(deprecated)]
 #![cfg(feature = "rayon")]
 
 use chess_corners::{CornerDescriptor, Detector, DetectorConfig};
@@ -125,26 +123,4 @@ fn fresh_detector_matches_reused_detector() {
         .detect_u8(&img, size as u32, size as u32)
         .expect("dimensions match");
     assert_descriptors_bit_identical("fresh vs. warm detector", &warm_baseline, &fresh_result);
-}
-
-/// Same contract on the Radon strategy, which has its own independent
-/// rayon row-chunking in `detect_peaks_from_radon`.
-#[test]
-fn repeated_radon_detection_is_byte_identical_and_stably_ordered() {
-    let size = 160usize;
-    let img = synthetic_board(size);
-    let cfg = DetectorConfig::radon();
-    let mut detector = Detector::new(cfg).expect("valid config");
-
-    let first = detector
-        .detect_u8(&img, size as u32, size as u32)
-        .expect("dimensions match");
-    assert!(!first.is_empty(), "fixture should yield corners");
-
-    for run in 1..=5 {
-        let again = detector
-            .detect_u8(&img, size as u32, size as u32)
-            .expect("dimensions match");
-        assert_descriptors_bit_identical(&format!("radon, run {run}"), &first, &again);
-    }
 }

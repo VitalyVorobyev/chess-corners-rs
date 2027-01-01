@@ -1,7 +1,6 @@
 mod chess;
 mod detection;
 mod multiscale;
-mod radon;
 mod refiner;
 mod removed;
 
@@ -12,6 +11,6 @@ pub use chess::{ChessConfig, OnRefinerReject};
 pub use detection::{DetectionStrategy, DetectorConfig};
 pub use multiscale::MultiscaleConfig;
 pub use refiner::ImageRefiner;
-pub use removed::removed_key_note;
+pub use removed::removed_setting_note;
 #[allow(deprecated)]
-pub use {chess::ChessRing, detection::DetectionParams, radon::RadonConfig};
+pub use {chess::ChessRing, detection::DetectionParams};
