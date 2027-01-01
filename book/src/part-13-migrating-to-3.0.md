@@ -114,7 +114,7 @@ let cfg = DetectorConfig::thorough()
     .with_orientation(OrientationMethod::DiskFit);
 ```
 
-Two things to watch, because a program that compiles can still find other corners:
+Three things to watch, because a program that compiles can still find other corners:
 
 - **Changing the radius of `thorough()`.** `thorough()` keeps the corners its refiner
   rejects. In 2.x that stayed when you set another refiner. Now it is part of the refiner,
@@ -122,11 +122,13 @@ Two things to watch, because a program that compiles can still find other corner
 - **The radius has no default.** `ImageRefiner::saddle_point()` and
   `SaddlePointConfig::default()` had radius 2, not the 3 of `balanced()`. Write
   `SaddlePoint::new(2)` for the same corners.
+- **Plain JavaScript ignores an old field name.** `cfg.orientationMethod = …` sets nothing;
+  the field is `cfg.orientation`. TypeScript reports it.
 
 | 2.x † | 3.0 |
 |---|---|
-| `multiscale`: single scale | delete the call |
-| `multiscale`: a pyramid | `scale` `Half`. It halves the image once; a pyramid of 3 or more levels lost corners of smaller squares |
+| `multiscale`: single scale, or a pyramid with 1 level | delete the call |
+| `multiscale`: a pyramid | `scale` `Half`. It halves the image once, as `fast()` always did. With 3 or more levels 2.x found other corners, so compare; if `Half` finds fewer, use `Full` |
 | `upscale` 2, 3, 4 | `scale` `Double`, `Triple`, `Quadruple` |
 | `upscale` together with a pyramid | `scale` `Double`, `Triple` or `Quadruple`: at least as many corners, in more time |
 | `on_refiner_reject` of the ChESS strategy | `on_reject` of the refiner |
@@ -134,7 +136,7 @@ Two things to watch, because a program that compiles can still find other corner
 | The preset `chess()` | `balanced()` with `threshold` 30 and no refiner |
 | `strategy`, `DetectionStrategy`, `ChessConfig` | delete the call; ChESS is the only detector |
 
-These settings are constants now, with the values every preset had:
+These settings are constants now, with the values of `fast()`, `balanced()` and `thorough()`:
 
 | 2.x | 3.0 |
 |---|---|
@@ -220,11 +222,11 @@ becomes
 | `strategy.chess.ring`, `strategy.chess.center_of_mass` | delete |
 | `strategy.radon` | start from a new preset ([§13.2](#132-the-radon-detector)), because `threshold` and `detection` were set for Radon as well |
 | `detection`, `merge_radius` | delete |
-| `multiscale`: `"single_scale"` | delete |
-| `multiscale`: `{"pyramid": …}` | `"scale": "half"` |
+| `multiscale`: `"single_scale"`, or a pyramid with `levels` 1 | delete |
+| `multiscale`: `{"pyramid": …}` with more levels | `"scale": "half"`, unless `upscale` is set |
 | `upscale`: `"disabled"` | delete |
 | `upscale`: `{"fixed": 2}`, `3`, `4` | `"scale": "double"`, `"triple"`, `"quadruple"` |
-| `refiner.saddle_point.radius` | the same. It is required: where it is missing, 2.x used 2 |
+| `refiner.saddle_point.radius` | the same. It is required. Where only the radius is missing, 2.x used 2; in a file without `refiner` it used 3 |
 | `refiner.saddle_point`: `max_offset`, `det_margin`, `min_abs_det` | delete |
 | `"refiner": null` | the same |
 | `orientation_method` | `orientation`, with the same values |
@@ -237,7 +239,7 @@ Loading an old file fails in every binding with an error that names the first ol
 what replaces it, such as:
 
 ```text
-this is a configuration of chess-corners 2.x, which has other keys than 3.0. `multiscale`: in place of a pyramid, write `"scale": "half"`; in place of `single_scale`, leave it out. For the other keys see https://vitalyvorobyev.github.io/chess-corners-rs/book/part-13-migrating-to-3.0.html
+this is a configuration of chess-corners 2.x, which has other keys than 3.0. `multiscale`: in place of a pyramid, write `"scale": "half"`; in place of `single_scale` or a pyramid with `levels` 1, or if `upscale` is set, leave it out. For the other keys see https://vitalyvorobyev.github.io/chess-corners-rs/book/part-13-migrating-to-3.0.html
 ```
 
 ## 13.5 Other functions

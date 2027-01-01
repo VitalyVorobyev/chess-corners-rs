@@ -23,6 +23,9 @@ ones.
 | 8 to 14 px | `balanced()` | `thorough()` | `thorough()`, scale `Quadruple`, refiner radius 1 | none is good: improve the focus |
 | 5 to 8 px | `thorough()`, `threshold` 15, refiner radius 1 | the same as for a chessboard | none is good: move closer | none is good: move closer |
 
+- **With `thorough()`, set the radius as `SaddlePoint::new(1)` with `KeepCenterOfMass`**
+  ([example](#212-charuco-boards-need-larger-squares)). Without it the refiner drops the
+  corners it rejects, which `thorough()` keeps.
 - **The scale `Quadruple` belongs in its one cell.** On ChArUco squares of 87 px it loses 18
   points of recall against `thorough()`, on blurred boards 28 to 32 points, and on
   other sharp boards of small squares it adds 20 to 170 false corners per 100 real

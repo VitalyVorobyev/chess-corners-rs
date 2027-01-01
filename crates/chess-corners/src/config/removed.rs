@@ -10,7 +10,7 @@ const REMOVED: &[(&str, &str)] = &[
     (
         "strategy",
         "leave it out, and write its `on_refiner_reject` as `on_reject` of the refiner. In place \
-         of `radon`, start from the preset `thorough`; for sharp ChArUco boards with squares of 8 \
+         of `radon` and its `threshold`, start from the preset `thorough`; for sharp ChArUco boards with squares of 8 \
          to 14 px, use the scale `quadruple` and the refiner radius 1",
     ),
     (
@@ -19,8 +19,8 @@ const REMOVED: &[(&str, &str)] = &[
     ),
     (
         "multiscale",
-        "in place of a pyramid, write `\"scale\": \"half\"`; in place of `single_scale`, leave it \
-         out",
+        "in place of a pyramid, write `\"scale\": \"half\"`; in place of `single_scale` or a \
+         pyramid with `levels` 1, or if `upscale` is set, leave it out",
     ),
     (
         "upscale",

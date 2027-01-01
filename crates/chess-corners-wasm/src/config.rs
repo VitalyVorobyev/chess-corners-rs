@@ -3,22 +3,12 @@
 use chess_corners as rs;
 use wasm_bindgen::prelude::*;
 
-/// A JavaScript enum with the variants of a Rust one.
+/// Conversions between a JavaScript enum and the Rust one with the same variants.
 ///
 /// A Rust variant missing from the list (the library is newer than these
 /// bindings) is an error, never another variant.
-macro_rules! js_enum {
-    (
-        $(#[$attr:meta])*
-        $name:ident { $($(#[$variant_attr:meta])* $variant:ident = $value:literal),+ $(,)? }
-    ) => {
-        $(#[$attr])*
-        #[wasm_bindgen]
-        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-        pub enum $name {
-            $($(#[$variant_attr])* $variant = $value,)+
-        }
-
+macro_rules! convert_enum {
+    ($name:ident { $($variant:ident),+ }) => {
         impl From<$name> for rs::$name {
             fn from(value: $name) -> Self {
                 match value {
@@ -41,53 +31,66 @@ macro_rules! js_enum {
     };
 }
 
+convert_enum!(SearchScale {
+    Half,
+    Full,
+    Double,
+    Triple,
+    Quadruple
+});
+convert_enum!(OnReject {
+    Drop,
+    KeepCenterOfMass
+});
+convert_enum!(OrientationMethod { RingFit, DiskFit });
+
 fn unknown_variant(value: &dyn std::fmt::Debug) -> JsError {
     JsError::new(&format!("{value:?} is not known to these bindings"))
 }
 
-js_enum!(
-    /// Resolution at which corners are searched, relative to the image. A higher
-    /// one finds smaller squares and costs time in proportion to its pixels.
-    // No variant is 0, which is what JavaScript passes for `undefined`.
-    SearchScale {
-        /// Search a half-resolution copy, then the full resolution in a small
-        /// window around each corner found there. An image whose shorter side is
-        /// below 256 px is searched as by `Full`.
-        Half = 1,
-        /// Search the image as it is.
-        Full = 2,
-        /// Search a copy enlarged 2 times.
-        Double = 3,
-        /// Search a copy enlarged 3 times.
-        Triple = 4,
-        /// Search a copy enlarged 4 times.
-        Quadruple = 5,
-    }
-);
+/// Resolution at which corners are searched, relative to the image. A higher
+/// one finds smaller squares and costs time in proportion to its pixels.
+// No variant is 0, which is what JavaScript passes for `undefined`.
+#[wasm_bindgen]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SearchScale {
+    /// Search a half-resolution copy, then the full resolution in a small
+    /// window around each corner found there. An image whose shorter side is
+    /// below 256 px is searched as by `Full`.
+    Half = 1,
+    /// Search the image as it is.
+    Full = 2,
+    /// Search a copy enlarged 2 times.
+    Double = 3,
+    /// Search a copy enlarged 3 times.
+    Triple = 4,
+    /// Search a copy enlarged 4 times.
+    Quadruple = 5,
+}
 
-js_enum!(
-    /// What happens to a corner the image refiner rejects or does not converge
-    /// on.
-    OnReject {
-        /// Drop a rejected corner, and keep a non-converged one at its first fit.
-        Drop = 0,
-        /// Give both kinds of corner their center-of-mass position. The refiner
-        /// then filters no noise: on a noisy image raise the threshold.
-        KeepCenterOfMass = 1,
-    }
-);
+/// What happens to a corner the image refiner rejects or does not converge
+/// on.
+#[wasm_bindgen]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OnReject {
+    /// Drop a rejected corner, and keep a non-converged one at its first fit.
+    Drop = 0,
+    /// Give both kinds of corner their center-of-mass position. The refiner
+    /// then filters no noise: on a noisy image raise the threshold.
+    KeepCenterOfMass = 1,
+}
 
-js_enum!(
-    /// How the directions of the two grid axes are fitted at each corner.
-    OrientationMethod {
-        /// Fit a model of the corner to the 16 samples of the detector's ring.
-        RingFit = 0,
-        /// Fit every pixel within 5.5 or 8 px. More accurate on overexposed
-        /// squares, unknown blur and strong perspective, at several times the
-        /// cost.
-        DiskFit = 1,
-    }
-);
+/// How the directions of the two grid axes are fitted at each corner.
+#[wasm_bindgen]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OrientationMethod {
+    /// Fit a model of the corner to the 16 samples of the detector's ring.
+    RingFit = 0,
+    /// Fit every pixel within 5.5 or 8 px. More accurate on overexposed
+    /// squares, unknown blur and strong perspective, at several times the
+    /// cost.
+    DiskFit = 1,
+}
 
 /// The saddle-point refiner, an immutable value.
 ///

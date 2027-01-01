@@ -121,8 +121,8 @@ Rust, Python, JavaScript and the CLI read the same JSON:
 
 An absent key takes the value of `balanced()`, and `null` is none.
 
-An unknown key, or an integer outside a field's range, is a `ConfigError` that names the
-key. `Detector(cfg)` and `apply_config(cfg)` raise `ConfigError` for values that make no
+An unknown key is a `ConfigError` that names the key; for a value of the wrong type the
+error gives its position. `Detector(cfg)` and `apply_config(cfg)` raise `ConfigError` for values that make no
 sense, such as a negative threshold.
 
 ## Example runners
