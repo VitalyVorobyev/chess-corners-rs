@@ -73,11 +73,16 @@ faint images: +45–48% error on the real blurred ChArUco, and on synthetic boar
 instead of 99.6% at a contrast of 40 gray levels and 67% instead of 76% at 20. A default has to hold up on
 images nobody has looked at; the [book](../book/src/part-02-using-the-detector.md#21-which-config-do-i-need) says
 when to set 2.
-The corners are lost because the first fit on the smaller window is noisier and lands beyond `max_offset`, 1.5 px.
-Reopens with a larger or radius-dependent `max_offset`, tested on real images at radius 2. On the synthetic boards
-2.5 px finds 99.6% and 74.6% of those corners, but `small.png` then returns 114 corners inside markers instead of 32.
-`max_offset` still goes as a setting: 3.0 can choose its value, or derive it from the radius, without a change of the
-API. A fixed 1.5 px is too small at radius 4 on a 2× upscaled image, which calibration-rs uses.
+The saddle point may move a corner by at most 1.5 px on each axis, at every radius; 3.0 has no setting for it. At
+radius 2 the first fit is noisier, so some faint corners leave that box, although 97–100% of them converge inside
+it. On real images a limit of 2.5 px brings back 1.1–1.6 points of recall on blurred boards, with 35% more false
+corners on blurred ring grids. Every other rule fails in the same way, with 15–35% more: 2 px, 0.75 × radius,
+radius + 0.5, and testing only the converged position. On `small.png`, 2.5 px returns 114 corners inside markers
+instead of 32. With `KeepCenterOfMass` a wider limit gives the better position, but it changes fewer than 1% of the
+corners, and on squares of 11 px it adds 1–2 false corners per 100.
+The limit is in pixels of the image the refiner reads. A caller that enlarges the image itself doubles the seed's
+error but not the limit, and keeps more unrefined corners; `upscale` does not have this problem.
+Reopens with a test that tells a noisy first fit from a wrong corner.
 Evidence: [refiner and radius](reference/real-benchmark.md#refiner-and-radius). [UQ-51]
 
 ### The default ChESS threshold is 60; `thorough()` and `chess()` keep 30
@@ -98,6 +103,10 @@ Evidence: [ChESS threshold](reference/detector-comparison.md#chess-threshold),
 Fitting the input's own pixels lowered the error at 2× and blur σ 1.5 from 0.060 to
 0.035 px, and raised recall on low contrast from .943 to .999. Interpolated pixels have
 correlated noise. [ALGO-03]
+On real images, `upscale` 2 with radius 2 was compared with a fit of radius 4 on a 2× copy. Its error is 8–38%
+higher on sharp squares of 11–40 px, by at most 0.009 px, and 6% lower on blurred ChArUco and on squares of 87 px.
+Both decode the same public PuzzleBoard images and label about the same number of corners. On rendered ChArUco boards
+without blur, `upscale` gave 12 wrong ids, all on squares of 11 px, and the copy none.
 Factors 3 and 4 stay by judgement, against the rule of the benchmark: they add 18.5 points of recall
 on ChArUco squares of 11 px, but lose 1.5 on the tuning images, which have no small squares.
 Evidence: [upscaling](reference/real-benchmark.md#upscaling).
