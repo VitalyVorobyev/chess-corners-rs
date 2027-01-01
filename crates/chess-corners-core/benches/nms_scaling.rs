@@ -1,15 +1,14 @@
 //! Threshold -> NMS -> cluster-filter peak extraction.
 //!
-//! Isolates stage 1 of ChESS detection
-//! ([`detect_peaks_from_response_with_refine_radius`]) on a fixed dense
-//! response map, so the time is that of the scan, the 5×5 local-max window
-//! and the positive-neighbour count.
+//! Isolates [`search_peaks`] on a fixed dense response map, so the time is
+//! that of the scan, the 5×5 local-max window and the positive-neighbour
+//! count.
 //!
 //! ```text
 //! cargo bench -p chess-corners-core --bench nms_scaling
 //! ```
 
-use chess_corners_core::{chess_response_u8, detect_peaks_from_response_with_refine_radius};
+use chess_corners_core::{chess_response_u8, internal::search_peaks};
 use chess_corners_testutil::synth_chessboard;
 use criterion::{criterion_group, criterion_main, Criterion, Throughput};
 use std::hint::black_box;
@@ -25,7 +24,7 @@ fn bench_nms_scaling(c: &mut Criterion) {
     // the suppression window.
     group.bench_function("radius_2", |b| {
         b.iter(|| {
-            let peaks = detect_peaks_from_response_with_refine_radius(black_box(&resp), 0.0, 0);
+            let (peaks, _) = search_peaks(black_box(&resp), 0.0, 0);
             black_box(peaks.len())
         });
     });

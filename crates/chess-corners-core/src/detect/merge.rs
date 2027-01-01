@@ -4,6 +4,9 @@ use super::Corner;
 #[cfg(feature = "tracing")]
 use tracing::instrument;
 
+/// Corners within this distance of each other are one, in pixels.
+pub const MERGE_RADIUS: f32 = 3.0;
+
 /// Merge corners within a given radius, keeping the strongest response.
 ///
 /// Each corner joins the **first** kept corner within `radius` of it,
@@ -16,7 +19,7 @@ use tracing::instrument;
 /// expected cost is `O(N)` in the number of corners, and memory is `O(N)`
 /// whatever the radius or the extent of the corner cloud.
 #[cfg_attr(feature = "tracing", instrument(level = "info", skip(corners)))]
-pub fn merge_corners_simple(corners: &mut Vec<Corner>, radius: f32) -> Vec<Corner> {
+pub fn merge_corners(corners: &mut Vec<Corner>, radius: f32) -> Vec<Corner> {
     let n = corners.len();
     if n == 0 {
         return Vec::new();
@@ -174,7 +177,7 @@ mod tests {
             Corner::new(11.0, 11.0, 5.0),
             Corner::new(20.0, 20.0, 3.0),
         ];
-        let merged = merge_corners_simple(&mut corners, 2.5);
+        let merged = merge_corners(&mut corners, 2.5);
         assert_eq!(merged.len(), 2);
         assert!(merged.iter().any(|c| (c.x - 11.0).abs() < 1e-6
             && (c.y - 11.0).abs() < 1e-6
@@ -211,7 +214,7 @@ mod tests {
     }
 
     fn assert_matches_naive(corners: &[Corner], radius: f32, what: &str) {
-        let indexed = merge_corners_simple(&mut corners.to_vec(), radius);
+        let indexed = merge_corners(&mut corners.to_vec(), radius);
         let naive = merge_corners_naive(&mut corners.to_vec(), radius * radius);
         assert_eq!(bits(&indexed), bits(&naive), "{what}, radius={radius}");
     }
@@ -277,7 +280,7 @@ mod tests {
             Corner::new(4000.0, 3000.0, 3.0),
         ];
         for radius in [1e-3, f32::MIN_POSITIVE] {
-            let merged = merge_corners_simple(&mut corners.clone(), radius);
+            let merged = merge_corners(&mut corners.clone(), radius);
             assert_eq!(
                 bits(&merged),
                 bits(&[corners[0].clone(), corners[2].clone()])
@@ -288,12 +291,12 @@ mod tests {
     #[test]
     fn merge_corners_handles_empty_and_zero_radius() {
         let mut empty: Vec<Corner> = Vec::new();
-        let merged = merge_corners_simple(&mut empty, 1.0);
+        let merged = merge_corners(&mut empty, 1.0);
         assert!(merged.is_empty());
 
         let mut few = vec![Corner::new(1.0, 1.0, 1.0), Corner::new(1.5, 1.5, 2.0)];
         // Zero radius is a no-op merge — every input survives.
-        let merged = merge_corners_simple(&mut few, 0.0);
+        let merged = merge_corners(&mut few, 0.0);
         assert_eq!(merged.len(), 2);
     }
 }

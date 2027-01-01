@@ -20,10 +20,8 @@ The `orientation` field on `DetectorConfig` (and the
 | `DiskFit`    | `"disk_fit"` | Fits every pixel within 5.5 or 8 px. More accurate, several times the cost.  |
 | *(disabled)* | `null`       | Skip the fit entirely. `without_orientation()` (Rust/Python), `withoutOrientation()` (JS), `CC_ORIENTATION_NONE` (C). Each descriptor's `axes` is then `None`. |
 
-`RingFit` and `DiskFit` produce the same `AxisFitResult` shape:
-`(theta1, theta2, fit_std_error_theta1, fit_std_error_theta2, amp, rms)`.
-They differ in the image evidence they use and in the failure modes they
-handle.
+`RingFit` and `DiskFit` return the same two angles with their errors. They
+differ in the image evidence they use and in the failure modes they handle.
 
 Both report, per axis, the residual-based least-squares standard error
 of their own fit (`AxisEstimate::fit_std_error`, radians):

@@ -1,25 +1,12 @@
-//! Two-axis projective orientation fit at a chessboard corner.
-//!
-//! The detector lifts each subpixel corner to an [`AxisFitResult`] that
-//! carries the two local grid-axis directions, the standard error of
-//! each axis fit, and a residual RMS. The actual fit is pluggable via
-//! [`OrientationMethod`].
-//!
-//! [`fit_axes_at_point`] is the public entry point: it samples the
-//! ring at `(cx, cy)` and dispatches to the chosen method. A
-//! crate-private `fit_axes_from_samples` variant accepts pre-sampled
-//! ring values directly and backs this module's own unit tests.
-//!
-//! New algorithm variants plug into the [`OrientationMethod`] enum without
-//! breaking SemVer thanks to the `#[non_exhaustive]` attribute.
+//! The fit of the two grid axes at a chessboard corner, by one of the methods
+//! of [`OrientationMethod`].
 
-mod api;
 mod descriptor;
 mod disk_fit;
 mod ring_fit;
 
-pub use api::{fit_axes_at_point, AxisFitResult};
-pub use descriptor::describe_corners;
+pub use descriptor::{describe_corners, fit_axes_at_point};
+pub use ring_fit::TwoAxisFit;
 
 /// Method used to fit the two grid axes at a detected corner.
 ///

@@ -17,8 +17,7 @@ name = "chess_corners_core"
 path = "src/lib.rs"
 
 [features]
-default = ["std"]
-std = []
+default = []
 rayon = ["dep:rayon"]
 simd = []
 tracing = ["dep:tracing"]

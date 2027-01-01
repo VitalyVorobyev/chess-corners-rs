@@ -125,8 +125,8 @@ jobs:
       - name: test chess-core feature matrix (simd)
         if: matrix.toolchain == 'nightly'
         run: |
-          cargo test -p chess-corners-core --tests --no-default-features --features "std,simd"
-          cargo test -p chess-corners-core --tests --no-default-features --features "std,rayon,simd"
+          cargo test -p chess-corners-core --tests --no-default-features --features simd
+          cargo test -p chess-corners-core --tests --no-default-features --features "rayon,simd"
 
       - name: test chess facade feature matrix (no simd)
         if: matrix.toolchain == 'stable'

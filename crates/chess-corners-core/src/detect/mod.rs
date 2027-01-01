@@ -5,12 +5,7 @@
 pub mod chess;
 mod merge;
 
-pub use chess::detect::{
-    detect_corners_from_response, detect_corners_from_response_with_refiner,
-    detect_peaks_from_response_with_refine_radius, find_corners_u8, refine_corners_on_image,
-    refine_corners_on_image_with_fallback,
-};
-pub use merge::merge_corners_simple;
+pub use merge::{merge_corners, MERGE_RADIUS};
 
 /// A detected corner candidate (subpixel position with raw response strength).
 #[derive(Clone, Debug)]
@@ -22,7 +17,7 @@ pub struct Corner {
     pub y: f32,
     /// Raw detector response at the integer peak (before refinement).
     pub strength: f32,
-    /// See [`Corner::at_fallback_position`].
+    /// See [`at_fallback_position`].
     pub(crate) at_fallback: bool,
 }
 
@@ -37,16 +32,15 @@ impl Corner {
             at_fallback: false,
         }
     }
+}
 
-    /// Whether a refiner ran on this corner but did not place it: it rejected
-    /// the corner or did not converge. The corner then sits at the position
-    /// of the fallback refiner, or at the saddle-point fit around the detected
-    /// pixel, which are less accurate.
-    #[doc(hidden)]
-    #[inline]
-    pub fn at_fallback_position(&self) -> bool {
-        self.at_fallback
-    }
+/// Whether a refiner ran on `corner` but did not place it: it rejected the
+/// corner or did not converge. The corner then sits at the position of the
+/// fallback refiner, or at the saddle-point fit around the detected pixel,
+/// which are less accurate.
+#[inline]
+pub fn at_fallback_position(corner: &Corner) -> bool {
+    corner.at_fallback
 }
 
 /// Direction of one local grid axis with the standard error of its fit.

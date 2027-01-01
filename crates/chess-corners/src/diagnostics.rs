@@ -28,7 +28,7 @@
 
 use std::fmt;
 
-use chess_corners_core::Corner;
+use chess_corners_core::{internal::at_fallback_position, Corner};
 
 /// Storage for a dense detector response map (one score per pixel).
 pub use chess_corners_core::ResponseMap;
@@ -135,7 +135,7 @@ impl SearchReport {
         Self {
             removed_by_refiner: self.candidates - self.removed_isolated - corners.len(),
             found: corners.len(),
-            at_fallback_position: corners.iter().filter(|c| c.at_fallback_position()).count(),
+            at_fallback_position: corners.iter().filter(|c| at_fallback_position(c)).count(),
             ..self
         }
     }

@@ -1,6 +1,6 @@
 //! Dense ChESS response computation for 8-bit grayscale inputs.
 use super::ring::{RING, RING_RADIUS};
-use crate::ResponseMap;
+use crate::{ImageView, ResponseMap};
 
 #[cfg(feature = "rayon")]
 use rayon::prelude::*;
@@ -34,13 +34,8 @@ use tracing::instrument;
 #[cfg(feature = "rayon")]
 const PIXELS_PER_JOB: usize = 40_000;
 
-/// Rectangular region of interest with half-open coordinate semantics
-/// `[x0, x1) × [y0, y1)`.
-///
-/// Coordinates are in image-pixel space relative to the
-/// [`ImageView`](crate::ImageView)'s `origin` offset. The invariants
-/// `x0 < x1` and `y0 < y1` are enforced by [`Roi::new`], which returns
-/// `None` when they are violated.
+/// A rectangle of whole pixels, half-open: `[x0, x1) × [y0, y1)`. It is never
+/// empty.
 #[derive(Clone, Copy, Debug)]
 pub struct Roi {
     x0: usize,
@@ -131,7 +126,7 @@ fn ring_interior(w: usize, h: usize) -> Option<(usize, usize, usize, usize)> {
 /// well below that upper bound.
 ///
 /// The paper's acceptance criterion is simply `R > 0`, which a `threshold` of
-/// `0.0` gives in [`crate::detect_corners_from_response`]. A higher threshold
+/// `0.0` gives in [`crate::find_corners`]. A higher threshold
 /// trades sensitivity for fewer false positives; it is not part of the score
 /// definition.
 ///
@@ -170,15 +165,21 @@ pub fn chess_response_u8(img: &[u8], w: usize, h: usize) -> ResponseMap {
         img.len(),
         w * h,
     );
+    let view = ImageView {
+        data: img,
+        width: w,
+        height: h,
+    };
     let mut map = ResponseMap::default();
-    chess_response_u8_into(img, w, h, &mut map);
+    chess_response_u8_into(view, &mut map);
     map
 }
 
 /// [`chess_response_u8`] written into `map`, whose allocation is reused.
 /// The previous size and contents of `map` do not matter.
-pub(crate) fn chess_response_u8_into(img: &[u8], w: usize, h: usize, map: &mut ResponseMap) {
-    let source = ResponseSource::new(img, w, h);
+pub fn chess_response_u8_into(img: ImageView<'_>, map: &mut ResponseMap) {
+    let (w, h) = (img.width, img.height);
+    let source = ResponseSource::new(img);
     source.prepare(map, w, h, None);
     // `max(1)`: an empty map has no rows, and the chunk size must not be 0.
     let row_len = w.max(1);
@@ -199,51 +200,18 @@ pub(crate) fn chess_response_u8_into(img: &[u8], w: usize, h: usize, map: &mut R
     }
 }
 
-/// Compute the ChESS response only inside a rectangular ROI of the image.
+/// The ChESS response of the pixels of `img` inside `roi`, written into `map`.
+/// The map has the size of the part of `roi` inside the image, and its pixel
+/// `(0, 0)` is the first pixel of that part.
 ///
-/// The ROI is given in image coordinates [x0, x1) × [y0, y1) via [`Roi`]. The
-/// returned [`ResponseMap`] has width (x1 - x0) and height (y1 - y0), with
-/// coordinates relative to (x0, y0).
+/// Pixels whose ring leaves the image are 0, and the detector ignores them.
+/// Every other pixel has its response in the whole image, bit for bit, up to
+/// the edge of `roi`: the rings read the image outside it.
 ///
-/// Pixels where the ChESS ring would go out of bounds (w.r.t. the *full*
-/// image) are left at 0.0, and the detector ignores them. Every other pixel
-/// has its full-frame response, up to the ROI's edge: the rows go through the
-/// same kernel as in [`chess_response_u8`], one after the other, so the
-/// values are equal bit for bit.
-///
-/// # Panics
-///
-/// Panics if `img.len() != img_w * img_h` (the *full* image, not the ROI).
-#[cfg_attr(
-    feature = "tracing",
-    instrument(
-        level = "debug",
-        skip(img),
-        fields(img_w, img_h, roi_w = roi.x1 - roi.x0, roi_h = roi.y1 - roi.y0)
-    )
-)]
-pub fn chess_response_u8_patch(img: &[u8], img_w: usize, img_h: usize, roi: Roi) -> ResponseMap {
-    assert_eq!(
-        img.len(),
-        img_w * img_h,
-        "chess_response_u8_patch: img.len() ({}) must equal img_w*img_h ({img_w} * {img_h} = {})",
-        img.len(),
-        img_w * img_h,
-    );
-    let mut map = ResponseMap::default();
-    chess_response_u8_patch_into(img, img_w, img_h, roi, &mut map);
-    map
-}
-
-/// [`chess_response_u8_patch`] written into `map`, whose allocation is
-/// reused. The previous size and contents of `map` do not matter.
-pub(crate) fn chess_response_u8_patch_into(
-    img: &[u8],
-    img_w: usize,
-    img_h: usize,
-    roi: Roi,
-    map: &mut ResponseMap,
-) {
+/// The allocation of `map` is reused; its previous size and contents do not
+/// matter.
+pub fn chess_response_u8_patch_into(img: ImageView<'_>, roi: Roi, map: &mut ResponseMap) {
+    let (img_w, img_h) = (img.width, img.height);
     // Clamp ROI to the image bounds
     let (x0, x1) = (roi.x0.min(img_w), roi.x1.min(img_w));
     let (y0, y1) = (roi.y0.min(img_h), roi.y1.min(img_h));
@@ -253,7 +221,7 @@ pub(crate) fn chess_response_u8_patch_into(
         (0, 0)
     };
 
-    let source = ResponseSource::new(img, img_w, img_h);
+    let source = ResponseSource::new(img);
     let (gx0, gy0, gx1, gy1) = source.interior;
     let [vx0, vx1] = [gx0, gx1].map(|x| x.clamp(x0, x1) - x0);
     let [vy0, vy1] = [gy0, gy1].map(|y| y.clamp(y0, y1) - y0);
@@ -274,11 +242,11 @@ struct ResponseSource<'a> {
 }
 
 impl<'a> ResponseSource<'a> {
-    fn new(img: &'a [u8], w: usize, h: usize) -> Self {
+    fn new(img: ImageView<'a>) -> Self {
         Self {
-            img,
-            w,
-            interior: ring_interior(w, h).unwrap_or_default(),
+            img: img.data,
+            w: img.width,
+            interior: ring_interior(img.width, img.height).unwrap_or_default(),
         }
     }
 
@@ -476,19 +444,21 @@ mod tests {
         y * w + x
     }
 
+    fn view(img: &[u8], w: usize, h: usize) -> ImageView<'_> {
+        ImageView::from_u8_slice(w, h, img).unwrap()
+    }
+
+    fn patch_response(img: &[u8], w: usize, h: usize, roi: Roi) -> ResponseMap {
+        let mut map = ResponseMap::default();
+        chess_response_u8_patch_into(view(img, w, h), roi, &mut map);
+        map
+    }
+
     #[test]
     #[should_panic(expected = "chess_response_u8: img.len()")]
     fn chess_response_u8_panics_on_dimension_mismatch() {
         let img = vec![0u8; 10];
         let _ = chess_response_u8(&img, 4, 4);
-    }
-
-    #[test]
-    #[should_panic(expected = "chess_response_u8_patch: img.len()")]
-    fn chess_response_u8_patch_panics_on_dimension_mismatch() {
-        let img = vec![0u8; 10];
-        let roi = Roi::new(0, 0, 2, 2).unwrap();
-        let _ = chess_response_u8_patch(&img, 4, 4, roi);
     }
 
     /// An image with no room for one ring has no valid centre: the map keeps
@@ -512,7 +482,7 @@ mod tests {
             assert_eq!((map.width(), map.height()), (w, h));
             assert_eq!(map.data(), vec![0.0; w * h], "{w}x{h}");
             if let Some(roi) = Roi::new(0, 0, w, h) {
-                let patch = chess_response_u8_patch(&img, w, h, roi);
+                let patch = patch_response(&img, w, h, roi);
                 assert_eq!((patch.width(), patch.height()), (w, h));
                 assert_eq!(patch.data(), map.data(), "patch {w}x{h}");
             }
@@ -657,7 +627,7 @@ mod tests {
                 let rect = (interior % (R + 3), 1, w - interior % 3, h);
                 let expected = reference_bits(&img, (w, h), rect);
                 let roi = Roi::new(rect.0, rect.1, rect.2, rect.3).unwrap();
-                let patch = chess_response_u8_patch(&img, w, h, roi);
+                let patch = patch_response(&img, w, h, roi);
                 assert_eq!(bits(&patch), expected, "{w}x{h}, {rect:?}");
             }
         }
@@ -690,7 +660,7 @@ mod tests {
             let [img, ..] = test_images(w, h);
             map.data.fill(f32::NAN);
             let (capacity, before) = (map.data.capacity(), map.data.as_ptr());
-            chess_response_u8_into(&img, w, h, &mut map);
+            chess_response_u8_into(view(&img, w, h), &mut map);
             assert_eq!((map.width(), map.height()), (w, h));
             assert_eq!(bits(&map), reference_bits(&img, (w, h), (0, 0, w, h)));
             if w * h <= capacity {
@@ -701,7 +671,7 @@ mod tests {
                 unreachable!()
             };
             map.data.fill(f32::NAN);
-            chess_response_u8_patch_into(&img, w, h, roi, &mut map);
+            chess_response_u8_patch_into(view(&img, w, h), roi, &mut map);
             let expected = if w * h == 0 {
                 Vec::new()
             } else {

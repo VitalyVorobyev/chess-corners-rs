@@ -1,14 +1,6 @@
-//! Lift detector candidates into [`CornerDescriptor`]s by sampling the
-//! source image and dispatching to an [`OrientationMethod`].
-//!
-//! The detector path produces intermediate [`Corner`] values;
-//! [`describe_corners`] then samples the original image on a ChESS
-//! ring around each corner and fits a parametric two-axis intensity
-//! model to estimate the local grid geometry. The fit body itself
-//! lives in the sibling `ring_fit` and `disk_fit` submodules;
-//! this file is a sampling and assembly shim.
+//! The fit of the two grid axes at each corner.
 
-use super::{disk_fit, ring_fit, OrientationMethod};
+use super::{disk_fit, ring_fit, OrientationMethod, TwoAxisFit};
 use crate::detect::chess::ring::RING;
 use crate::detect::{AxisEstimate, Corner, CornerDescriptor};
 use crate::imageview::ImageView;
@@ -17,97 +9,39 @@ use rayon::prelude::*;
 #[cfg(feature = "tracing")]
 use tracing::instrument;
 
-/// Smoothing slope of the tanh sign approximation used in the
-/// intensity model. Re-exposed at module scope so the in-file tests
-/// keep compiling unchanged after the fit body moved.
-#[cfg(test)]
-const TANH_BETA: f32 = 4.0;
-
-/// Convert raw corner candidates into full descriptors by sampling the
-/// source image and running the chosen [`OrientationMethod`] at each
-/// corner.
+/// Fit the directions of the two grid axes at each of `corners`, whose
+/// positions are pixels of `image`.
 ///
-/// Orientation and polarity follow the conventions documented on
-/// [`CornerDescriptor`]. A corner's axes depend on the image around it,
-/// not on the other corners.
+/// Returns one descriptor per corner, in input order, with the conventions
+/// documented on [`CornerDescriptor`]. A corner's axes depend on the image
+/// around it, not on the other corners.
 ///
-/// Returns one descriptor per input corner, in input order.
-///
-/// When `method` is `None` the orientation fit is skipped entirely — no
-/// ring is sampled and no model is fit — and every descriptor carries
-/// `axes: None`. This is the cheaper fast path: it does strictly less work
-/// (no per-corner ring or disk buffer) than any fitted
-/// method.
+/// With `method` `None` the fit, which is the largest cost per corner, is
+/// skipped and every descriptor has `axes: None`.
 #[cfg_attr(
     feature = "tracing",
     instrument(
         level = "info",
-        skip(img, corners),
+        skip(image, corners),
         fields(corners = corners.len(), method = ?method)
     )
 )]
 pub fn describe_corners(
-    img: &[u8],
-    w: usize,
-    h: usize,
+    image: ImageView<'_>,
     corners: Vec<Corner>,
     method: Option<OrientationMethod>,
 ) -> Vec<CornerDescriptor> {
-    // Fast path: orientation skipped. No sampling and no fit:
-    // only the output vector is allocated. Parallelism and
-    // output order match the fitted path (index-stable `par` collect).
-    let Some(method) = method else {
-        #[cfg(feature = "rayon")]
-        {
-            return corners
-                .into_par_iter()
-                .map(|c| CornerDescriptor::without_axes(c.x, c.y, c.strength))
-                .collect();
-        }
-        #[cfg(not(feature = "rayon"))]
-        {
-            return corners
-                .into_iter()
-                .map(|c| CornerDescriptor::without_axes(c.x, c.y, c.strength))
-                .collect();
-        }
-    };
-
-    let ring_phi = ring_angles();
-    // Bundle the source buffer into a zero-origin view so the per-corner
-    // fit takes one argument instead of an `(img, w, h)` triple. Field
-    // access (not `ImageView::sample_*`) keeps the downstream sampling
-    // bit-identical.
-    let view = ImageView {
-        data: img,
-        width: w,
-        height: h,
-        origin: [0, 0],
-    };
-
-    let describe = |c: Corner| -> CornerDescriptor {
-        let fit = match method {
-            OrientationMethod::RingFit => {
-                let samples = sample_ring(view.data, view.width, view.height, c.x, c.y);
-                ring_fit::fit_ring(&samples, &ring_phi)
-            }
-            OrientationMethod::DiskFit => disk_fit::fit(view, c.x, c.y),
-        };
-        CornerDescriptor {
-            x: c.x,
-            y: c.y,
-            response: c.strength,
-            axes: Some([
-                AxisEstimate {
-                    angle: fit.theta1,
-                    fit_std_error: fit.fit_std_error_theta1,
-                },
-                AxisEstimate {
-                    angle: fit.theta2,
-                    fit_std_error: fit.fit_std_error_theta2,
-                },
-            ]),
-        }
+    let describe = |c: Corner| CornerDescriptor {
+        x: c.x,
+        y: c.y,
+        response: c.strength,
+        axes: method.map(|method| {
+            let fit = fit_axes_at_point(image, c.x, c.y, method);
+            [
+                AxisEstimate::new(fit.theta1, fit.fit_std_error_theta1),
+                AxisEstimate::new(fit.theta2, fit.fit_std_error_theta2),
+            ]
+        }),
     };
 
     #[cfg(feature = "rayon")]
@@ -120,16 +54,26 @@ pub fn describe_corners(
     }
 }
 
-/// Sample the 16-point ChESS ring around `(x, y)` using bilinear interpolation.
-pub(crate) fn sample_ring(img: &[u8], w: usize, h: usize, x: f32, y: f32) -> [f32; 16] {
-    RING.map(|(dx, dy)| sample_bilinear(img, w, h, x + dx as f32, y + dy as f32))
-}
-
-/// Angles of each ring sample in image coordinates, via `atan2(dy, dx)`.
-pub(crate) fn ring_angles() -> [f32; 16] {
-    // Hidden from the optimizer, which would compute the angles itself and
-    // round one of them otherwise than `atan2` does in an unoptimized build.
-    std::hint::black_box(RING).map(|(dx, dy)| (dy as f32).atan2(dx as f32))
+/// Fit the two axes at the position `(cx, cy)` of `image`.
+///
+/// [`OrientationMethod::RingFit`] samples the 16 points of the ChESS ring;
+/// [`OrientationMethod::DiskFit`] chooses its own support.
+pub fn fit_axes_at_point(
+    image: ImageView<'_>,
+    cx: f32,
+    cy: f32,
+    method: OrientationMethod,
+) -> TwoAxisFit {
+    match method {
+        OrientationMethod::RingFit => {
+            let samples = RING.map(|(dx, dy)| {
+                let (x, y) = (cx + dx as f32, cy + dy as f32);
+                sample_bilinear(image.data, image.width, image.height, x, y)
+            });
+            ring_fit::fit_ring(&samples)
+        }
+        OrientationMethod::DiskFit => disk_fit::fit(image, cx, cy),
+    }
 }
 
 fn sample_bilinear(img: &[u8], w: usize, h: usize, x: f32, y: f32) -> f32 {
@@ -158,165 +102,4 @@ fn sample_bilinear(img: &[u8], w: usize, h: usize, x: f32, y: f32) -> f32 {
     let i0 = i00 * (1.0 - wx) + i10 * wx;
     let i1 = i01 * (1.0 - wx) + i11 * wx;
     i0 * (1.0 - wy) + i1 * wy
-}
-
-#[cfg(test)]
-mod tests {
-    use super::super::ring_fit::{canonicalize, fit_ring, TwoAxisFit};
-    use super::*;
-    use core::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI};
-
-    #[inline]
-    fn fit_two_axes(samples: &[f32; 16], ring_phi: &[f32; 16]) -> TwoAxisFit {
-        fit_ring(samples, ring_phi)
-    }
-
-    /// Evaluate the intensity model at angle φ for given parameters.
-    fn eval_model(phi: f32, mu: f32, amp: f32, theta1: f32, theta2: f32) -> f32 {
-        let h1 = (TANH_BETA * (phi - theta1).sin()).tanh();
-        let h2 = (TANH_BETA * (phi - theta2).sin()).tanh();
-        mu + amp * h1 * h2
-    }
-
-    fn synthetic_ring(mu: f32, amp: f32, theta1: f32, theta2: f32) -> ([f32; 16], [f32; 16]) {
-        let phi = ring_angles();
-        let mut samples = [0.0f32; 16];
-        for i in 0..16 {
-            samples[i] = eval_model(phi[i], mu, amp, theta1, theta2);
-        }
-        (samples, phi)
-    }
-
-    #[test]
-    fn fit_recovers_axis_aligned_corner() {
-        let (samples, phi) = synthetic_ring(128.0, 80.0, PI * 0.25, PI * 0.75);
-        let fit = fit_two_axes(&samples, &phi);
-
-        assert!(fit.theta1 >= 0.0 && fit.theta1 < PI);
-        assert!(fit.theta2 > fit.theta1 && fit.theta2 < fit.theta1 + PI);
-        let err1 = ((fit.theta1 - PI * 0.25).abs()).min((fit.theta1 - (PI * 0.25 + PI)).abs());
-        let err2 = ((fit.theta2 - PI * 0.75).abs()).min((fit.theta2 - (PI * 0.75 + PI)).abs());
-        assert!(err1 < 1e-2, "theta1 err {err1} for fit {fit:?}");
-        assert!(err2 < 1e-2, "theta2 err {err2} for fit {fit:?}");
-        assert!(fit.amp > 60.0, "amp {}", fit.amp);
-        assert!(fit.rms < 1e-2, "rms {}", fit.rms);
-        assert!(fit.fit_std_error_theta1 < 5e-2);
-        assert!(fit.fit_std_error_theta2 < 5e-2);
-    }
-
-    #[test]
-    fn fit_recovers_non_orthogonal_corner() {
-        let t1 = 30f32.to_radians();
-        let t2 = 100f32.to_radians();
-        let (samples, phi) = synthetic_ring(120.0, 60.0, t1, t2);
-        let fit = fit_two_axes(&samples, &phi);
-
-        let fold = |x: f32, target: f32| -> f32 {
-            let d = (x - target).abs();
-            d.min(PI - d).min((x - target - PI).abs())
-        };
-        let err1 = fold(fit.theta1, t1);
-        let err2 = fold(fit.theta2, t2);
-        assert!(err1 < 0.05, "theta1 {} vs {t1}, err {err1}", fit.theta1);
-        assert!(err2 < 0.05, "theta2 {} vs {t2}, err {err2}", fit.theta2);
-    }
-
-    #[test]
-    fn fit_polarity_swap_on_sign_flip() {
-        let t1 = 0.3f32;
-        let t2 = 0.3 + FRAC_PI_2;
-        let (s_pos, phi) = synthetic_ring(128.0, 80.0, t1, t2);
-        let (s_neg, _) = synthetic_ring(128.0, -80.0, t1, t2);
-
-        let fit_pos = fit_two_axes(&s_pos, &phi);
-        let fit_neg = fit_two_axes(&s_neg, &phi);
-
-        let mod_pi = |x: f32| x.rem_euclid(PI);
-        let pos_lines = [mod_pi(fit_pos.theta1), mod_pi(fit_pos.theta2)];
-        let neg_lines = [mod_pi(fit_neg.theta1), mod_pi(fit_neg.theta2)];
-        let pair_err = |a: &[f32; 2], b: &[f32; 2]| -> f32 {
-            let d = |x: f32, y: f32| {
-                let e = (x - y).abs();
-                e.min(PI - e)
-            };
-            let opt1 = d(a[0], b[0]).max(d(a[1], b[1]));
-            let opt2 = d(a[0], b[1]).max(d(a[1], b[0]));
-            opt1.min(opt2)
-        };
-        assert!(
-            pair_err(&pos_lines, &neg_lines) < 0.02,
-            "lines mismatch: pos={pos_lines:?}, neg={neg_lines:?}"
-        );
-        assert!(fit_pos.amp > 0.0 && fit_neg.amp > 0.0);
-    }
-
-    #[test]
-    fn fit_flat_ring_returns_degenerate() {
-        let phi = ring_angles();
-        let samples = [77.0f32; 16];
-        let fit = fit_two_axes(&samples, &phi);
-        assert_eq!(fit.amp, 0.0);
-        assert!(fit.fit_std_error_theta1 >= PI - 1e-3);
-        assert!(fit.fit_std_error_theta2 >= PI - 1e-3);
-        assert!(fit.theta1 >= 0.0 && fit.theta1 < PI);
-        assert!(fit.theta2 > fit.theta1 && fit.theta2 < fit.theta1 + PI);
-    }
-
-    #[test]
-    fn canonicalization_enforces_invariants() {
-        let cases = [
-            (0.1f32, 0.1 + FRAC_PI_2, 10.0),
-            (0.1 + 3.0 * PI, 0.1 + 3.0 * PI + FRAC_PI_2, 10.0),
-            (0.1, 0.1 + FRAC_PI_2, -10.0),
-            (0.1, 0.1 + FRAC_PI_2 + PI, 10.0),
-            (0.1, 0.1 - FRAC_PI_4, 5.0),
-        ];
-        for (t1, t2, a) in cases {
-            let (c1, c2, ca, _) = canonicalize(t1, t2, a);
-            assert!((0.0..PI + 1e-6).contains(&c1), "theta1 {c1}");
-            assert!(c2 > c1 && c2 < c1 + PI + 1e-6, "theta2 {c2} vs {c1}");
-            assert!(ca >= 0.0, "amp {ca}");
-        }
-    }
-
-    /// Simple LCG-based deterministic pseudo-noise generator.
-    fn lcg_noise(seed: u64, n: usize, sigma: f32) -> Vec<f32> {
-        let mut state = seed;
-        let mut out = Vec::with_capacity(n);
-        for _ in 0..n {
-            let mut acc = 0.0f32;
-            for _ in 0..6 {
-                state = state
-                    .wrapping_mul(6364136223846793005)
-                    .wrapping_add(1442695040888963407);
-                let u = ((state >> 33) as f32) / ((1u64 << 31) as f32) - 1.0;
-                acc += u;
-            }
-            out.push(sigma * acc / 6f32.sqrt());
-        }
-        out
-    }
-
-    #[test]
-    fn fit_std_error_grows_with_noise() {
-        let t1 = FRAC_PI_4;
-        let t2 = 3.0 * FRAC_PI_4;
-
-        let (clean_samples, phi) = synthetic_ring(128.0, 80.0, t1, t2);
-        let clean_fit = fit_two_axes(&clean_samples, &phi);
-
-        let mut noisy_samples = clean_samples;
-        for (i, n) in lcg_noise(42, 16, 5.0).iter().enumerate() {
-            noisy_samples[i] += *n;
-        }
-        let noisy_fit = fit_two_axes(&noisy_samples, &phi);
-
-        assert!(clean_fit.fit_std_error_theta1 < 5e-2);
-        assert!(clean_fit.fit_std_error_theta2 < 5e-2);
-        assert!(noisy_fit.fit_std_error_theta1 > clean_fit.fit_std_error_theta1);
-        assert!(noisy_fit.fit_std_error_theta2 > clean_fit.fit_std_error_theta2);
-        assert!(noisy_fit.fit_std_error_theta1.is_finite());
-        assert!(noisy_fit.fit_std_error_theta2.is_finite());
-        assert!(noisy_fit.rms > clean_fit.rms);
-    }
 }

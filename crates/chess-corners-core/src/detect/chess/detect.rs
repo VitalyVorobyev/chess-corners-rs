@@ -1,119 +1,62 @@
-//! Corner detection utilities built on top of the dense ChESS response map.
+//! From the dense ChESS response map to corners: its peaks, and their subpixel
+//! positions.
 
-use super::response::chess_response_u8;
 use super::ring::RING_RADIUS;
-use crate::detect::{Corner, CornerDescriptor};
+use crate::detect::{merge_corners, Corner, MERGE_RADIUS};
+use crate::frame::FrameMap;
 use crate::imageview::ImageView;
-use crate::orientation::{describe_corners, OrientationMethod};
 use crate::refine::{
     refine_each, CenterOfMassRefiner, CornerRefiner, RefineContext, RefineResult, RefineStatus,
+    SaddlePointRefiner,
 };
 use crate::ResponseMap;
 
 #[cfg(feature = "tracing")]
 use tracing::instrument;
 
-/// Response pixels [`detect_peaks_from_response_with_refine_radius`] tests
-/// against the threshold together: it skips a block with none above.
+/// Response pixels [`search_peaks`] tests against the threshold together: it
+/// skips a block with none above.
 const SCAN_BLOCK: usize = 32;
 
 /// Half-width of the non-maximum suppression window, in pixels.
-pub(crate) const NMS_RADIUS: usize = 2;
+pub const NMS_RADIUS: usize = 2;
 
 /// Fewest positive neighbours in that window a peak needs: an isolated
 /// positive pixel is noise.
 const MIN_CLUSTER_SIZE: usize = 2;
 
-/// Compute corners starting from an 8-bit grayscale image.
+/// Find the corners of `image` in its response map.
 ///
-/// This is a convenience that combines:
-/// - chess_response_u8 (dense response map)
-/// - thresholding + NMS
-/// - the center-of-mass localizer
-/// - the fit of the two grid axes with `orientation`, or none
+/// A corner is the maximum of its 5×5 neighbourhood in `response`. Its response
+/// is above `threshold` and above 0, and at least two of its neighbours have
+/// a positive response. Corners are returned in scan order.
 ///
-/// `threshold` is an absolute floor on the raw response: a corner needs a
-/// response above it, and above 0.
+/// Without a `refiner` the position is the center of mass of the response in
+/// that neighbourhood. With one it is the saddle point of the image, which is
+/// more accurate; a corner that the refiner rejects is dropped. Of corners
+/// within 3 pixels of each other only the strongest stays.
 ///
 /// # Panics
 ///
-/// Panics if `img.len() != w * h`.
-pub fn find_corners_u8(
-    img: &[u8],
-    w: usize,
-    h: usize,
+/// Panics if `response` has another size than `image`.
+pub fn find_corners(
+    image: ImageView<'_>,
+    response: &ResponseMap,
     threshold: f32,
-    orientation: Option<OrientationMethod>,
-) -> Vec<CornerDescriptor> {
+    refiner: Option<&mut SaddlePointRefiner>,
+) -> Vec<Corner> {
     assert_eq!(
-        img.len(),
-        w * h,
-        "find_corners_u8: img.len() ({}) must equal w*h ({w} * {h} = {})",
-        img.len(),
-        w * h,
+        (response.w, response.h),
+        (image.width, image.height),
+        "find_corners: the response map must have the size of the image"
     );
-    let resp = chess_response_u8(img, w, h);
-    let corners = detect_corners_from_response(&resp, threshold);
-    describe_corners(img, w, h, corners, orientation)
-}
-
-/// Core detector: run NMS + the center-of-mass localizer on an existing
-/// response map.
-///
-/// Useful if you want to reuse the response map for debugging or tuning. A
-/// corner is the maximum of its 5×5 neighbourhood, has a response above
-/// `threshold` and above 0, and has at least two neighbours there with a
-/// positive response.
-pub fn detect_corners_from_response(resp: &ResponseMap, threshold: f32) -> Vec<Corner> {
-    detect_corners_from_response_with_refiner(resp, threshold, None, &mut CenterOfMassRefiner)
-}
-
-/// [`detect_corners_from_response`] with the peaks localized by `refiner`.
-///
-/// Wires [`detect_peaks_from_response_with_refine_radius`] (stage 1:
-/// threshold + NMS + cluster-filter on the response map) into
-/// [`refine_corners_on_image`] (stage 2: image-domain subpixel
-/// refinement). The two stages are available individually for callers
-/// that want to inspect or replace either half.
-pub fn detect_corners_from_response_with_refiner(
-    resp: &ResponseMap,
-    threshold: f32,
-    image: Option<ImageView<'_>>,
-    refiner: &mut dyn CornerRefiner,
-) -> Vec<Corner> {
-    let peaks = detect_peaks_from_response_with_refine_radius(resp, threshold, refiner.radius());
-    refine_corners_on_image(peaks, image, Some(resp), refiner)
-}
-
-/// Stage 1 of ChESS detection: threshold + NMS + cluster-filter on the
-/// response map.
-///
-/// Returns peaks at integer coordinates (cast to `f32`) with the raw
-/// response value as `strength`. The refiner is **not** consulted at
-/// this stage — image-domain subpixel refinement runs separately in
-/// [`refine_corners_on_image`].
-///
-/// A peak keeps a margin of the NMS radius (2) plus `refine_radius` pixels to
-/// the part of the map that holds responses, so its whole NMS window is
-/// evaluated and a refiner with that patch half-width can operate on it.
-/// Pass `refine_radius = 0` when no refiner needs the extra border. In a
-/// whole-image map, responses start a ring radius from the image border; in
-/// a [`chess_response_u8_patch`](crate::chess_response_u8_patch) map they
-/// reach the patch edge except where the patch touches that border, so an
-/// ROI finds exactly the full-frame peaks that lie this margin inside it.
-///
-/// See [`detect_corners_from_response_with_refiner`] for the fused
-/// variant that combines both stages.
-#[cfg_attr(
-    feature = "tracing",
-    instrument(level = "debug", skip(resp), fields(w = resp.w, h = resp.h))
-)]
-pub fn detect_peaks_from_response_with_refine_radius(
-    resp: &ResponseMap,
-    threshold: f32,
-    refine_radius: i32,
-) -> Vec<Corner> {
-    search_peaks(resp, threshold, refine_radius).0
+    let refiner: &mut dyn CornerRefiner = match refiner {
+        Some(saddle) => saddle,
+        None => &mut CenterOfMassRefiner,
+    };
+    let (peaks, _) = search_peaks(response, threshold, refiner.radius());
+    let mut corners = localize_peaks(peaks, response, image, FrameMap::IDENTITY, refiner, None);
+    merge_corners(&mut corners, MERGE_RADIUS)
 }
 
 /// The rows of the suppression window around `(x, y)`, which must lie inside
@@ -127,9 +70,22 @@ fn window(resp: &ResponseMap, x: usize, y: usize) -> impl Iterator<Item = &[f32]
     })
 }
 
-/// [`detect_peaks_from_response_with_refine_radius`] and the number of
-/// candidates it dropped for having too few positive neighbours.
-pub(crate) fn search_peaks(
+/// The peaks of `resp`, on integer pixels and in scan order, and the number of
+/// local maxima above the threshold that are dropped because fewer than two
+/// neighbours have a positive response.
+///
+/// A peak keeps a margin of [`NMS_RADIUS`] plus `refine_radius` pixels to
+/// the part of the map that holds responses, so that its suppression window is
+/// complete and a refiner with that patch half-width can place it. In a
+/// whole-image map, responses start a ring radius from the image border; in the
+/// map of an ROI they reach its edge except where that is the image border, so
+/// an ROI has exactly the peaks of the whole image that lie this margin inside
+/// it.
+#[cfg_attr(
+    feature = "tracing",
+    instrument(level = "debug", skip(resp), fields(w = resp.w, h = resp.h))
+)]
+pub fn search_peaks(
     resp: &ResponseMap,
     threshold: f32,
     refine_radius: i32,
@@ -197,71 +153,38 @@ pub(crate) fn search_peaks(
     (corners, isolated)
 }
 
-/// Stage 2 of detection: subpixel localization of the peaks with
-/// `refiner` — the ChESS center-of-mass localizer, which reads `response`,
-/// or an image refiner, which reads `image`.
+/// Give `peaks`, as [`search_peaks`] returned them for `response`, their final
+/// position with `refiner`, in the frame of `image` and in input order.
 ///
-/// Each input peak
-/// is fed to `refiner` with a [`RefineContext`] containing the image
-/// view and the optional response map. Peaks the refiner rejects
-/// (status not [`RefineStatus::Accepted`]) are dropped from the
-/// output; accepted peaks are emitted with their refined subpixel
-/// `(x, y)` and the **input** `strength` (the refiner does not
-/// rescore the peak strength).
+/// `frame` places the response (the fine frame) relative to `image` (the
+/// coarse frame), so the peaks may come from an upscaled copy of `image` or
+/// from a tile of it: they are mapped to `image` first, an image refiner fits
+/// `image`'s own pixels, and the center of mass reads the response where it is.
 ///
-/// Output order matches the order of the input vector — necessary for
-/// downstream stages that assume a stable scan order — with or without
-/// the `rayon` feature, which refines large sets on several threads.
+/// A peak that `refiner` rejects is dropped. With a `fallback`, a peak that
+/// `refiner` rejects or does not converge on takes `fallback`'s result
+/// instead, if `fallback` accepts it.
 #[cfg_attr(
     feature = "tracing",
-    instrument(level = "debug", skip(corners, image, response, refiner))
+    instrument(
+        level = "debug",
+        skip_all,
+        fields(peaks = corners.len(), fallback = fallback.is_some())
+    )
 )]
-pub fn refine_corners_on_image(
-    corners: Vec<Corner>,
-    image: Option<ImageView<'_>>,
-    response: Option<&ResponseMap>,
-    refiner: &mut dyn CornerRefiner,
-) -> Vec<Corner> {
-    refine_corners(corners, RefineContext::new(image, response), refiner, None)
-}
-
-/// [`refine_corners_on_image`] with a second refiner for the peaks the first
-/// rejects or does not converge on.
-///
-/// Each peak is refined with `refiner`. A peak it rejects, or accepts
-/// without converging (the saddle-point refiner's integer-grid fit when
-/// re-centring fails), is refined with `fallback` from the input peak
-/// position and takes that result when `fallback` accepts it; otherwise it
-/// keeps `refiner`'s result, so a non-converged peak stays at its `refiner`
-/// position and a rejected one is dropped. The output is therefore every corner [`refine_corners_on_image`]
-/// returns with `refiner`, plus the corners only `fallback` localized, in
-/// input order; only the positions of non-converged corners can differ.
-///
-/// The facade uses it to keep the ChESS center of mass for the corners an
-/// image refiner rejects or does not converge on.
-#[cfg_attr(
-    feature = "tracing",
-    instrument(level = "debug", skip(corners, image, response, refiner, fallback))
-)]
-pub fn refine_corners_on_image_with_fallback(
-    corners: Vec<Corner>,
-    image: Option<ImageView<'_>>,
-    response: Option<&ResponseMap>,
-    refiner: &mut dyn CornerRefiner,
-    fallback: &mut dyn CornerRefiner,
-) -> Vec<Corner> {
-    let ctx = RefineContext::new(image, response);
-    refine_corners(corners, ctx, refiner, Some(fallback))
-}
-
-/// [`refine_corners_on_image`], or
-/// [`refine_corners_on_image_with_fallback`] when `fallback` is given.
-pub(crate) fn refine_corners(
-    corners: Vec<Corner>,
-    ctx: RefineContext<'_>,
+pub fn localize_peaks(
+    mut corners: Vec<Corner>,
+    response: &ResponseMap,
+    image: ImageView<'_>,
+    frame: FrameMap,
     refiner: &mut dyn CornerRefiner,
     fallback: Option<&mut dyn CornerRefiner>,
 ) -> Vec<Corner> {
+    for c in &mut corners {
+        [c.x, c.y] = frame.to_coarse([c.x, c.y]);
+    }
+    let mut ctx = RefineContext::new(Some(image), Some(response));
+    ctx.response_frame = frame;
     let mut results = refine_each(refiner, ctx, &corners);
     if let Some(fallback) = fallback {
         let unsettled: Vec<usize> = results
@@ -299,9 +222,9 @@ pub(crate) fn refine_corners(
 mod tests {
     use super::*;
     use crate::detect::chess::response::{
-        chess_response_u8_into, chess_response_u8_patch, chess_response_u8_patch_into, Roi,
+        chess_response_u8, chess_response_u8_into, chess_response_u8_patch_into, Roi,
     };
-    use crate::refine::{RefineContext, RefineStatus, SaddlePointRefiner};
+    use crate::orientation::{describe_corners, OrientationMethod};
     use image::{GrayImage, Luma};
 
     fn make_quadrant_corner(size: u32, dark: u8, bright: u8) -> GrayImage {
@@ -361,7 +284,7 @@ mod tests {
                         }
                     }
                 }
-                let peaks = detect_peaks_from_response_with_refine_radius(&resp, THRESHOLD, 0);
+                let peaks = search_peaks(&resp, THRESHOLD, 0).0;
                 let peaks: Vec<_> = peaks
                     .iter()
                     .map(|c| [c.x, c.y, c.strength].map(f32::to_bits))
@@ -379,8 +302,10 @@ mod tests {
     fn reused_maps_give_the_peaks_of_fresh_maps() {
         let (w, h) = (96, 80);
         let img = chess_corners_testutil::textured_image(w, h, 3);
+        let view = ImageView::from_u8_slice(w, h, &img).unwrap();
         let peaks = |resp: &ResponseMap| -> Vec<[u32; 3]> {
-            detect_peaks_from_response_with_refine_radius(resp, 0.0, 0)
+            let (peaks, _) = search_peaks(resp, 0.0, 0);
+            peaks
                 .iter()
                 .map(|c| [c.x, c.y, c.strength].map(f32::to_bits))
                 .collect()
@@ -396,12 +321,13 @@ mod tests {
         let mut found = 0;
         for (x0, y0, x1, y1) in rois {
             let roi = Roi::new(x0, y0, x1, y1).unwrap();
-            chess_response_u8_patch_into(&img, w, h, roi, &mut map);
-            let fresh = chess_response_u8_patch(&img, w, h, roi);
+            chess_response_u8_patch_into(view, roi, &mut map);
+            let mut fresh = ResponseMap::default();
+            chess_response_u8_patch_into(view, roi, &mut fresh);
             assert_eq!(peaks(&map), peaks(&fresh), "{roi:?}");
             found += peaks(&map).len();
 
-            chess_response_u8_into(&img, w, h, &mut map);
+            chess_response_u8_into(view, &mut map);
             let fresh = chess_response_u8(&img, w, h);
             assert_eq!(peaks(&map), peaks(&fresh), "whole image after {roi:?}");
             found += peaks(&map).len();
@@ -409,56 +335,49 @@ mod tests {
         assert!(found > 50, "{found} peaks");
     }
 
+    /// Bits of the positions [`localize_peaks`] gives one peak of `img`.
+    fn localize(
+        img: &[u8],
+        size: usize,
+        peak: [f32; 2],
+        refiner: &mut dyn CornerRefiner,
+        fallback: Option<&mut dyn CornerRefiner>,
+    ) -> Vec<[u32; 2]> {
+        let view = ImageView::from_u8_slice(size, size, img).unwrap();
+        let resp = chess_response_u8(img, size, size);
+        let peaks = vec![Corner::new(peak[0], peak[1], 1.0)];
+        localize_peaks(peaks, &resp, view, FrameMap::IDENTITY, refiner, fallback)
+            .iter()
+            .map(|c| [c.x.to_bits(), c.y.to_bits()])
+            .collect()
+    }
+
     /// A peak the primary refiner accepts keeps the primary's result; a peak
     /// it rejects gets the fallback's.
     #[test]
     fn rejected_peaks_fall_back_and_accepted_peaks_are_unchanged() {
-        let size = 32u32;
-        let img = make_quadrant_corner(size, 20, 220);
-        let view = ImageView::from_u8_slice(size as usize, size as usize, img.as_raw()).unwrap();
-        let resp = chess_response_u8(img.as_raw(), size as usize, size as usize);
-        let peaks = vec![Corner::new(16.0, 16.0, 1.0)];
-        let saddle = || SaddlePointRefiner::new(2);
+        let size = 32usize;
+        let img = make_quadrant_corner(size as u32, 20, 220);
+        let run = |refiner: &mut dyn CornerRefiner, fall_back: bool| {
+            let mut com = CenterOfMassRefiner;
+            let fallback = fall_back.then_some(&mut com as &mut dyn CornerRefiner);
+            localize(img.as_raw(), size, [16.0, 16.0], refiner, fallback)
+        };
 
         // Accepted by the primary: the fallback changes nothing.
-        let primary =
-            refine_corners_on_image(peaks.clone(), Some(view), Some(&resp), &mut saddle());
+        let mut saddle = SaddlePointRefiner::new(2);
+        let primary = run(&mut saddle, false);
         assert_eq!(primary.len(), 1);
-        let with_fallback = refine_corners_on_image_with_fallback(
-            peaks.clone(),
-            Some(view),
-            Some(&resp),
-            &mut saddle(),
-            &mut CenterOfMassRefiner,
-        );
-        assert_eq!(bits(&with_fallback), bits(&primary));
+        assert_eq!(run(&mut saddle, true), primary);
 
         // Rejected by the primary (a radius-0 fit rejects every seed): the
         // fallback's position, where dropping would lose the corner.
-        let rejecting = || SaddlePointRefiner::new(0);
-        let dropped =
-            refine_corners_on_image(peaks.clone(), Some(view), Some(&resp), &mut rejecting());
-        assert!(dropped.is_empty());
-        let fallback_only = refine_corners_on_image(
-            peaks.clone(),
-            Some(view),
-            Some(&resp),
-            &mut CenterOfMassRefiner,
-        );
+        let mut rejecting = SaddlePointRefiner::new(0);
+        assert!(run(&mut rejecting, false).is_empty());
+        let fallback_only = run(&mut CenterOfMassRefiner, false);
         assert_eq!(fallback_only.len(), 1);
-        let kept = refine_corners_on_image_with_fallback(
-            peaks,
-            Some(view),
-            Some(&resp),
-            &mut rejecting(),
-            &mut CenterOfMassRefiner,
-        );
-        assert_eq!(bits(&kept), bits(&fallback_only));
-    }
-
-    /// Position bits of each corner.
-    fn bits(c: &[Corner]) -> Vec<[u32; 2]> {
-        c.iter().map(|c| [c.x.to_bits(), c.y.to_bits()]).collect()
+        let kept = run(&mut rejecting, true);
+        assert_eq!(kept, fallback_only);
     }
 
     /// A peak the primary refiner accepts without converging (its
@@ -473,25 +392,17 @@ mod tests {
         gaussian_blur(&mut img, SIZE, 2.5);
         add_gaussian_noise(&mut img, 10.0, 255);
         let view = ImageView::from_u8_slice(SIZE, SIZE, &img).unwrap();
-        let resp = chess_response_u8(&img, SIZE, SIZE);
-        let peaks = vec![Corner::new(15.0, 15.0, 1.0)];
-        let (mut saddle, mut com) = (SaddlePointRefiner::new(2), CenterOfMassRefiner);
+        let mut saddle = SaddlePointRefiner::new(2);
+        let seed = [15.0, 15.0];
 
-        let primary = saddle.refine([15.0, 15.0], RefineContext::new(Some(view), None));
+        let primary = saddle.refine(seed, RefineContext::new(Some(view), None));
         assert_eq!(primary.status, RefineStatus::Accepted);
         assert!(!primary.converged);
 
-        let fallback_only =
-            refine_corners_on_image(peaks.clone(), Some(view), Some(&resp), &mut com);
-        let with_fallback = refine_corners_on_image_with_fallback(
-            peaks,
-            Some(view),
-            Some(&resp),
-            &mut saddle,
-            &mut com,
-        );
-        assert_eq!(with_fallback.len(), 1);
-        assert_eq!(bits(&with_fallback), bits(&fallback_only));
+        let fallback_only = localize(&img, SIZE, seed, &mut CenterOfMassRefiner, None);
+        assert_eq!(fallback_only.len(), 1);
+        let com = Some(&mut CenterOfMassRefiner as &mut dyn CornerRefiner);
+        assert_eq!(localize(&img, SIZE, seed, &mut saddle, com), fallback_only);
     }
 
     /// A non-converged peak the fallback rejects keeps the primary result
@@ -508,33 +419,48 @@ mod tests {
         gaussian_blur(&mut img, SIZE, 0.8);
         let view = ImageView::from_u8_slice(SIZE, SIZE, &img).unwrap();
         let resp = chess_response_u8(&img, SIZE, SIZE);
-        let peaks = vec![Corner::new(2.0, 10.0, 1.0)];
         let (mut saddle, mut com) = (SaddlePointRefiner::new(2), CenterOfMassRefiner);
+        let seed = [2.0, 10.0];
 
         let ctx = RefineContext::new(Some(view), Some(&resp));
-        let primary = saddle.refine([2.0, 10.0], ctx);
+        let primary = saddle.refine(seed, ctx);
         assert_eq!(primary.status, RefineStatus::Accepted);
         assert!(!primary.converged);
-        assert_ne!(com.refine([2.0, 10.0], ctx).status, RefineStatus::Accepted);
+        assert_ne!(com.refine(seed, ctx).status, RefineStatus::Accepted);
 
-        let primary_only =
-            refine_corners_on_image(peaks.clone(), Some(view), Some(&resp), &mut saddle);
-        let with_fallback = refine_corners_on_image_with_fallback(
-            peaks,
-            Some(view),
-            Some(&resp),
-            &mut saddle,
-            &mut com,
-        );
-        assert_eq!(with_fallback.len(), 1);
-        assert_eq!(bits(&with_fallback), bits(&primary_only));
+        let primary_only = localize(&img, SIZE, seed, &mut saddle, None);
+        assert_eq!(primary_only.len(), 1);
+        let with_fallback = localize(&img, SIZE, seed, &mut saddle, Some(&mut com));
+        assert_eq!(with_fallback, primary_only);
     }
 
     #[test]
-    #[should_panic(expected = "find_corners_u8: img.len()")]
-    fn find_corners_u8_panics_on_dimension_mismatch() {
-        let img = vec![0u8; 10];
-        let _ = find_corners_u8(&img, 4, 4, 0.0, None);
+    #[should_panic(expected = "the response map must have the size of the image")]
+    fn find_corners_panics_on_a_map_of_another_size() {
+        let image = ImageView::from_u8_slice(20, 10, &[0; 200]).unwrap();
+        find_corners(image, &chess_response_u8(&[0; 200], 10, 20), 0.0, None);
+    }
+
+    /// Two peaks: one above the threshold among positive responses, one alone.
+    #[test]
+    fn corners_need_the_threshold_and_positive_neighbours() {
+        let mut resp = ResponseMap::new(30, 21, vec![0.0; 30 * 21]);
+        for (x, y, v) in [(10, 10, 10.0), (9, 10, 4.0), (11, 10, 4.0), (20, 10, 10.0)] {
+            resp.data[y * 30 + x] = v;
+        }
+        let blank = [0u8; 30 * 21];
+        let image = ImageView::from_u8_slice(30, 21, &blank).unwrap();
+        let corners = find_corners(image, &resp, 6.0, None);
+        assert_eq!(corners.len(), 1);
+        assert_eq!([corners[0].x, corners[0].y, corners[0].strength], [10.0; 3]);
+        assert!(find_corners(image, &resp, 10.0, None).is_empty());
+        assert_eq!(search_peaks(&resp, 6.0, 0).1, 1);
+    }
+
+    #[test]
+    fn a_map_without_margin_has_no_peaks() {
+        let resp = ResponseMap::new(8, 8, vec![1.0; 64]);
+        assert!(search_peaks(&resp, 0.0, 0).0.is_empty());
     }
 
     #[test]
@@ -546,7 +472,10 @@ mod tests {
         let img = make_quadrant_corner(size, 20, 220);
         let detect = |img: &GrayImage| {
             let side = size as usize;
-            find_corners_u8(img, side, side, 0.0, Some(OrientationMethod::RingFit))
+            let view = ImageView::from_u8_slice(side, side, img).unwrap();
+            let response = chess_response_u8(img, side, side);
+            let corners = find_corners(view, &response, 0.0, None);
+            describe_corners(view, corners, Some(OrientationMethod::RingFit))
         };
         let corners = detect(&img);
         assert!(!corners.is_empty(), "expected at least one descriptor");
@@ -625,7 +554,9 @@ mod tests {
         let expected = CenterOfMassRefiner.refine([cx as f32, cy as f32], ctx);
         assert_eq!(expected.status, RefineStatus::Accepted);
 
-        let corners = detect_corners_from_response(&resp, 0.0);
+        let blank = [0u8; 32 * 32];
+        let image = ImageView::from_u8_slice(32, 32, &blank).unwrap();
+        let corners = find_corners(image, &resp, 0.0, None);
         assert_eq!(corners.len(), 1);
         let c = &corners[0];
         assert!((c.x - expected.x).abs() < 1e-6);

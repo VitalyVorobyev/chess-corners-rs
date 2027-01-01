@@ -17,12 +17,12 @@ One breaking release that makes the library smaller. No date.
 - **Detector.** ChESS is the only one; the Radon detector is removed. Done.
 - **Corner.** Position, response, axes and their `fit_std_error`. The position covariance,
   its settings and the noise estimate are removed. Done.
-- **Leftovers.** Features that do nothing, and the parts of core that only the facade uses.
+- **Core.** One function per stage is public; what only the facade uses is internal. Features that
+  did nothing and the vcpkg port are removed. Done.
 
 ## Later
 
-No release assigned: images with a row stride without a copy (`API-15`) and the
-vcpkg port (`CPP-05`), which is installed and tested, or deleted, before 3.0.
+No release assigned: images with a row stride without a copy (`API-15`).
 
 ## Not planned
 

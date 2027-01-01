@@ -76,9 +76,9 @@ pub struct PyramidLevel<'a> {
     /// let pyramid = build_pyramid(base, &params, &mut buffers);
     ///
     /// for level in &pyramid.levels {
-    ///     for x in 0..level.img.width {
+    ///     for x in 0..level.img.width() {
     ///         let x_base = (x as f32 + 0.5) / level.scale - 0.5;
-    ///         assert_eq!(f32::from(level.img.data[x]), 4.0 * x_base);
+    ///         assert_eq!(f32::from(level.img.data()[x]), 4.0 * x_base);
     ///     }
     /// }
     /// ```

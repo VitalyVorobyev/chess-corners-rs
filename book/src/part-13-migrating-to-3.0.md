@@ -22,7 +22,7 @@ Position, response, axes and their `fit_std_error` are unchanged.
 | **Rust**: `CornerDescriptor::position_covariance`, `PositionCovariance` | nothing; use one constant |
 | `DetectorConfig::uncertainty`, `with_uncertainty`, `Uncertainty`, `NoiseLevel` | delete the call |
 | `estimate_noise_sigma_u8`, `Detector::last_noise_sigma`, `ChessError::InvalidNoiseSigma` | nothing |
-| `chess-corners-core`: `Refiner::with_covariance`, and `position_covariance` and `noise_covariance_per_unit_variance` of `Corner` and `RefineResult` | nothing; use one constant |
+| `chess-corners-core`: `position_covariance` and `noise_covariance_per_unit_variance` of `Corner` | nothing; use one constant |
 | **Python**: `Detections.position_covariance` | nothing; use one constant |
 | `DetectorConfig.uncertainty`, `with_uncertainty`, `Uncertainty` | delete the call |
 | `estimate_noise_sigma`, `Detections.noise_sigma` | nothing |
@@ -69,10 +69,7 @@ remedy is better focus or more pixels per square.
 | `ChessError::RadonThresholdAboveOne` | delete the match arm |
 | `diagnostics`: `radon_heatmap_u8`, `radon_heatmap_image`, and the methods `radon_heatmap` and `radon_heatmap_u8` | `response_map_u8`, `response_map` |
 | `SearchReport::removed_not_saddle`, `removed_below_frame_threshold` | nothing; they were 0 for ChESS |
-| `chess-corners-core`: `RadonDetector`, `RadonDetectorParams`, `RadonBuffers`, `RadonResponseView`, `radon_response_u8`, `detect_peaks_from_radon`, the feature `radon-sat-u32` | `ChessDetector` |
-| `chess-corners-core`: the trait `DenseDetector` † | the same methods on `ChessDetector` itself: delete the import |
-| `DenseDetector::refine_peaks_on_image`, `refine_peaks_on_image_with_fallback` † | the functions `refine_corners_on_image`, `refine_corners_on_image_with_fallback` |
-| `DenseDetector::retain_frame_peaks` † | delete the call; it changed nothing for ChESS |
+| `chess-corners-core`: `RadonDetector`, `RadonDetectorParams`, `RadonBuffers`, `RadonResponseView`, `radon_response_u8`, `detect_peaks_from_radon`, the feature `radon-sat-u32`, the trait `DenseDetector` † | the three functions of [§13.7](#137-chess-corners-core-and-box-image-pyramid) |
 | **Python**: `DetectorConfig.radon`, `radon_multiscale` | `DetectorConfig.thorough`, see above |
 | `with_radon`, `RadonConfig`, `PeakFitMode`, `DetectionStrategy.from_radon` and `.radon` | delete the call |
 | `Detector.radon_heatmap` | `Detector.response_map` |
@@ -156,7 +153,6 @@ The names in each language:
 | `with_refiner(ImageRefiner::SaddlePoint(cfg))`, `SaddlePointConfig` | `with_refiner(SaddlePoint::new(radius))` |
 | `with_orientation_method` | `with_orientation` |
 | `ChessError::Upscale`, `UpscaleError`, and the variants for removed settings | `ChessError::ImageTooLarge`; otherwise delete the match arm |
-| `chess-corners-core`: `ChessParams`, `CenterOfMassConfig`, `SaddlePointConfig`, `RefinerKind` | functions take the threshold; `SaddlePointRefiner::new(radius)`; `CenterOfMassRefiner` has no settings |
 | **Python**: `MultiscaleConfig`, `UpscaleConfig`, `with_multiscale`, `with_upscale` | `SearchScale`, `with_scale` |
 | `ImageRefiner.saddle_point(cfg)`, `SaddlePointConfig` | `SaddlePoint(radius, on_reject)` |
 | `OnRefinerReject`, `with_chess` | `OnReject`, in the refiner |
@@ -261,6 +257,38 @@ than the image. Take the map's `scale` into account.
 `CC_ERR_DIMENSION_MISMATCH` have other values, and `cc_abi_version()` returns 11. Rebuild
 against the new header. A C++ program built against the 2.x header throws on the version
 check instead of reading a stale layout.
+
+The vcpkg port is gone; CMake can build the library from a git tag
+([§10.2](part-10-cpp-bindings.md#102-installing)).
+
+## 13.7 chess-corners-core and box-image-pyramid
+
+Skip this section if you depend on `chess-corners` only.
+
+`chess-corners-core` has one function per stage: `chess_response_u8`, `find_corners`,
+`describe_corners`. Together they give the corners of `chess-corners` at the scale `Full`.
+
+| 2.x † | 3.0 |
+|---|---|
+| `find_corners_u8`, `detect_corners_from_response`, `detect_corners_from_response_with_refiner` | `find_corners`, which also merges corners within 3 px of each other, then `describe_corners` |
+| `ChessDetector`, `ChessBuffers` | the three functions; `chess_corners::Detector` to reuse buffers |
+| `ChessParams`, `CenterOfMassConfig`, `SaddlePointConfig`, `RefinerKind` | the threshold is an argument; `SaddlePointRefiner::new(radius)` |
+| `describe_corners(img, w, h, …)` | `describe_corners(image, …)` with an `ImageView` |
+| `CenterOfMassRefiner` | `find_corners` with the refiner `None` |
+| `chess_response_u8_patch` | `chess_response_u8`, or `Detector::detect_u8_roi` of `chess-corners` |
+| `detect_peaks_from_response_with_refine_radius`, `refine_corners_on_image`, `refine_corners_on_image_with_fallback`, `merge_corners_simple`, `CornerRefiner`, `Refiner`, `RefineContext`, `RefineResult`, `RefineStatus`, `fit_axes_at_point`, `AxisFitResult`, `FrameMap` | nothing public |
+| `ImageView::with_origin`, `origin`, `supports_patch`, `sample`, `sample_bilinear`; `ResponseMap::new`, `data_mut` | nothing |
+| `box-image-pyramid`: the fields `width`, `height` and `data` of `ImageView` | the methods of the same names |
+| `box-image-pyramid`: `ImageBuffer` | nothing; no public function used it |
+
+## 13.8 Cargo features
+
+Cargo reports an error for a feature that no longer exists. Results never depended on features.
+
+| 2.x | 3.0 |
+|---|---|
+| `box-image-pyramid`: `simd` | delete; it did nothing |
+| `chess-corners-core`: `std` | delete; it did nothing |
 
 ---
 

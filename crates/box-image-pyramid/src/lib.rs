@@ -16,8 +16,6 @@
 //!   levels of a million pixels or more are computed in parallel. Only images
 //!   above about 4 megapixels have such a level.
 //!
-//! The feature `simd` has no effect and will be removed in 3.0.
-//!
 //! # Aliasing
 //!
 //! Level `L` is the average over blocks of 2^L x 2^L base pixels, apart from
@@ -43,13 +41,13 @@
 //! let pyramid = build_pyramid(base, &params, &mut buffers);
 //!
 //! assert_eq!(pyramid.levels.len(), 3);
-//! assert_eq!(pyramid.levels[0].img.width, 256);
-//! assert_eq!(pyramid.levels[1].img.width, 128);
-//! assert_eq!(pyramid.levels[2].img.width, 64);
+//! assert_eq!(pyramid.levels[0].img.width(), 256);
+//! assert_eq!(pyramid.levels[1].img.width(), 128);
+//! assert_eq!(pyramid.levels[2].img.width(), 64);
 //! ```
 
 mod imageview;
 mod pyramid;
 
-pub use imageview::{ImageBuffer, ImageView};
+pub use imageview::ImageView;
 pub use pyramid::{build_pyramid, Pyramid, PyramidBuffers, PyramidLevel, PyramidParams};

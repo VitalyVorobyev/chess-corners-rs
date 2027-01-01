@@ -1,67 +1,59 @@
 # chess-corners-core
 
-Core primitives for computing ChESS responses and extracting
-subpixel chessboard corners.
+The ChESS chessboard-corner detector, one function per stage.
 
-The crate exposes three orthogonal components via its crate root:
+Most programs want the `chess-corners` crate: it has presets, searches at
+several resolutions and keeps its buffers between images. Use this crate
+when you need the stages themselves, such as the response map, with few
+dependencies.
 
-- **Detection** — ChESS response (16-sample ring), NMS, cluster filtering
-  (`chess_response_u8`, `find_corners_u8`, and friends).
-- **Subpixel localization** — the center of mass on the response map, and
-  the saddle-point image refiner (`refine_corners_on_image`,
-  `SaddlePointRefiner`).
-- **Orientation** — two-axis orientation fit at each detected corner:
-  ring fit (16 samples) and disk fit (every pixel around the corner) (`describe_corners`,
-  `OrientationMethod`).
-
-Rich corner descriptors carry both local grid axes, each with
-`fit_std_error`: the residual-based least-squares standard error of the
-axis fit, `√([(JᵀJ)⁻¹]θθ · SSR / (N − P))` over the fit's samples, in
-radians (a fit-quality score, not a calibrated 1σ). `fit_axes_at_point`
-also returns the fitted bright/dark amplitude and the RMS fit residual.
-
-Feature flags:
-
-- `std` *(default)* – compatibility feature reserved for future use.
-  The current detector implementation requires the Rust standard
-  library.
-- `rayon` – parallelize response computation over image rows and the
-  refinement of large corner sets.
-- `simd` – explicit portable-SIMD response kernel (nightly only). The
-  compiler vectorizes the ChESS response without it.
-- `tracing` – emit structured spans around response and detector code
-  for profiling.
-
-The default (stable) build requires Rust **1.91** or newer
-(`rust-version` in `Cargo.toml`). The `simd` feature uses
-`portable_simd` and needs a nightly toolchain; every other feature
-builds on stable.
-
-Basic usage:
+1. `chess_response_u8` computes how much each pixel looks like a
+   chessboard corner.
+2. `find_corners` takes the maxima of that map above a threshold and
+   gives them subpixel positions: the center of mass of the response or,
+   more accurately, the saddle point of the image (`SaddlePointRefiner`).
+3. `describe_corners` fits the directions of the two grid axes at each
+   corner.
 
 ```rust
 use chess_corners_core::{
-    chess_response_u8, detect_corners_from_response_with_refiner, find_corners_u8, ImageView,
+    chess_response_u8, describe_corners, find_corners, ImageView, OrientationMethod,
     SaddlePointRefiner,
 };
 
-fn detect(img: &[u8], w: usize, h: usize) {
-    let threshold = 60.0;
-    // ChESS peaks placed by the center of mass of the response map, without axes.
-    let corners = find_corners_u8(img, w, h, threshold, None);
-    println!("found {} corners", corners.len());
+// 8×8 squares of 16 pixels.
+let (w, h) = (128, 128);
+let pixels: Vec<u8> = (0..w * h)
+    .map(|i| if (i % w / 16 + i / w / 16) % 2 == 0 { 230 } else { 30 })
+    .collect();
 
-    // Refine the peaks on the image intensities with the saddle-point
-    // image refiner instead:
-    let resp = chess_response_u8(img, w, h);
-    let view = ImageView::from_u8_slice(w, h, img).unwrap();
-    let mut saddle = SaddlePointRefiner::new(3);
-    let refined =
-        detect_corners_from_response_with_refiner(&resp, threshold, Some(view), &mut saddle);
-    println!("found {} corners with the saddle point", refined.len());
-}
+let image = ImageView::from_u8_slice(w, h, &pixels).expect("w * h pixels");
+let response = chess_response_u8(&pixels, w, h);
+let mut refiner = SaddlePointRefiner::new(3);
+let corners = find_corners(image, &response, 60.0, Some(&mut refiner));
+let corners = describe_corners(image, corners, Some(OrientationMethod::RingFit));
+
+assert_eq!(corners.len(), 7 * 7);
+// The edge between two squares lies between the pixels 15 and 16.
+assert!((corners[0].x - 15.5).abs() < 0.01 && (corners[0].y - 15.5).abs() < 0.01);
 ```
 
-For a higher-level, image-friendly API (including multiscale detection
-through a `Detector` struct, an optional CLI, and bindings to Python
-and WebAssembly), see the `chess-corners` crate in this workspace.
+Coordinates are pixels of the image, with integer values at pixel centres.
+
+## Features
+
+None is on by default, and none changes a result.
+
+- `rayon` – splits the response of a large image, and the refinement and
+  the axes of many corners, over threads.
+- `simd` – an explicit `portable_simd` kernel for the response. It needs a
+  nightly compiler. Without it the compiler vectorizes the response itself.
+- `tracing` – emits `tracing` spans for the stages.
+- `schemars` – implements `JsonSchema` for `OrientationMethod`.
+
+Without `simd` the crate builds on stable Rust **1.91** or newer.
+
+## Reference
+
+Bennett, Lasenby, *ChESS: A Fast and Accurate Chessboard Corner Detector*,
+CVIU 2014.

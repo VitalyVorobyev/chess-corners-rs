@@ -9,7 +9,7 @@ rust-version.workspace = true
 publish = false
 
 [lib]
-# `staticlib` + `cdylib` for C / C++ consumers and vcpkg packaging; `rlib`
+# `staticlib` + `cdylib` for C / C++ consumers; `rlib`
 # so the Rust integration test can link the crate and call the `extern "C"`
 # entry points directly.
 crate-type = ["staticlib", "cdylib", "rlib"]

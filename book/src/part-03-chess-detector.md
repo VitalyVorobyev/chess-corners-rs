@@ -20,7 +20,7 @@ refinement), and the corner descriptor.
 The core ChESS code lives under
 `crates/chess-corners-core/src/detect/chess/` and the descriptor code
 under `crates/chess-corners-core/src/orientation/`.
-Feature flags (`std`, `rayon`, `simd`, `tracing`) only affect
+Feature flags (`rayon`, `simd`, `tracing`) only affect
 performance and observability, not the numerical output.
 
 ---
@@ -110,8 +110,7 @@ Regardless of the path, the function:
 
 - respects a border margin equal to the ring radius so that all ring
   accesses are in bounds,
-- writes responses into a `ResponseMap { w, h, data }` in row‑major
-  order,
+- writes responses into a `ResponseMap` in row‑major order,
 - returns the same values bit for bit with every feature combination.
 
 ### 3.2.3 ROI support with `Roi`
@@ -121,21 +120,9 @@ image. Instead we compute it inside small regions of interest around
 coarse corner predictions.
 
 `Roi::new(x0, y0, x1, y1)` describes an axis‑aligned rectangle in image
-coordinates. A specialized function:
-
-```rust
-pub fn chess_response_u8_patch(
-    img: &[u8],
-    w: usize,
-    h: usize,
-    roi: Roi,
-) -> ResponseMap
-```
-
-computes a response map only inside that ROI, treating the ROI as a
-small image with its own (0,0) origin. This is used in the
-coarse-to-fine search to refine coarse corners without paying the cost of
-full‑frame response computation at the base resolution.
+coordinates. The map of a region has its own (0,0) origin. Its rings read the
+pixels outside the region, so every value equals the one in the map of the
+whole image.
 
 ---
 
@@ -185,17 +172,9 @@ response-weighted center of mass of the response map around the peak, a
 per-candidate call of a few tens of nanoseconds. Both are described in
 [Part V](part-05-refiners.md).
 
-The internal type representing a refined candidate is
-`descriptor::Corner`:
-
-```rust
-pub struct Corner {
-    /// Subpixel location in image coordinates (x, y).
-    pub xy: [f32; 2],
-    /// Raw ChESS response at the integer peak (before refinement).
-    pub strength: f32,
-}
-```
+In `chess-corners-core`, `find_corners` runs both steps and returns a `Corner`
+per candidate: its position `x`, `y` and its `strength`, the ChESS response at
+the peak.
 
 The refinement step preserves the detector's noise robustness and
 adds subpixel precision. Measured accuracy and throughput for each
@@ -212,8 +191,6 @@ The fit yields both local grid axes **independently** and the
 standard error of each axis fit — all in one pass.
 
 ### 3.4.1 `CornerDescriptor`
-
-Defined in `descriptor.rs`:
 
 ```rust
 pub struct CornerDescriptor {
@@ -275,7 +252,7 @@ radius and is not a fit parameter.
 
 ### 3.4.3 Gauss–Newton solver
 
-`fit_two_axes` runs a small Gauss–Newton iteration (up to 6 steps):
+`RingFit` runs a small Gauss–Newton iteration (up to 6 steps):
 
 1. Seed `θ₁`, `θ₂` from the 2nd-harmonic Fourier coefficient of the
    centred ring samples, placed at the sector midpoint ± π/4. Seed
@@ -329,20 +306,17 @@ The function:
 
 ```rust
 pub fn describe_corners(
-    img: &[u8],
-    w: usize,
-    h: usize,
-    radius: u32,
+    image: ImageView<'_>,
     corners: Vec<Corner>,
-    method: OrientationMethod,
+    method: Option<OrientationMethod>,
 ) -> Vec<CornerDescriptor>
 ```
 
-turns raw `Corner` values into full descriptors by:
+turns raw `Corner` values into full descriptors. With `RingFit` it does so by:
 
 1. Sampling the 16‑point ring around each corner with bilinear
-   interpolation (`sample_ring`).
-2. Running `fit_two_axes` to obtain `(μ, A, θ₁, θ₂)`, the
+   interpolation.
+2. Running the solver of §3.4.3 to obtain `(μ, A, θ₁, θ₂)`, the
    Gauss–Newton covariance, and the residual RMS.
 3. Canonicalising the axes and packaging everything into a
    `CornerDescriptor`.
@@ -354,8 +328,8 @@ optimisation or topology reasoning at this stage.
 
 You get `CornerDescriptor` values when you use the high‑level APIs:
 
-- `chess-corners-core` users can run the response and detector
-  stages manually and then call `chess_corners_core::describe_corners`.
+- `chess-corners-core` users call `chess_response_u8`, `find_corners` and
+  `describe_corners`, one after the other.
 - `chess-corners` users get `Vec<CornerDescriptor>` directly from
   the [`Detector`](https://docs.rs/chess-corners) struct's `detect`,
   `detect_u8`, or `detect_view` methods.

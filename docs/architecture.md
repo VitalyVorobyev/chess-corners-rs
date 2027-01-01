@@ -13,8 +13,9 @@ chess-corners-py   chess-corners-wasm   chess-corners-capi      unpublished; eac
      chess-corners-core    box-image-pyramid                    neither depends on the other
 ```
 
-- The facade is the crate for users. The public root of `chess-corners-core` is also
-  covered by semver.
+- The facade is the crate for users. The root of `chess-corners-core`, one function per stage, is
+  covered by semver too. Its hidden module `internal` is not: only the facade, tests and benches
+  use it, and the facade depends on one exact version of core.
 - `box-image-pyramid` knows nothing about chessboards and is usable alone.
 - `chess-corners-testutil` (test images) has no dependencies and appears only in
   `[dev-dependencies]`. `xtask` writes the JSON schema.
@@ -29,8 +30,8 @@ refiner's radius.
 
 What is not a setting is a constant beside the code that uses it: the suppression radius and the
 cluster size in `detect/chess/detect.rs`, the ring in `detect/chess/ring.rs`, the refiner's limits
-in `refine/saddle_point.rs`, and in `multiscale.rs` the smallest half-resolution level, the
-search window and the merge distance.
+in `refine/saddle_point.rs`, the merge distance in `detect/merge.rs`, and in `multiscale.rs` the
+smallest half-resolution level and the search window.
 
 A new field goes through these, then into Python (with its `.pyi`), WASM, C (`cc_config`),
 the C++ header and the JSON schema.

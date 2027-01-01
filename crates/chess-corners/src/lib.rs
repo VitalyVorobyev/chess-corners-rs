@@ -108,16 +108,14 @@
 //! [`Detector::diagnostics`] reports what each stage of a detection
 //! dropped and returns the response map it searched. The
 //! [`diagnostics`] module carries a weaker stability promise than the
-//! facade root. For deeper internals (the response of a patch, the stages on
-//! their own) depend on `chess-corners-core` directly.
+//! facade root. For the stages on their own depend on `chess-corners-core`.
 //!
 //! # Features
 //!
 //! - `image` *(default)* – enables [`Detector::detect`] and
 //!   `image::GrayImage` integration.
-//! - `rayon` – parallelizes response computation over image rows, the
-//!   refinement of large corner sets, and the multiscale per-seed
-//!   refinement.
+//! - `rayon` – splits the response of a large image, and the work on many
+//!   corners, over threads.
 //! - `simd` – an explicit portable-SIMD response kernel (requires a nightly
 //!   compiler). Without it the compiler already vectorizes the ChESS
 //!   response, so measure before switching toolchains for it.
@@ -154,8 +152,8 @@ mod roi;
 mod upscale;
 
 // The crate root surfaces the stable facade: the detector, its
-// configuration and result types, and errors. Diagnostic outputs are reachable via [`diagnostics`];
-// the pipeline stages and deeper internals via a direct `chess-corners-core` dependency.
+// configuration and result types, and errors. Diagnostic outputs are reachable via [`diagnostics`],
+// the pipeline stages via a direct `chess-corners-core` dependency.
 pub use crate::config::{DetectorConfig, ImageRefiner, OnReject, SaddlePoint, SearchScale};
 pub use crate::error::ChessError;
 pub use chess_corners_core::{AxisEstimate, CornerDescriptor, OrientationMethod, Roi};

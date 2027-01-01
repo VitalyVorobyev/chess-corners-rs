@@ -11,9 +11,8 @@
 //! cargo test -p chess-corners-core --test refiner_accuracy -- --nocapture
 //! ```
 
-use chess_corners_core::{
-    CornerRefiner, ImageView, RefineContext, RefineStatus, SaddlePointRefiner,
-};
+use chess_corners_core::internal::{CornerRefiner, RefineContext, RefineStatus};
+use chess_corners_core::{ImageView, SaddlePointRefiner};
 use chess_corners_testutil::aa_chessboard;
 
 #[derive(Debug, Default, Clone, Copy)]

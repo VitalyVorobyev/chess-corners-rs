@@ -8,7 +8,8 @@ with the last version on crates.io.
 
 1. **Open the release pull request.**
    - In the root `Cargo.toml`, set `[workspace.package].version` and the versions of the three
-     path dependencies. Run `cargo update --workspace`.
+     path dependencies. That of `chess-corners-core` is exact (`=X.Y.Z`), because the facade uses
+     its `internal` module; so a fix in core needs a release of both crates. Run `cargo update --workspace`.
    - Move `[Unreleased]` from `CHANGELOG.md` to `docs/changelog/X.Y.Z.md` and add it to the
      index in `CHANGELOG.md`.
    - Run `python3 tools/check_doc_versions.py --fix`. It updates `chess-corners = "X.Y"` in
@@ -71,15 +72,3 @@ the same tree locally.
 
 The numbers and pictures of the performance page are committed. CI does not regenerate them:
 run `scripts/gen-perf-data.sh` and commit the result.
-
-## vcpkg port
-
-`ports/chess-corners/` is an overlay port. It still packages 1.1.0 and has never been installed
-by vcpkg (CPP-05).
-
-- `version` in `vcpkg.json` and `SHA512` in `portfile.cmake` change together:
-  `curl -sSL https://github.com/VitalyVorobyev/chess-corners-rs/archive/vX.Y.Z.tar.gz | shasum -a 512`
-- Test with `vcpkg install chess-corners --overlay-ports=<absolute path>/ports`. `--head` builds
-  `main` and skips the hash.
-- The build runs `cargo` and needs the network. This is the main risk for a registry
-  submission. Before one, test static and dynamic linkage on Linux, macOS and Windows.

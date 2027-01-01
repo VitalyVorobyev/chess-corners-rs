@@ -65,37 +65,20 @@ In JSON the refiner is the top-level
 `{"saddle_point": {"radius": 2, "on_reject": "keep_center_of_mass"}}`; an absent
 key is the default, a saddle point with radius 3.
 
-## 5.2 The refiner trait
+## 5.2 What a refiner returns
 
-Below the facade, every localizer that refines one seed at a time is a
-`CornerRefiner` in `chess-corners-core`:
+Inside the detector a refiner gets one peak and returns a position and a status:
 
-```rust
-pub trait CornerRefiner {
-    /// Half-width of the patch the refiner reads around the seed.
-    fn radius(&self) -> i32;
-
-    /// Refine one seed. `ctx` exposes the image and/or response map.
-    fn refine(&mut self, seed_xy: [f32; 2], ctx: RefineContext<'_>) -> RefineResult;
-}
-```
-
-A `RefineResult` carries the refined `(x, y)`, a refiner-specific
-`score`, and a `RefineStatus`:
-
-- `Accepted` — refined position is inside `radius`-sized support and
-  below the refiner's rejection thresholds.
+- `Accepted` — the position is inside the support and passes the refiner's
+  limits.
 - `OutOfBounds` — the patch would read past the image border.
 - `IllConditioned` — the refiner's local system was singular or too
   eccentric (edge rather than corner), or the center-of-mass window
   holds no positive response.
-- `Rejected` — the refined position is too far from the seed.
+- `Rejected` — the refined position is too far from the peak.
 
-The trait is sealed; the built-in implementations are
-`CenterOfMassRefiner`, `SaddlePointRefiner` and the `Refiner` enum that
-dispatches over them. The pipeline holds one `Refiner` with
-its scratch buffers and reuses it across seeds — no per-corner
-allocation.
+What happens to a corner that is not accepted is the setting `on_reject`
+([Part II](part-02-using-the-detector.md)). Refining a corner allocates nothing.
 
 ## 5.3 Center of mass
 

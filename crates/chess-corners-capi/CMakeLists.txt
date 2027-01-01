@@ -29,22 +29,9 @@ endif()
 option(CHESS_CORNERS_BUILD_TESTS "Build the chess-corners C/C++ smoke tests" ${_cc_top_level})
 
 # ----------------------------------------------------------------------------
-# Linkage selection. VCPKG_LIBRARY_LINKAGE (set by vcpkg) wins; otherwise the
-# standard BUILD_SHARED_LIBS switch. Default is a static library.
+# Linkage selection: BUILD_SHARED_LIBS. Default is a static library.
 # ----------------------------------------------------------------------------
-if(DEFINED VCPKG_LIBRARY_LINKAGE)
-  if(VCPKG_LIBRARY_LINKAGE STREQUAL "dynamic")
-    set(_cc_shared TRUE)
-  else()
-    set(_cc_shared FALSE)
-  endif()
-else()
-  if(BUILD_SHARED_LIBS)
-    set(_cc_shared TRUE)
-  else()
-    set(_cc_shared FALSE)
-  endif()
-endif()
+set(_cc_shared ${BUILD_SHARED_LIBS})
 
 if(_cc_shared)
   set(_cc_lib_filename

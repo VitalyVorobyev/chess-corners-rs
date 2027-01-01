@@ -1,13 +1,12 @@
 //! Subpixel refiners.
 //!
-//! Every refiner implements the sealed [`CornerRefiner`] trait; the
-//! [`Refiner`] enum dispatches over them.
+//! Every refiner implements the [`CornerRefiner`] trait; the [`Refiner`] enum
+//! dispatches over them.
 //!
 //! - [`center_of_mass`] — weighted centroid on the ChESS response map:
 //!   the ChESS detector's own subpixel localizer.
 //! - [`saddle_point`] — quadratic surface fit on the image patch: an
-//!   *image refiner*. It reads only the image
-//!   ([`refine_corners_on_image`](crate::refine_corners_on_image)).
+//!   *image refiner*. It reads only the image.
 
 use crate::frame::FrameMap;
 use crate::imageview::ImageView;
@@ -19,24 +18,6 @@ pub mod saddle_point;
 pub use center_of_mass::CenterOfMassRefiner;
 pub use saddle_point::SaddlePointRefiner;
 
-/// Sealing supertrait for [`CornerRefiner`]. Implemented only for the
-/// in-crate refiners, so downstream crates cannot add their own
-/// [`CornerRefiner`] implementations.
-mod private {
-    /// `Sync` so a refiner can be shared with worker threads to
-    /// [`fork`](Sealed::fork) per-thread copies.
-    pub trait Sealed: Sync {
-        /// A refiner with the same configuration and fresh scratch: it
-        /// returns the same result as `self` for every seed.
-        fn fork(&self) -> super::Refiner;
-
-        /// Typical time of one [`refine`](super::CornerRefiner::refine)
-        /// call in nanoseconds (single-threaded, Apple M4 Pro, from the
-        /// `refiners` bench), which sizes the parallel jobs.
-        fn cost_ns(&self) -> u32;
-    }
-}
-
 /// Work per parallel job in [`refine_each`], in nanoseconds: well above
 /// the cost of forking a refiner and waking a worker thread. Below twice
 /// this, refinement stays on the calling thread.
@@ -46,7 +27,7 @@ const REFINE_JOB_NS: u32 = 20_000;
 ///
 /// Under `rayon`, a set worth more than two jobs of
 /// [`REFINE_JOB_NS`] is split across worker threads, each with a
-/// [`fork`](private::Sealed::fork) of `refiner`; a refiner's result does not
+/// [`fork`](CornerRefiner::fork) of `refiner`; a refiner's result does not
 /// depend on its scratch history, so the output is the same bit for bit.
 pub(crate) fn refine_each(
     refiner: &mut dyn CornerRefiner,
@@ -204,15 +185,9 @@ impl<'a> RefineContext<'a> {
     }
 }
 
-/// Trait implemented by the built-in subpixel refiners.
-///
-/// # Stability
-///
-/// This trait is **sealed** via a private supertrait bound and cannot
-/// be implemented outside this crate. The built-in implementors are
-/// [`CenterOfMassRefiner`], [`SaddlePointRefiner`], and the [`Refiner`]
-/// dispatcher. It is not a public extension point.
-pub trait CornerRefiner: private::Sealed {
+/// A subpixel refiner. `Sync`, so that worker threads can
+/// [`fork`](Self::fork) copies of one.
+pub trait CornerRefiner: Sync {
     /// Half-width of the patch the refiner needs around the seed,
     /// in input-image pixels. The caller must ensure the seed is at
     /// least this many pixels away from every image border before
@@ -226,6 +201,15 @@ pub trait CornerRefiner: private::Sealed {
     /// [`RefineResult`] whose `status` indicates whether the position was
     /// updated.
     fn refine(&mut self, seed_xy: [f32; 2], ctx: RefineContext<'_>) -> RefineResult;
+
+    /// A refiner with the same configuration and fresh scratch: it returns the
+    /// same result as `self` for every seed.
+    fn fork(&self) -> Refiner;
+
+    /// Typical time of one [`refine`](Self::refine) call in nanoseconds
+    /// (single-threaded, Apple M4 Pro, from the `refiners` bench), which sizes
+    /// the parallel jobs.
+    fn cost_ns(&self) -> u32;
 }
 
 /// Runtime refiner with reusable scratch buffers.
@@ -259,31 +243,14 @@ impl CornerRefiner for Refiner {
             Refiner::SaddlePoint(r) => r.refine(seed_xy, ctx),
         }
     }
-}
 
-impl private::Sealed for CenterOfMassRefiner {
-    fn fork(&self) -> Refiner {
-        Refiner::CenterOfMass(Self)
-    }
-    fn cost_ns(&self) -> u32 {
-        20
-    }
-}
-impl private::Sealed for SaddlePointRefiner {
-    fn fork(&self) -> Refiner {
-        Refiner::SaddlePoint(Self::fork(self))
-    }
-    fn cost_ns(&self) -> u32 {
-        210
-    }
-}
-impl private::Sealed for Refiner {
     fn fork(&self) -> Refiner {
         match self {
-            Refiner::CenterOfMass(r) => private::Sealed::fork(r),
-            Refiner::SaddlePoint(r) => private::Sealed::fork(r),
+            Refiner::CenterOfMass(r) => r.fork(),
+            Refiner::SaddlePoint(r) => r.fork(),
         }
     }
+
     fn cost_ns(&self) -> u32 {
         match self {
             Refiner::CenterOfMass(r) => r.cost_ns(),

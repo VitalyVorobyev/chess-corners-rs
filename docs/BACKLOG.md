@@ -27,7 +27,6 @@ Open tasks. [`ROADMAP.md`](ROADMAP.md) says which of them are next.
 |---|---|---|---|
 | API-15 | P2 | Images with a row stride are copied first: by the caller in Rust and Python, which rejects a sliced array, and by the detector handle in C, which copies all rows even for a small ROI (1920×1080, ROI of 100 px: 56 instead of 24 µs). | The facade and the bindings accept a stride without a copy. |
 | CPP-09 | P3 | The detection report and the searched response map (`diagnostics` in Rust) are not in C. | `cc_detection_report` and its C++ wrapper return the counts, or C users do not need them. |
-| CPP-05 | P3 | The vcpkg port packages 1.1.0 and was never installed ([port](releasing.md#vcpkg-port)). | Installed on three systems with both linkages at the current version. |
 | PY-01 | P3 | Python has no batch call. `Detector` already keeps its buffers between frames. | A batch call beats a Python loop by a useful margin, or the row is dropped. |
 | UQ-31 | P3 | WASM `rgba_to_gray` truncates; some gray levels are one too low. | It rounds, and the changelog says that `detectRgba` output changes. |
 
@@ -36,5 +35,6 @@ Open tasks. [`ROADMAP.md`](ROADMAP.md) says which of them are next.
 | ID | Pri | Problem | Done when |
 |---|---|---|---|
 | PERF-21 | P2 | The nightly ChESS kernel is slower than the default one on Apple Silicon and probably on x86-64 (250 against 331 Mpix/s, but kernel against whole frame). The default kernel is gated only through `levels`. | Both kernels are measured on x86-64, the slower one is removed, the default is gated directly, and an npm build with `simd128` is measured. |
+| PERF-25 | P2 | `par_pyramid` does nothing without `rayon`. Folding it into `rayon` is no way out: on a busy M4 Pro the threaded half level of a 12-megapixel image took 1 to 25 ms and one thread 0.2 ms, in a frame of 14 ms when less busy. On x86-64 threads save at most 0.25 ms. | Before 3.0: the threads and both features of the pyramid are removed, or a whole frame shows a gain. |
 | SOLID-02 | P3 | The `Refiner` enum dispatch in `refine/mod.rs` repeats itself. | Simplified, or accepted. |
 | DOCS-03 | P3 | No example shows how to use the `tracing` spans. | One example, linked from Part IX of the book. |

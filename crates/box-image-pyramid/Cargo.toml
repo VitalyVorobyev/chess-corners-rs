@@ -22,9 +22,6 @@ tracing = ["dep:tracing"]
 # Together: levels of a million pixels or more are computed in parallel.
 rayon = ["dep:rayon"]
 par_pyramid = []
-# No effect: the compiler vectorizes the plain loop. The name stays until 3.0,
-# because removing a feature is a breaking change.
-simd = []
 
 [dependencies]
 rayon = { workspace = true, optional = true }

@@ -7,14 +7,15 @@ code comments and [`reference/`](reference/) use them.
 
 ## API
 
-### A public core type is stable; there is no "unstable" namespace
-`chess_corners_core::unstable` once held the detector's parameters, while stable functions at
-the crate root required them. The stable API could not be called without an unstable
-type. Export a type from the root, or make it `pub(crate)`. [DEBT-01, DEBT-02]
+### Core has a public path and one internal module
+The root of `chess-corners-core` is stable: one function per stage and the types these take and
+return. What the facade, tests and benches need besides is in `chess_corners_core::internal`, hidden and
+without a promise, so the facade depends on `=X.Y.Z` of core.
+An earlier module `unstable` held the detector's parameters while stable functions
+required them. So no public signature may mention an internal type. [DEBT-01, DEBT-02]
 
-### `CornerRefiner` is sealed
-Its methods can then change in a minor release.
-Refiners dispatch through the `Refiner` enum.
+### A user cannot supply a refiner
+The trait `CornerRefiner` is internal, and refiners dispatch through the `Refiner` enum.
 Reopens if a user needs a refiner of their own. [API-06]
 
 ### Refinement is one optional stage, not a list of all localizers
@@ -65,7 +66,7 @@ order under a pyramid. A sort would change the order for every user. Do not repl
 ordered `collect()` with a channel or a reduction. `tests/determinism.rs` guards it.
 
 ### `chess-corners-core` needs `std`
-The `std` feature is reserved and changes nothing. Do not advertise `no_std`.
+Do not advertise `no_std`.
 
 ## Algorithms
 
@@ -228,7 +229,7 @@ The rule, fixed before measuring: a path stays only if it beats the plain loop b
 1920×1080 or 4032×3024 on aarch64 or x86-64. `std::simd`, which gathered lane by lane, was 7–16×
 slower everywhere. `rayon` gains 18–31% at 4032×3024 on x86-64. On smaller levels it ranges from
 about 13% faster to several times slower, depending on the machine, so only levels from a million
-pixels use it. The `simd` feature stays as a no-op until 3.0.
+pixels use it. Whether the threads stay is open again (PERF-25).
 Evidence: [performance](performance.md#findings-that-still-hold).
 
 ### Published wheels are built without `rayon`
@@ -242,9 +243,10 @@ dedicated runner. [PERF-08]
 ## Bindings
 
 ### C and C++ use a plain C ABI, not `cxx`
-A library, a header and a CMake config fit vcpkg and serve other languages too. `cxx`
+A library, a header and a CMake config serve other languages too. `cxx`
 would ship its own runtime and compile C++ inside the Rust build. Ergonomics live in the
-hand-written `chess_corners.hpp`.
+hand-written `chess_corners.hpp`. There is no vcpkg port: the one we had was never installed, and CMake
+builds the library from a git tag.
 
 ### `cc_config` is a flat struct without reserved padding
 Every layout change bumps `cc_abi_version`, and the C++ header checks it on each call.

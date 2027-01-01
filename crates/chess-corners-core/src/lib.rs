@@ -1,62 +1,6 @@
 #![cfg_attr(feature = "simd", feature(portable_simd))]
 #![warn(missing_docs)]
-//! Core primitives for the ChESS response, subpixel refinement, and corner
-//! descriptors.
-//!
-//! The crate exposes a deliberate low-level contract through its
-//! crate root: response computation ([`chess_response_u8`],
-//! [`chess_response_u8_patch`]), corner
-//! detection ([`find_corners_u8`], [`detect_corners_from_response`])
-//! and its individual stages — threshold + NMS via
-//! [`detect_peaks_from_response_with_refine_radius`] and subpixel
-//! localization via [`refine_corners_on_image`] — the subpixel refiners
-//! (the [`CornerRefiner`] trait, ChESS's center-of-mass localizer
-//! [`CenterOfMassRefiner`], and the image refiner
-//! [`SaddlePointRefiner`]), the two-axis orientation fit
-//! ([`fit_axes_at_point`], [`describe_corners`]), and the [`ImageView`]
-//! borrowed-buffer type. The detector pipeline composes three orthogonal
-//! stages — detection, refinement, and orientation fit — all reachable from the
-//! crate root.
-//!
-//! Most users should work through the `chess-corners` facade crate rather than
-//! depending on `chess-corners-core` directly. Depend on this crate only when
-//! you need raw response maps or control over each stage.
-//!
-//! # Features
-//!
-//! - `std` *(default)* – compatibility feature reserved for future use.
-//!   The current detector implementation requires the Rust standard library.
-//! - `rayon` – parallelizes the dense response computation over image rows, and
-//!   the subpixel refinement of large corner sets, using
-//!   the `rayon` crate. Does not change numerical results.
-//! - `simd` – an explicit `portable_simd` kernel for the ChESS response.
-//!   Requires a nightly compiler. Without the feature, the compiler already
-//!   vectorizes the response.
-//! - `tracing` – emits structured spans around response and detector functions
-//!   using the [`tracing`](https://docs.rs/tracing) ecosystem, useful for
-//!   profiling and diagnostics.
-//!
-//! Feature combinations:
-//!
-//! - no features / `std` only – single‑threaded; the compiler vectorizes the
-//!   ChESS response loops for the target.
-//! - `rayon` – the same kernels, with rows and corners processed in parallel.
-//! - `simd` – single‑threaded, with the explicit SIMD response kernel.
-//! - `rayon + simd` – the explicit SIMD kernel on rows processed in parallel.
-//!
-//! The detector is independent of `rayon`/`simd`, and `tracing`
-//! only adds observability; none of these features change the numerical
-//! results, only performance and instrumentation.
-//!
-//! # Minimum supported Rust version
-//!
-//! The default (stable) build requires Rust **1.91** or newer, as
-//! declared by `rust-version` in `Cargo.toml`. The optional `simd`
-//! feature uses `portable_simd` and therefore requires a **nightly**
-//! toolchain; every other feature builds on stable.
-//!
-//! The ChESS idea is proposed in Bennett, Lasenby, *ChESS: A Fast and
-//! Accurate Chessboard Corner Detector*, CVIU 2014.
+#![doc = include_str!("../README.md")]
 
 mod detect;
 mod frame;
@@ -65,25 +9,34 @@ mod orientation;
 mod par;
 mod refine;
 
-pub use crate::detect::chess::detector::{ChessBuffers, ChessDetector};
-pub use crate::detect::chess::response::{chess_response_u8, chess_response_u8_patch, Roi};
-pub use crate::detect::{
-    detect_corners_from_response, detect_corners_from_response_with_refiner,
-    detect_peaks_from_response_with_refine_radius, find_corners_u8, merge_corners_simple,
-    refine_corners_on_image, refine_corners_on_image_with_fallback, AxisEstimate, Corner,
-    CornerDescriptor,
-};
-pub use crate::frame::FrameMap;
-pub use crate::orientation::{
-    describe_corners, fit_axes_at_point, AxisFitResult, OrientationMethod,
-};
-pub use crate::refine::{
-    CenterOfMassRefiner, CornerRefiner, RefineContext, RefineResult, RefineStatus, Refiner,
-    SaddlePointRefiner,
-};
-pub use imageview::ImageView;
+pub use crate::detect::chess::detect::find_corners;
+pub use crate::detect::chess::response::{chess_response_u8, Roi};
+pub use crate::detect::{AxisEstimate, Corner, CornerDescriptor};
+pub use crate::imageview::ImageView;
+pub use crate::orientation::{describe_corners, OrientationMethod};
+pub use crate::refine::SaddlePointRefiner;
 
-/// Dense response map in row-major layout.
+/// The parts that the `chess-corners` crate builds its pipeline from, and that
+/// tests and benches measure. There is no compatibility promise: anything here
+/// can change in a patch release. `chess-corners` therefore depends on one
+/// exact version of this crate.
+#[doc(hidden)]
+pub mod internal {
+    pub use crate::detect::at_fallback_position;
+    pub use crate::detect::chess::detect::{localize_peaks, search_peaks, NMS_RADIUS};
+    pub use crate::detect::chess::response::{
+        chess_response_u8_into, chess_response_u8_patch_into,
+    };
+    pub use crate::detect::chess::ring::RING_RADIUS;
+    pub use crate::detect::{merge_corners, MERGE_RADIUS};
+    pub use crate::frame::FrameMap;
+    pub use crate::orientation::{fit_axes_at_point, TwoAxisFit};
+    pub use crate::refine::{
+        CenterOfMassRefiner, CornerRefiner, RefineContext, RefineResult, RefineStatus, Refiner,
+    };
+}
+
+/// Dense response map in row-major layout, from [`chess_response_u8`].
 #[derive(Clone, Debug, Default)]
 pub struct ResponseMap {
     pub(crate) w: usize,
@@ -97,13 +50,10 @@ pub struct ResponseMap {
 }
 
 impl ResponseMap {
-    /// Create a new response map. `data` must have exactly `w * h` elements.
-    ///
-    /// # Panics
-    ///
-    /// Panics if `data.len() != w * h`.
-    pub fn new(w: usize, h: usize, data: Vec<f32>) -> Self {
-        assert_eq!(data.len(), w * h, "ResponseMap data length mismatch");
+    /// A whole-image map of `w * h` values.
+    #[cfg(test)]
+    pub(crate) fn new(w: usize, h: usize, data: Vec<f32>) -> Self {
+        assert_eq!(data.len(), w * h);
         Self {
             w,
             h,
@@ -130,14 +80,8 @@ impl ResponseMap {
         &self.data
     }
 
-    /// Mutable access to the raw response data.
-    #[inline]
-    pub fn data_mut(&mut self) -> &mut [f32] {
-        &mut self.data
-    }
-
-    #[inline]
     /// Response value at an integer coordinate.
+    #[inline]
     pub fn at(&self, x: usize, y: usize) -> f32 {
         self.data[y * self.w + x]
     }

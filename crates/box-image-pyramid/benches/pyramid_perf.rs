@@ -113,9 +113,9 @@ fn sink_borrowed_pyramid(pyramid: &box_image_pyramid::Pyramid<'_>) -> usize {
         .enumerate()
         .fold(0usize, |acc, (idx, level)| {
             acc.wrapping_add(idx)
-                .wrapping_add(level.img.width)
-                .wrapping_add(level.img.height)
-                .wrapping_add(level.img.data.first().copied().unwrap_or_default() as usize)
+                .wrapping_add(level.img.width())
+                .wrapping_add(level.img.height())
+                .wrapping_add(level.img.data().first().copied().unwrap_or_default() as usize)
         })
 }
 

@@ -14,10 +14,8 @@ use std::collections::HashSet;
 use chess_corners::{
     CornerDescriptor, Detector, DetectorConfig, OnReject, SaddlePoint, SearchScale,
 };
-use chess_corners_core::{
-    chess_response_u8, detect_peaks_from_response_with_refine_radius, refine_corners_on_image,
-    ImageView, SaddlePointRefiner,
-};
+use chess_corners_core::internal::at_fallback_position;
+use chess_corners_core::{chess_response_u8, find_corners, ImageView, SaddlePointRefiner};
 use chess_corners_testutil::{add_gaussian_noise, optical_chessboard, Lattice};
 
 fn load(name: &str) -> image::GrayImage {
@@ -60,12 +58,11 @@ fn configs(threshold: f32, scale: SearchScale) -> [DetectorConfig; 3] {
 fn converged_keys(img: &image::GrayImage, cfg: DetectorConfig) -> HashSet<[u32; 2]> {
     let (w, h) = (img.width() as usize, img.height() as usize);
     let response = chess_response_u8(img, w, h);
-    let peaks = detect_peaks_from_response_with_refine_radius(&response, cfg.threshold, 0);
     let view = ImageView::from_u8_slice(w, h, img).expect("size matches");
     let mut refiner = SaddlePointRefiner::new(RADIUS);
-    refine_corners_on_image(peaks, Some(view), None, &mut refiner)
+    find_corners(view, &response, cfg.threshold, Some(&mut refiner))
         .iter()
-        .filter(|c| !c.at_fallback_position())
+        .filter(|c| !at_fallback_position(c))
         .map(|c| [c.x.to_bits(), c.y.to_bits()])
         .collect()
 }

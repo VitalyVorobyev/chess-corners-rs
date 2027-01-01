@@ -30,9 +30,8 @@
 //! cargo bench -p chess-corners-core --bench descriptor_fit
 //! ```
 
-use chess_corners_core::{
-    describe_corners, fit_axes_at_point, Corner, ImageView, OrientationMethod,
-};
+use chess_corners_core::internal::fit_axes_at_point;
+use chess_corners_core::{describe_corners, Corner, ImageView, OrientationMethod};
 use chess_corners_testutil::{
     synth_chessboard, synth_chessboard_soft, synth_chessboard_warped, ORIENT_CORNER, ORIENT_DIM,
 };
@@ -65,6 +64,7 @@ fn bench_descriptor_fit(c: &mut Criterion) {
     const W: usize = 640;
     const H: usize = 480;
     let img = synth_chessboard(W, H);
+    let image = ImageView::from_u8_slice(W, H, &img).expect("view dims match buffer");
     let mut group = c.benchmark_group("descriptor_fit");
     for n in [64usize, 256, 1024] {
         group.throughput(Throughput::Elements(n as u64));
@@ -73,9 +73,7 @@ fn bench_descriptor_fit(c: &mut Criterion) {
                 || synth_corners(n, W, H),
                 |corners| {
                     black_box(describe_corners(
-                        &img,
-                        W,
-                        H,
+                        image,
                         corners,
                         Some(OrientationMethod::RingFit),
                     ))
