@@ -4,20 +4,16 @@
 
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { AppShell } from "@vitavision/workbench";
-import { Inspector, SAMPLES, type ViewMode } from "../components/Inspector";
-import { Viewer, type CornerColoring, type LayerId, type ViewerImage } from "../components/Viewer";
+import { Inspector, SAMPLES } from "../components/Inspector";
+import { Viewer, type LayerId, type ViewerImage } from "../components/Viewer";
 import { useDebounced } from "../hooks/useDebounced";
-import { defaultSettings, detect, estimateNoise, type DetectResult } from "../lib/detector";
+import { defaultSettings, detect, type DetectResult } from "../lib/detector";
 import { decodeRgba, type ImageData as ImgData } from "../lib/image-utils";
-import { summarize } from "../lib/uncertainty";
 import type { DetectorSettings } from "../types/chess-corners";
 
 type Source = ViewerImage & ImgData;
 
-const PRESETS: Record<ViewMode, Record<LayerId, boolean>> = {
-  detection: { heatmap: false, corners: true, axes: true, wedges: false, ellipses: false },
-  uncertainty: { heatmap: false, corners: true, axes: false, wedges: false, ellipses: true },
-};
+const INITIAL_LAYERS: Record<LayerId, boolean> = { heatmap: false, corners: true, axes: true, wedges: false };
 
 export function Workspace({ header }: { header: ReactNode }) {
   const [source, setSource] = useState<Source | null>(null);
@@ -32,15 +28,7 @@ export function Workspace({ header }: { header: ReactNode }) {
   const [error, setError] = useState<string | null>(null);
   const [detecting, setDetecting] = useState(false);
 
-  const [mode, setMode] = useState<ViewMode>("detection");
-  const [visible, setVisible] = useState(PRESETS.detection);
-  const [exaggerationLog, setExaggerationLog] = useState(2); // 100×
-  const coloring: CornerColoring = mode === "uncertainty" ? "sigma" : "response";
-
-  const changeMode = useCallback((m: ViewMode) => {
-    setMode(m);
-    setVisible(PRESETS[m]);
-  }, []);
+  const [visible, setVisible] = useState(INITIAL_LAYERS);
 
   // --- image loading (bundled sample or user file) ---
   const load = useCallback(async (blob: Blob, name: string) => {
@@ -94,12 +82,6 @@ export function Workspace({ header }: { header: ReactNode }) {
   }, [source, debouncedSettings, showHeatmap]);
 
   const corners = useMemo(() => result?.corners ?? [], [result]);
-  // Same gray image the detector sees; skipped under Off, which makes no estimate.
-  const noiseEstimate = useMemo(
-    () => (source && settings.uncertainty === "propagated" ? estimateNoise(source.rgba, source.width, source.height) : null),
-    [source, settings.uncertainty],
-  );
-  const summary = useMemo(() => summarize(corners), [corners]);
 
   return (
     <AppShell
@@ -113,9 +95,6 @@ export function Workspace({ header }: { header: ReactNode }) {
           corners={corners}
           heatmap={result?.heatmap ?? null}
           visible={visible}
-          coloring={coloring}
-          exaggeration={10 ** exaggerationLog}
-          summary={summary}
         />
       }
       right={
@@ -129,15 +108,8 @@ export function Workspace({ header }: { header: ReactNode }) {
           result={result}
           error={error}
           detecting={detecting}
-          mode={mode}
-          onMode={changeMode}
           visible={visible}
           onVisible={(id, on) => setVisible((v) => ({ ...v, [id]: on }))}
-          coloring={coloring}
-          exaggerationLog={exaggerationLog}
-          onExaggerationLog={setExaggerationLog}
-          summary={summary}
-          noiseEstimate={noiseEstimate}
         />
       }
     />

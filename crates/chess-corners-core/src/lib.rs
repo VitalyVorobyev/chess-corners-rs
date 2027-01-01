@@ -28,9 +28,8 @@
 //! - `std` *(default)* – compatibility feature reserved for future use.
 //!   The current detector implementation requires the Rust standard library.
 //! - `rayon` – parallelizes the dense response computation and Radon accumulation
-//!   over image rows, and the subpixel refinement (with its position
-//!   covariance) of large corner sets, using the `rayon` crate. Does not
-//!   change numerical results.
+//!   over image rows, and the subpixel refinement of large corner sets, using
+//!   the `rayon` crate. Does not change numerical results.
 //! - `simd` – explicit `portable_simd` kernels for the ChESS and Radon
 //!   responses. Requires a nightly compiler. The ChESS kernel needs it
 //!   least: without the feature, the compiler already vectorizes it.
@@ -63,16 +62,10 @@
 mod detect;
 mod frame;
 mod imageview;
-mod noise;
 mod orientation;
 mod par;
 mod params;
 mod refine;
-mod uncertainty;
-#[cfg(test)]
-mod uncertainty_eval;
-
-use crate::detect::chess::ring::RingOffsets;
 
 /// Low-level ChESS detection parameters consumed by the response and
 /// detection stages. The `chess-corners` facade lowers its
@@ -99,13 +92,11 @@ pub use crate::detect::{
     CornerDescriptor, PeakRejects,
 };
 pub use crate::frame::FrameMap;
-#[allow(deprecated)]
-pub use crate::noise::estimate_noise_sigma_u8;
 pub use crate::orientation::{
     describe_corners, fit_axes_at_point, AxisFitResult, OrientationMethod,
 };
 #[allow(deprecated)]
-pub use crate::refine::{CenterOfMassConfig, PositionCovariance};
+pub use crate::refine::CenterOfMassConfig;
 pub use crate::refine::{
     CenterOfMassRefiner, CornerRefiner, RefineContext, RefineResult, RefineStatus, Refiner,
     RefinerKind, SaddlePointConfig, SaddlePointRefiner,
@@ -118,10 +109,6 @@ pub struct ResponseMap {
     pub(crate) w: usize,
     pub(crate) h: usize,
     pub(crate) data: Vec<f32>,
-    /// The ChESS ring the map was computed with, when it is a ChESS
-    /// response; the center-of-mass refiner propagates image noise through
-    /// it.
-    pub(crate) chess_ring: Option<RingOffsets>,
     /// Half-open rectangle `[x0, y0, x1, y1]` of the map whose rings lie
     /// inside the image, when the map is an ROI of the image's response; the
     /// rest of the map is zero. `None` for a whole-image map, whose rings
@@ -141,7 +128,6 @@ impl ResponseMap {
             w,
             h,
             data,
-            chess_ring: None,
             valid: None,
         }
     }

@@ -1,7 +1,6 @@
 """Stage 2: calibrations per localizer.
 
-Usage: python calibrate.py <dataset_root> [--set all|chess] [--cov LOC=file.npz ...]
-                           [--locs a,b] [--no-stage]
+Usage: python calibrate.py <dataset_root> [--set all|chess] [--locs a,b] [--no-stage]
 
 Pose models, all with the OpenCV k1 k2 p1 p2 k3 camera per camera:
 
@@ -23,12 +22,6 @@ Pose models, all with the OpenCV k1 k2 p1 p2 k3 camera per camera:
 ``stage_check`` (SaddlePoint) fits stage variants to the rig poses in pose
 space (pixel metric: 25 board points through cam1) and prints the per-view
 discrepancy grouped by the Rx level.
-
-Weighting: a localizer whose detections carry a covariance (the bindings'
-``position_covariance``, or ``--cov``) also gets the rig fit and its CV
-whitened by that covariance (``rig_w``; residuals reported unweighted).
-``--cov LOC=file.npz`` supplies the covariance for LOC: arrays ``cam`` (str,
-'cam1'/'cam2'), ``token`` (str), ``id`` (int), ``cov`` (N, 2, 2) px^2.
 
 Stereo consistency: per view, independent PnP on each camera with that
 localizer's rig-fit intrinsics; ``T_c2_c1(v)`` stored for ``analyze.py``.
@@ -56,22 +49,8 @@ LEVELS = C.LEVELS
 # ---------------------------------------------------------------------------
 
 
-def load_obs(set_name: str, cov_files: dict):
+def load_obs(set_name: str):
     recs = pickle.load(open(C.OUT / "detections.pkl", "rb"))
-    for loc, path in cov_files.items():
-        z = np.load(path, allow_pickle=True)
-        key = {(str(c), str(t), int(i)): k for k, (c, t, i) in enumerate(zip(z["cam"], z["token"], z["id"]))}
-        n = 0
-        for r in recs:
-            S = np.full((len(r["ids"]), 2, 2), np.nan)
-            for j, i in enumerate(r["ids"]):
-                k = key.get((r["cam"], r["token"], int(i)))
-                if k is not None:
-                    S[j] = z["cov"][k]
-                    n += 1
-            S[~np.isfinite(r["xy"][loc][:, 0])] = np.nan
-            r["cov"][loc] = S
-        print(f"--cov {loc}: {n} covariances from {path}")
     locs = C.LOCALIZERS if set_name == "all" else [n for n in C.LOCALIZERS if not n.startswith("Radon")]
     tokens = sorted({r["token"] for r in recs})
     vix = {t: i for i, t in enumerate(tokens)}
@@ -79,7 +58,6 @@ def load_obs(set_name: str, cov_files: dict):
     Xb = C.board_points()
     cols = dict(cam=[], view=[], id=[], X=[], ref=[])
     xy = {n: [] for n in locs}
-    cov = {n: [] for n in locs}
     for r in recs:
         stage[vix[r["token"]]] = r["stage"]
         keep = np.all([np.isfinite(r["xy"][n][:, 0]) for n in locs], axis=0)
@@ -91,10 +69,8 @@ def load_obs(set_name: str, cov_files: dict):
         cols["ref"].append(r["ref"][keep])
         for n in locs:
             xy[n].append(r["xy"][n][keep])
-            cov[n].append(r["cov"][n][keep])
     obs = {k: np.concatenate(v) for k, v in cols.items()}
     obs["xy"] = {n: np.concatenate(xy[n]) for n in locs}
-    obs["cov"] = {n: np.concatenate(cov[n]) for n in locs}
     obs["tokens"] = tokens
     obs["stage"] = stage
     obs["fold"] = C.folds(stage)
@@ -219,9 +195,8 @@ class Joint:
     """Least squares over observations ``idx``; grouped central-difference
     Jacobian (each observation depends on one view block)."""
 
-    def __init__(self, obs, P, idx, mode, W=None, meta=None):
+    def __init__(self, obs, P, idx, mode, meta=None):
         self.cam, self.view, self.X, self.P = obs["cam"][idx], obs["view"][idx], obs["X"][idx], P[idx]
-        self.W = None if W is None else W[idx]
         self.stage, self.mode, self.meta = obs["stage"], mode, meta
         self.views = sorted(set(self.view))
         self.vk = np.searchsorted(self.views, self.view)
@@ -237,10 +212,7 @@ class Joint:
         return project_obs(p, Tv, cam, X)
 
     def resid(self, p):
-        r = self.P - self.predict(p)[0]
-        if self.W is not None:
-            r = np.einsum("nij,nj->ni", self.W, r)
-        return r.ravel()
+        return (self.P - self.predict(p)[0]).ravel()
 
     def jac(self, p):
         n = len(p)
@@ -281,26 +253,23 @@ def rig_init(free, views):
     return np.r_[intr, R, t, np.concatenate(pose)]
 
 
-def fit_view_pose(p, cam, X, P, W, T_init):
+def fit_view_pose(p, cam, X, P, T_init):
     """One cam1 <- board pose for a held-out view, both cameras, intrinsics and
     rig fixed."""
 
     def f(x):
         Tv = np.repeat(C.rt_to_T(x[:3], x[3:])[None], len(X), 0)
-        r = P - project_obs(p, Tv, cam, X)[0]
-        if W is not None:
-            r = np.einsum("nij,nj->ni", W, r)
-        return r.ravel()
+        return (P - project_obs(p, Tv, cam, X)[0]).ravel()
 
     x = least_squares(f, np.r_[C.T_to_rt(T_init)], x_scale="jac", xtol=1e-12, ftol=1e-12).x
     return C.rt_to_T(x[:3], x[3:])
 
 
-def rig_fit_cv(obs, P, free, W=None):
+def rig_fit_cv(obs, P, free):
     n = len(P)
     allv = sorted(set(obs["view"]))
     p0 = rig_init(free, allv)
-    J = Joint(obs, P, np.arange(n), "rig", W)
+    J = Joint(obs, P, np.arange(n), "rig")
     p = J.fit(p0)
     fitted, T = J.predict(p)
     fitted = P - fitted
@@ -315,12 +284,12 @@ def rig_fit_cv(obs, P, free, W=None):
         te_views = [v for v in allv if obs["fold"][v] == fold]
         trv = sorted(set(obs["view"][tr]))
         pt0 = np.r_[p[:24], np.concatenate([p[24 + 6 * allv.index(v) : 30 + 6 * allv.index(v)] for v in trv])]
-        pt = Joint(obs, P, tr, "rig", W).fit(pt0)
+        pt = Joint(obs, P, tr, "rig").fit(pt0)
         fold_p.append(pt[:24])
         for v in te_views:
             s = np.where(obs["view"] == v)[0]
             T0 = C.rt_to_T(p[24 + 6 * allv.index(v) : 27 + 6 * allv.index(v)], p[27 + 6 * allv.index(v) : 30 + 6 * allv.index(v)])
-            Tv = fit_view_pose(pt, obs["cam"][s], obs["X"][s], P[s], None if W is None else W[s], T0)
+            Tv = fit_view_pose(pt, obs["cam"][s], obs["X"][s], P[s], T0)
             cv[s] = P[s] - project_obs(pt, np.repeat(Tv[None], len(s), 0), obs["cam"][s], obs["X"][s])[0]
     return dict(p=p, res=fitted, cv=cv, Jb=Jb, fold_p=fold_p)
 
@@ -353,14 +322,14 @@ def stage_init(p_rig, stage):
 
 def stage_fit(obs, P, p_rig):
     pinit, meta = stage_init(p_rig, obs["stage"])
-    J = Joint(obs, P, np.arange(len(P)), "stage", None, meta)
+    J = Joint(obs, P, np.arange(len(P)), "stage", meta)
     p = J.fit(pinit)
     res = P - J.predict(p)[0]
     cvp = np.full_like(P, np.nan)
     for fold in (0, 1):
         tr = np.where(obs["fold"][obs["view"]] != fold)[0]
         te = np.where(obs["fold"][obs["view"]] == fold)[0]
-        Jt = Joint(obs, P, tr, "stage", None, meta)
+        Jt = Joint(obs, P, tr, "stage", meta)
         pt = Jt.fit(p)
         cvp[te] = P[te] - Jt.predict(pt, obs["view"][te], obs["cam"][te], obs["X"][te])[0]
     return dict(p=p, meta=meta, res=res, cv_pred=cvp)
@@ -429,17 +398,6 @@ def stage_check(obs, p_rig):
     return out
 
 
-def whitening(cov):
-    """Per-observation W with W'W proportional to Sigma^-1 (identity where Sigma
-    is missing), normalised to unit mean scale."""
-    W = np.tile(np.eye(2), (len(cov), 1, 1))
-    ok = np.isfinite(cov).all(axis=(1, 2))
-    W[ok] = np.linalg.inv(np.linalg.cholesky(cov[ok]))
-    s = np.sqrt(np.mean(np.einsum("nij,nij->n", W[ok], W[ok]) / 2))
-    W[ok] /= s
-    return W, ok
-
-
 def stereo_poses(obs, P, p):
     """Per view: cam2 <- cam1 from independent PnP on each camera."""
     out = {}
@@ -461,11 +419,10 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("root")
     ap.add_argument("--set", default="all", choices=["all", "chess"])
-    ap.add_argument("--cov", action="append", default=[], help="LOC=file.npz")
     ap.add_argument("--locs", default=None, help="comma-separated subset")
     ap.add_argument("--no-stage", action="store_true")
     a = ap.parse_args()
-    obs = load_obs(a.set, dict(s.split("=", 1) for s in a.cov))
+    obs = load_obs(a.set)
     prior = json.load(open(Path(a.root) / "calibration.json"))["intrinsic"]
     K0s = [np.array(prior[f"camera{c}"]["matrix"], float) for c in (0, 1)]
     locs = obs["locs"] if a.locs is None else a.locs.split(",")
@@ -482,17 +439,10 @@ def main() -> None:
             res["stage"] = stage_fit(obs, P, rig["p"])
             if loc == "SaddlePoint":
                 out["stage_check"] = stage_check(obs, rig["p"])
-        covs = obs["cov"][loc]
-        if np.isfinite(covs).all(axis=(1, 2)).mean() > 0.5:
-            W, ok = whitening(covs)
-            res["rig_w"] = rig_fit_cv(obs, P, free, W)
-            res["cov_frac"] = float(ok.mean())
         out["locs"][loc] = res
         line = f"{loc:12s} free {rms(free['res']):.4f}/{rms(free['cv']):.4f}  rig {rms(rig['res']):.4f}/{rms(rig['cv']):.4f}"
         if "stage" in res:
             line += f"  stage {rms(res['stage']['res']):.4f}/pred {rms(res['stage']['cv_pred']):.4f}"
-        if "rig_w" in res:
-            line += f"  rig weighted {rms(res['rig_w']['res']):.4f}/{rms(res['rig_w']['cv']):.4f}"
         print(line, flush=True)
     with open(C.OUT / f"calib_{a.set}.pkl", "wb") as fh:
         pickle.dump(out, fh)

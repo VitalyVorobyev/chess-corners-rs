@@ -155,8 +155,7 @@ impl SaddlePointConfig {
 /// and drops the corners it rejects.
 ///
 /// `saddlePoint` fits a quadratic surface to the image patch at the saddle
-/// point and re-centres it until it converges; it reports a position
-/// covariance on the corners it refines.
+/// point and re-centres it until it converges.
 ///
 /// JSON: `{"saddle_point": {...}}`.
 #[wasm_bindgen]

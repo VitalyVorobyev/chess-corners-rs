@@ -176,8 +176,7 @@ no iteration. Implementation: `radon::fit_peak_frac` in
 7. **Image refinement** (optional). With an image refiner set on
    `DetectorConfig::refiner` — e.g. `ImageRefiner::SaddlePoint(_)`, the
    refiner of [Part V §5.5](part-05-refiners.md#55-saddlepoint-image-refiner)
-   that re-centres a quadratic fit on the corner
-   ([Part VIII](part-08-uncertainty.md)) — each peak seeds it on the
+   that re-centres a quadratic fit on the corner — each peak seeds it on the
    input image. A corner whose refinement does not converge keeps its
    peak-fit position; no peak is dropped. The Radon presets
    set this refiner; without one the pipeline stops at step 6.
@@ -277,7 +276,7 @@ against 0.056 px for the peak fit, the same as ChESS with `SaddlePoint`
 The Radon presets therefore refine with it. The peak fit keeps
 one advantage: it is barely moved by illumination gradients, which bias
 the saddle-point fit, so under strong local shading it is the more
-accurate of the two ([Part VIII §8.5](part-08-uncertainty.md#85-where-it-does-not-hold)).
+accurate of the two ([Part VIII §8.3](part-08-position-error.md#83-where-the-error-is-larger)).
 At the full resolution of that set (87 px squares) `radon()` finds 59% of the
 corners and `balanced()` 99%: Radon drops the blurred ones
 ([Uneven blur and light](#uneven-blur-and-light)). At 22 and 11 px it finds 98% and 99%.

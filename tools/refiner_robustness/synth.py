@@ -1,6 +1,6 @@
 """Independent chessboard image generator for the refiner robustness audit.
 
-Deliberately does NOT reuse ``Board.render`` (tools/render_uncertainty_overlays.py)
+Deliberately does NOT reuse ``Board.render`` (tools/synth_board.py)
 or ``optical_chessboard`` (chess-corners-testutil). Image formation:
 
 1. Scene: an infinite chessboard on a plane, seen through a pinhole camera

@@ -6,7 +6,7 @@
 use std::collections::BTreeSet;
 
 use chess_corners::{
-    ChessRing as RsChessRing, OnRefinerReject as RsOnRefinerReject,
+    removed_key_note, ChessRing as RsChessRing, OnRefinerReject as RsOnRefinerReject,
     OrientationMethod as RsOrientationMethod, PeakFitMode as RsPeakFitMode,
 };
 use pyo3::exceptions::{PyOverflowError, PyRuntimeError};
@@ -91,6 +91,9 @@ pub(crate) fn reject_unknown_keys(
     }
     if !unknown.is_empty() {
         unknown.sort();
+        if let Some(note) = unknown.iter().find_map(|key| removed_key_note(key)) {
+            return Err(config_error(note));
+        }
         return Err(config_error(format!(
             "{path} has unknown keys: {}",
             unknown.join(", ")
@@ -279,8 +282,7 @@ py_enum!(
     /// What a ChESS detection does with a corner the image refiner rejects
     /// or does not converge on. `DROP` *(default)* drops a rejected corner
     /// and keeps a non-converged one at its integer-grid fit;
-    /// `KEEP_CENTER_OF_MASS` gives either the ChESS center-of-mass position,
-    /// with that localizer's covariance.
+    /// `KEEP_CENTER_OF_MASS` gives either the ChESS center-of-mass position.
     /// Ignored when no image refiner is set.
     OnRefinerReject,
     RsOnRefinerReject,

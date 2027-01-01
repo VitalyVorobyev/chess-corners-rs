@@ -3,7 +3,6 @@
 // The bindings offer the Radon detector and the deprecated settings until 3.0.
 #![allow(deprecated)]
 
-use chess_corners::Uncertainty as RsUncertainty;
 use chess_corners::{
     DetectorConfig as RsDetectorConfig, ImageRefiner as RsImageRefiner,
     OrientationMethod as RsOrientationMethod,
@@ -14,7 +13,6 @@ use wasm_bindgen::prelude::*;
 use super::multiscale::MultiscaleConfig;
 use super::refiners::ImageRefiner;
 use super::strategy::{DetectionParams, DetectionStrategy};
-use super::uncertainty::Uncertainty;
 use super::upscale::UpscaleConfig;
 use super::{cell, Cell, ChessRing, OrientationMethod, PeakFitMode};
 
@@ -40,7 +38,6 @@ pub struct DetectorConfig {
     upscale: UpscaleConfig,
     orientation_method: Cell<Option<RsOrientationMethod>>,
     merge_radius: Cell<f32>,
-    uncertainty: Cell<RsUncertainty>,
     refiner: Cell<Option<RsImageRefiner>>,
 }
 
@@ -58,7 +55,6 @@ impl DetectorConfig {
             upscale: UpscaleConfig::from_value(value.upscale),
             orientation_method: cell(value.orientation_method),
             merge_radius: cell(value.merge_radius),
-            uncertainty: cell(value.uncertainty),
             refiner: cell(value.refiner),
         }
     }
@@ -96,7 +92,6 @@ impl DetectorConfig {
         cfg.upscale = self.upscale.snapshot();
         cfg.orientation_method = *self.orientation_method.borrow();
         cfg.merge_radius = *self.merge_radius.borrow();
-        cfg.uncertainty = *self.uncertainty.borrow();
         cfg.refiner = *self.refiner.borrow();
         cfg
     }
@@ -185,7 +180,8 @@ impl DetectorConfig {
     /// the saddle-point refiner with radius 3, and `null` is none. Throws an `Error`
     /// when the text is not valid JSON (the engine's `SyntaxError`), when
     /// a key is unknown at any level (message such as ``unknown field
-    /// `noise_sigma`, expected one of ...``), or when a value has the wrong
+    /// `treshold`, expected one of ...``; for a removed key it says what to do
+    /// instead), or when a value has the wrong
     /// type or an unknown enum variant (message such as `invalid type:
     /// string "high", expected f32`). Semantic validation (for example the
     /// allowed upscale factors) happens when the config is handed to
@@ -264,22 +260,6 @@ impl DetectorConfig {
     pub fn with_merge_radius(&self, radius: f32) -> Self {
         let mut out = self.deep_clone();
         out.set_merge_radius(radius);
-        out
-    }
-
-    /// Return a copy of this config with the position uncertainty (and its
-    /// noise level) replaced.
-    /// JS: `cfg.withUncertainty(Uncertainty.propagated())`, or
-    /// `Uncertainty.propagated(1.2)` for a known noise σ.
-    ///
-    /// @deprecated The position covariance does not tell accurate corners from
-    /// inaccurate ones. Use one constant: the localization error of the
-    /// saddle-point refiner is about 0.05 px per axis on real images.
-    /// Reprojection residuals are larger; take their scale from your own fit.
-    #[wasm_bindgen(js_name = withUncertainty)]
-    pub fn with_uncertainty(&self, uncertainty: &Uncertainty) -> Self {
-        let mut out = self.deep_clone();
-        out.set_uncertainty(uncertainty);
         out
     }
 
@@ -538,25 +518,6 @@ impl DetectorConfig {
     #[wasm_bindgen(setter, js_name = mergeRadius)]
     pub fn set_merge_radius(&mut self, v: f32) {
         *self.merge_radius.borrow_mut() = v;
-    }
-
-    /// Position uncertainty and its noise level: `Uncertainty.off()`
-    /// (default) reports no position covariance,
-    /// `Uncertainty.propagated(sigma?)` reports one per corner. JSON:
-    /// `"uncertainty": "off"`, `{"propagated": {"noise": "estimate"}}` or
-    /// `{"propagated": {"noise": {"known": 1.2}}}`.
-    ///
-    /// @deprecated The position covariance does not tell accurate corners from
-    /// inaccurate ones. Use one constant: the localization error of the
-    /// saddle-point refiner is about 0.05 px per axis on real images.
-    /// Reprojection residuals are larger; take their scale from your own fit.
-    #[wasm_bindgen(getter)]
-    pub fn uncertainty(&self) -> Result<Uncertainty, JsError> {
-        Uncertainty::try_from(*self.uncertainty.borrow())
-    }
-    #[wasm_bindgen(setter)]
-    pub fn set_uncertainty(&mut self, v: &Uncertainty) {
-        *self.uncertainty.borrow_mut() = v.snapshot();
     }
 
     /// Optional image refiner, or `undefined` when corners stay at the

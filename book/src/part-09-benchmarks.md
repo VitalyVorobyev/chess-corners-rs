@@ -135,8 +135,8 @@ accurate ChArUco target, the residual of a rig calibration was split
 into a smooth term over each camera's image (lens model), a 3-D
 displacement per target corner (target error), a smooth term per view,
 and the error left at each corner. The first three are the same for
-every localizer; the last ranks them
-([Part VIII §8.4.2](part-08-uncertainty.md#842-real-calibration-images)):
+every localizer ([Part VIII §8.2](part-08-position-error.md#82-on-real-images)
+gives their sizes); the last ranks them:
 
 | Localizer | Corner-local error, RMS per axis | Error over SaddlePoint, blurred corners included |
 |-----------|---------------------------------:|-------------------------------------------------:|

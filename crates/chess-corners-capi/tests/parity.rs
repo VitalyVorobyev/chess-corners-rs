@@ -10,13 +10,11 @@
 // The deprecated settings must reach the detector until 3.0.
 #![allow(deprecated)]
 
-use chess_corners::{
-    ChessRing, Detector, DetectorConfig, NoiseLevel, PeakFitMode, Uncertainty, UpscaleConfig,
-};
+use chess_corners::{ChessRing, Detector, DetectorConfig, PeakFitMode, UpscaleConfig};
 use chess_corners_capi::{
     cc_config, cc_config_balanced, cc_config_chess, cc_config_fast, cc_config_radon,
     cc_config_thorough, cc_detect_u8, cc_result, cc_result_free, cc_status, CC_CHESS_RING_BROAD,
-    CC_PEAK_FIT_PARABOLIC, CC_UNCERTAINTY_PROPAGATED,
+    CC_PEAK_FIT_PARABOLIC,
 };
 
 /// 128×128 black/white checkerboard of 16-pixel squares.
@@ -47,21 +45,11 @@ fn assert_ffi_matches_facade(cfg: &cc_config, reference: DetectorConfig) -> usiz
     let mut out = cc_result {
         corners: std::ptr::null_mut(),
         len: 0,
-        has_noise_sigma: 0,
-        noise_sigma: 0.0,
     };
     // SAFETY: `img` is valid for `w * h` bytes; `cfg` and `out` are valid.
     let status = unsafe { cc_detect_u8(img.as_ptr(), w, h, cfg, &mut out) };
     assert_eq!(status, cc_status::CC_OK);
     assert_eq!(out.len, reference.len(), "corner counts must match");
-    // The noise σ behind the covariances crosses the boundary unchanged.
-    match detector.last_noise_sigma() {
-        Some(sigma) => {
-            assert_eq!(out.has_noise_sigma, 1);
-            assert_eq!(out.noise_sigma.to_bits(), sigma.to_bits());
-        }
-        None => assert_eq!((out.has_noise_sigma, out.noise_sigma), (0, 0.0)),
-    }
     if out.len > 0 {
         assert!(!out.corners.is_null());
     }
@@ -86,15 +74,6 @@ fn assert_ffi_matches_facade(cfg: &cc_config, reference: DetectorConfig) -> usiz
                 }
             }
             None => assert_eq!(a.has_orientation, 0, "orientation should be skipped"),
-        }
-        assert_eq!(
-            a.has_position_covariance == 1,
-            b.position_covariance.is_some(),
-            "covariance presence mismatch"
-        );
-        if let Some(cov) = b.position_covariance {
-            assert!((a.position_covariance.xx - cov.xx).abs() <= 1e-4 * cov.xx.abs().max(1.0));
-            assert!((a.position_covariance.yy - cov.yy).abs() <= 1e-4 * cov.yy.abs().max(1.0));
         }
     }
 
@@ -127,28 +106,6 @@ fn ffi_levels_match_reference() {
     ] {
         assert!(assert_ffi_matches_facade(&cfg, reference) > 0);
     }
-}
-
-/// The propagated covariance crosses the boundary unchanged. The fixture is
-/// saturated, so its noise level is supplied.
-#[test]
-fn ffi_propagated_covariance_matches_reference() {
-    let mut cfg = cc_config_chess();
-    cfg.uncertainty = CC_UNCERTAINTY_PROPAGATED;
-    cfg.has_noise_sigma = 1;
-    cfg.noise_sigma = 1.0;
-
-    let reference = DetectorConfig::chess().with_uncertainty(Uncertainty::Propagated {
-        noise: NoiseLevel::Known(1.0),
-    });
-    let (img, w, h) = synthetic_checkerboard();
-    let corners = Detector::new(reference)
-        .and_then(|mut d| d.detect_u8(&img, w, h))
-        .expect("detection succeeds");
-    assert!(corners.iter().any(|c| c.position_covariance.is_some()));
-
-    let len = assert_ffi_matches_facade(&cfg, reference);
-    assert!(len > 0, "fixture should yield corners");
 }
 
 /// Exercises the ChESS-side new flat knobs: `chess_ring` (Broad),

@@ -30,7 +30,6 @@ CHESS = {
     "upscale": {"disabled": None},
     "orientation_method": "ring_fit",
     "merge_radius": 3.0,
-    "uncertainty": {"off": None},
     "refiner": None,
 }
 

@@ -8,7 +8,7 @@ active environment (``cd crates/chess-corners-py && maturin develop --release``)
 
 ``radon_saddle_test.png`` has three panels, all on synthetic boards formed
 as a camera forms them (the ``Board`` renderer of
-``render_uncertainty_overlays.py``):
+``synth_board.py``):
 
 - a sharp board rotated 45° with every peak of the four-ray response that
   passes the threshold and non-maximum suppression: the corners, and the
@@ -40,7 +40,7 @@ import numpy as np  # noqa: E402
 import chess_corners as cc  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from render_uncertainty_overlays import (  # noqa: E402
+from synth_board import (  # noqa: E402
     BLUE,
     BOOK_IMG,
     INK2,

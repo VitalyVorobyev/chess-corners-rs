@@ -58,7 +58,7 @@ dependencies.
 
 ```toml
 [dependencies]
-chess-corners = "2.4"
+chess-corners = "3.0"
 image = "0.25"
 ```
 

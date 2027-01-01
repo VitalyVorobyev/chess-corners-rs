@@ -77,10 +77,10 @@ fn is_drop(v: &OnRefinerReject) -> bool {
 /// The image refiner rejects a peak whose patch it cannot fit — not a clear
 /// saddle, a fit that leaves its window, a seed too close to the border. It
 /// does not converge on a peak whose re-centred fit does not settle; that
-/// corner gets the less accurate integer-grid fit, without a position
-/// covariance. On a clean board both are rare; on a cluttered or blurred one
-/// they include real corners the center of mass localizes. The Radon
-/// detector always keeps such a corner at its peak-fit position.
+/// corner gets the less accurate integer-grid fit. On a clean board both are
+/// rare; on a cluttered or blurred one they include real corners the center
+/// of mass localizes. The Radon detector always keeps such a corner at its
+/// peak-fit position.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
@@ -91,11 +91,10 @@ pub enum OnRefinerReject {
     /// refiner.
     #[default]
     Drop,
-    /// Give the corner its ChESS center-of-mass position (with that
-    /// localizer's position covariance); a corner the center of mass cannot
-    /// localize either is treated as under `Drop`. The corners the image
-    /// refiner converges on are unchanged, so a detection returns the `Drop`
-    /// corners, with the non-converged ones moved to their center-of-mass
+    /// Give the corner its ChESS center-of-mass position; a corner the center
+    /// of mass cannot localize either is treated as under `Drop`. The corners
+    /// the image refiner converges on are unchanged, so a detection returns the
+    /// `Drop` corners, with the non-converged ones moved to their center-of-mass
     /// position, plus the rejected corners the center of mass localizes.
     ///
     /// The refiner then filters nothing: image noise and texture above

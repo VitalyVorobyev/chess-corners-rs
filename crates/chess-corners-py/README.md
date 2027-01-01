@@ -142,7 +142,6 @@ work until 3.0:
 - settings that become constants: `merge_radius`, `detection`, the numbers of the
   pyramid, `strategy.chess.ring` and `strategy.chess.center_of_mass`, and
   `det_margin`, `max_offset` and `min_abs_det` of `SaddlePointConfig`.
-- the position covariance: `uncertainty`, `position_covariance`, `noise_sigma`.
 
 ## JSON helpers and printing
 

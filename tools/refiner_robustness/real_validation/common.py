@@ -45,9 +45,8 @@ CAMS = ("cam1", "cam2")
 LEVELS = np.array([-14.0, -9.0, 0.0, 9.0, 14.0])  # commanded stage angles, deg
 TOKEN = re.compile(r"^Cam\d+_(?P<tok>([+-]\d+\.\d)Rx([+-]\d+\.\d)Ry([+-]\d+\.\d)X([+-]\d+\.\d)Y([+-]\d+\.\d)Z)\.png$")
 
-# Localizers. Each yields positions and, when the bindings report one, a
-# position covariance. `cSP-11` is cv2.cornerSubPix with an 11x11 window,
-# seeded from the rounded reference corners.
+# Localizers. `cSP-11` is cv2.cornerSubPix with an 11x11 window, seeded from
+# the rounded reference corners.
 LOCALIZERS = ["CoM", "SaddlePoint", "Radon", "Radon+SP", "cSP-11"]
 
 
@@ -172,33 +171,25 @@ def _detector(name: str):
 
     if name not in _DET:
         if name in ("Radon", "Radon+SP"):
-            cfg = cc.DetectorConfig.radon().without_refiner().without_orientation().with_uncertainty(cc.Uncertainty.propagated())
+            cfg = cc.DetectorConfig.radon().without_refiner().without_orientation()
             if name == "Radon+SP":
                 cfg.refiner = _saddle_point()
         else:
-            cfg = cc.DetectorConfig.chess().without_orientation().with_uncertainty(cc.Uncertainty.propagated())
+            cfg = cc.DetectorConfig.chess().without_orientation()
             cfg.refiner = {"CoM": None, "SaddlePoint": _saddle_point()}[name]
         _DET[name] = cc.Detector(cfg)
     return _DET[name]
 
 
-def localize(img: np.ndarray, name: str, ref_xy: np.ndarray):
-    """``(xy (N, 2), cov (N, 2, 2) or None)`` for one localizer. The covariance
-    is whatever the installed bindings report (``position_covariance``);
-    all-NaN becomes ``None``, so newer bindings that report a covariance for
-    more localizers are picked up without code changes."""
+def localize(img: np.ndarray, name: str, ref_xy: np.ndarray) -> np.ndarray:
+    """The corners (N, 2) one localizer finds."""
     if name == "cSP-11":
         s0 = np.round(ref_xy).astype(np.float32).reshape(-1, 1, 2)
         crit = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 40, 0.001)
         out = cv2.cornerSubPix(img, s0.copy(), (5, 5), (-1, -1), crit).reshape(-1, 2).astype(np.float64)
         ok = np.all(np.abs(out - s0.reshape(-1, 2)) <= 1.5, axis=1)
-        return out[ok], None
-    d = _detector(name).detect(img)
-    xy = np.asarray(d.xy, dtype=np.float64)
-    cov = np.asarray(d.position_covariance, dtype=np.float64)
-    if cov.size == 0 or np.isnan(cov).all():
-        cov = None
-    return xy, cov
+        return out[ok]
+    return np.asarray(_detector(name).detect(img).xy, dtype=np.float64)
 
 
 def match(xy: np.ndarray, ref: np.ndarray, radius: float = 2.0) -> np.ndarray:
@@ -209,28 +200,3 @@ def match(xy: np.ndarray, ref: np.ndarray, radius: float = 2.0) -> np.ndarray:
 
     d, j = cKDTree(xy).query(ref)
     return np.where(d <= radius, j, -1)
-
-
-# ---------------------------------------------------------------------------
-# Covariance scoring
-# ---------------------------------------------------------------------------
-
-
-def sigma0_sq(e: np.ndarray, S: np.ndarray, dof: float = 0.0) -> float:
-    """``mean(e' S^-1 e) / 2 / (1 - dof)`` over the rows where ``e`` (N, 2) and
-    ``S`` (N, 2, 2) are finite; ``dof`` is the fraction of the residual's
-    degrees of freedom a fit already absorbed."""
-    ok = np.isfinite(S).all(axis=(1, 2)) & np.isfinite(e).all(1)
-    q = np.einsum("ni,nij,nj->n", e[ok], np.linalg.inv(S[ok]), e[ok])
-    return float(q.mean() / 2 / (1 - dof))
-
-
-def fit_floor(e: np.ndarray, S: np.ndarray, dof: float = 0.0) -> float:
-    """Isotropic floor ``f`` (px per axis) for which ``S + f^2 I`` whitens
-    ``e`` to sigma0^2 = 1; 0 when ``S`` alone is already conservative."""
-    from scipy.optimize import brentq
-
-    def s0(f):
-        return sigma0_sq(e, S + f * f * np.eye(2)[None], dof)
-
-    return float(brentq(lambda f: s0(f) - 1.0, 0.0, 1.0)) if s0(0.0) > 1 else 0.0

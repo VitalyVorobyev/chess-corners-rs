@@ -35,7 +35,7 @@ int main(void) {
     }
 
     cc_config cfg = cc_config_chess();
-    cc_result out = {NULL, 0, 0, 0.0f};
+    cc_result out = {NULL, 0};
     cc_status st = cc_detect_u8(img, w, h, &cfg, &out);
     if (st != CC_OK) {
         fprintf(stderr, "cc_detect_u8 failed: %s\n", cc_status_str(st));
@@ -63,7 +63,7 @@ int main(void) {
      * CC_ERR_UPSCALE; an unknown ring tag with CC_ERR_INVALID_CONFIG. */
     cc_config bad_upscale = cc_config_chess();
     bad_upscale.upscale_factor = 5; /* only 0 (off) and 2..4 are valid */
-    cc_result ignored = {NULL, 0, 0, 0.0f};
+    cc_result ignored = {NULL, 0};
     if (cc_detect_u8(img, w, h, &bad_upscale, &ignored) != CC_ERR_UPSCALE) {
         fprintf(stderr, "invalid upscale factor was not rejected\n");
         free(img);
@@ -78,120 +78,10 @@ int main(void) {
         return 5;
     }
 
-    /* Every localizer reports a position covariance; check the saddle-point
-     * image refiner. This board is saturated (0/255), so its noise cannot be
-     * estimated: supply it. */
-    cc_config saddle = cc_config_chess();
-    saddle.refiner = CC_IMAGE_REFINER_SADDLE_POINT;
-    saddle.uncertainty = CC_UNCERTAINTY_PROPAGATED;
-    saddle.has_noise_sigma = 1;
-    saddle.noise_sigma = 1.0f;
-    cc_result cov_out = {NULL, 0, 0, 0.0f};
-    if (cc_detect_u8(img, w, h, &saddle, &cov_out) != CC_OK) {
-        fprintf(stderr, "saddle-point detection failed\n");
-        free(img);
-        return 6;
-    }
-    size_t with_cov = 0;
-    for (size_t i = 0; i < cov_out.len; ++i) {
-        const cc_corner *c = &cov_out.corners[i];
-        if (c->has_position_covariance && c->position_covariance.xx > 0.0f &&
-            c->position_covariance.yy > 0.0f) {
-            ++with_cov;
-        }
-    }
-    cc_result_free(&cov_out);
-    if (with_cov == 0) {
-        fprintf(stderr, "no corner carried a position covariance\n");
-        free(img);
-        return 7;
-    }
-
-    /* The presets and a zero-initialised config select CC_UNCERTAINTY_OFF.
-     * Propagated reports a covariance for the center of mass too;
-     * CC_UNCERTAINTY_OFF reports none, and an unknown tag is rejected. */
-    if (cc_config_default().uncertainty != CC_UNCERTAINTY_OFF ||
-        cc_config_chess().uncertainty != CC_UNCERTAINTY_OFF ||
-        cc_config_radon().uncertainty != CC_UNCERTAINTY_OFF) {
-        fprintf(stderr, "preset does not default to uncertainty off\n");
-        free(img);
-        return 10;
-    }
-    cc_config zeroed = {0};
-    if (zeroed.uncertainty != CC_UNCERTAINTY_OFF) {
-        fprintf(stderr, "zero-initialised config is not uncertainty off\n");
-        free(img);
-        return 10;
-    }
-    cc_config plain = cc_config_chess();
-    plain.uncertainty = CC_UNCERTAINTY_PROPAGATED;
-    plain.has_noise_sigma = 1;
-    plain.noise_sigma = 1.0f;
-    cc_result plain_out = {NULL, 0, 0, 0.0f};
-    if (cc_detect_u8(img, w, h, &plain, &plain_out) != CC_OK) {
-        fprintf(stderr, "center-of-mass detection failed\n");
-        free(img);
-        return 10;
-    }
-    size_t plain_cov = 0;
-    for (size_t i = 0; i < plain_out.len; ++i) {
-        plain_cov += plain_out.corners[i].has_position_covariance ? 1u : 0u;
-    }
-    /* The result carries the supplied noise level behind the covariances. */
-    const int plain_sigma_ok =
-        plain_out.has_noise_sigma == 1 && plain_out.noise_sigma == 1.0f;
-    cc_result_free(&plain_out);
-    if (plain_cov == 0) {
-        fprintf(stderr, "center of mass carried no position covariance\n");
-        free(img);
-        return 10;
-    }
-    if (!plain_sigma_ok) {
-        fprintf(stderr, "result did not carry the supplied noise sigma\n");
-        free(img);
-        return 10;
-    }
-    /* Under CC_UNCERTAINTY_OFF the noise level is not read. */
-    plain.uncertainty = CC_UNCERTAINTY_OFF;
-    plain.noise_sigma = -1.0f;
-    cc_result off_out = {NULL, 0, 0, 0.0f};
-    if (cc_detect_u8(img, w, h, &plain, &off_out) != CC_OK) {
-        fprintf(stderr, "uncertainty-off detection failed\n");
-        free(img);
-        return 11;
-    }
-    if (off_out.has_noise_sigma != 0) {
-        fprintf(stderr, "uncertainty off still reported a noise sigma\n");
-        cc_result_free(&off_out);
-        free(img);
-        return 11;
-    }
-    for (size_t i = 0; i < off_out.len; ++i) {
-        if (off_out.corners[i].has_position_covariance) {
-            fprintf(stderr, "uncertainty off still reported a covariance\n");
-            cc_result_free(&off_out);
-            free(img);
-            return 11;
-        }
-    }
-    cc_result_free(&off_out);
-    plain.uncertainty = 99;
-    if (cc_detect_u8(img, w, h, &plain, &ignored) != CC_ERR_INVALID_CONFIG) {
-        fprintf(stderr, "unknown uncertainty tag was not rejected\n");
-        free(img);
-        return 12;
-    }
-
-    saddle.noise_sigma = -1.0f; /* must be finite and >= 0 */
-    if (cc_detect_u8(img, w, h, &saddle, &ignored) != CC_ERR_INVALID_CONFIG) {
-        fprintf(stderr, "negative noise_sigma was not rejected\n");
-        free(img);
-        return 8;
-    }
-
     /* The ChESS preset and a zero-initialised config run no image refiner; the
      * Radon preset runs the saddle-point one, and an unknown tag is
      * rejected. */
+    const cc_config zeroed = {0};
     cc_config radon = cc_config_radon();
     if (radon.refiner != CC_IMAGE_REFINER_SADDLE_POINT ||
         cc_config_chess().refiner != CC_IMAGE_REFINER_NONE ||
@@ -200,7 +90,7 @@ int main(void) {
         free(img);
         return 9;
     }
-    cc_result radon_out = {NULL, 0, 0, 0.0f};
+    cc_result radon_out = {NULL, 0};
     if (cc_detect_u8(img, w, h, &radon, &radon_out) != CC_OK || radon_out.len == 0) {
         fprintf(stderr, "Radon saddle-point detection failed\n");
         cc_result_free(&radon_out);
@@ -215,21 +105,11 @@ int main(void) {
         return 10;
     }
 
-    /* The saturated board has no structure-free area: no noise estimate. */
-    float sigma = -1.0f;
-    uint32_t has_sigma = 7;
-    if (cc_estimate_noise_sigma_u8(img, w, h, &sigma, &has_sigma) != CC_OK ||
-        has_sigma != 0) {
-        fprintf(stderr, "noise estimate on a saturated board\n");
-        free(img);
-        return 11;
-    }
-
     /* Each level detects; the default is the balanced one. */
     const cc_config levels[3] = {cc_config_fast(), cc_config_balanced(),
                                  cc_config_thorough()};
     for (size_t i = 0; i < 3; ++i) {
-        cc_result level_out = {NULL, 0, 0, 0.0f};
+        cc_result level_out = {NULL, 0};
         const cc_status level_st = cc_detect_u8(img, w, h, &levels[i], &level_out);
         const size_t found = level_out.len;
         cc_result_free(&level_out);
@@ -253,7 +133,7 @@ int main(void) {
     no_pyramid.multiscale = 0;
     const cc_config switched_off[2] = {no_refiner, no_pyramid};
     for (size_t i = 0; i < 2; ++i) {
-        cc_result off_out = {NULL, 0, 0, 0.0f};
+        cc_result off_out = {NULL, 0};
         const cc_status off_st = cc_detect_u8(img, w, h, &switched_off[i], &off_out);
         const size_t found = off_out.len;
         cc_result_free(&off_out);
@@ -286,7 +166,7 @@ int main(void) {
     }
     int handle_ok = 1;
     for (int frame = 0; frame < 3; ++frame) {
-        cc_result whole = {NULL, 0, 0, 0.0f}, part = whole, roi = whole;
+        cc_result whole = {NULL, 0}, part = whole, roi = whole;
         handle_ok = handle_ok &&
                     cc_detector_detect_u8(detector, img, w, h, 0, &whole) == CC_OK &&
                     whole.len == 49 &&
@@ -302,7 +182,7 @@ int main(void) {
         cc_result_free(&part);
         cc_result_free(&roi);
     }
-    cc_result untouched = {NULL, 0, 0, 0.0f};
+    cc_result untouched = {NULL, 0};
     handle_ok = handle_ok &&
                 cc_detector_detect_u8(NULL, img, w, h, 0, &untouched) == CC_ERR_NULL_POINTER &&
                 cc_detector_detect_u8(detector, img, w, h, w - 1, &untouched) ==

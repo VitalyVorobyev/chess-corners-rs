@@ -5,9 +5,6 @@ group before you propose a change. Each entry says why and what would reopen it.
 When a decision changes, edit its entry. Old task IDs are in brackets, because
 code comments and [`reference/`](reference/) use them.
 
-σ̂₀² is the mean squared error divided by the predicted variance: 1 is calibrated,
-above 1 is overconfident.
-
 ## API
 
 ### A public core type is stable; there is no "unstable" namespace
@@ -100,7 +97,7 @@ Evidence: [ChESS threshold](reference/detector-comparison.md#chess-threshold),
 ### The detector may run on an upscaled copy; the refiner never does
 Fitting the input's own pixels lowered the error at 2× and blur σ 1.5 from 0.060 to
 0.035 px, and raised recall on low contrast from .943 to .999. Interpolated pixels have
-correlated noise, so a corner localized on the copy gets no covariance. [ALGO-03]
+correlated noise. [ALGO-03]
 Factors 3 and 4 stay by judgement, against the rule of the benchmark: they add 18.5 points of recall
 on ChArUco squares of 11 px, but lose 1.5 on the tuning images, which have no small squares.
 Evidence: [upscaling](reference/real-benchmark.md#upscaling).
@@ -176,18 +173,18 @@ Reopens if DiskFit gets below 2.5 µs per corner, or if a user of the default ne
 better than 3°. Evidence: [axis accuracy](reference/orientation-sigma.md#axis-accuracy-uq-47). [UQ-47]
 
 ### The position covariance goes in 3.0
-Deprecated in 2.3 with the noise estimate that serves it; until 3.0 both work and are off by default.
-On held-out reprojection residuals of five real sets it does not rank corners (Spearman at most .043
-on the four public sets), and 97–99% of the variance is the constant floor of 0.053 px. Center of mass
-ranks the wrong way on four of the five [#136]. Weighting a calibration by it brought no gain, here [UQ-38] or in
+Removed together with the noise estimate that served it.
+On held-out reprojection residuals of five real sets it did not rank corners (Spearman at most .043
+on the four public sets), and 97–99% of the variance was a constant floor of 0.053 px. Center of mass
+ranked the wrong way on four of the five [#136]. Weighting a calibration by it brought no gain, here [UQ-38] or in
 calibration-rs.
 What a user needs is one constant: the localization error of the saddle point, about 0.05 px per
 axis. The scale of reprojection residuals comes from the user's own fit.
 Rejected repairs: a floor proportional to the edge width, noise plus a constant floor [UQ-36], and
 floors refitted across cameras [UQ-37, UQ-44].
 Reopens only for a real rig with a noise σ above about 7 gray levels: at the 0.14–1.9 of these sets,
-noise moves a corner by .001–.01 px.
-Evidence: [held-out test on five sets](reference/uncertainty-model.md#held-out-test-on-five-real-sets).
+noise moves a corner by .001–.01 px. The implementation is in the 2.x releases.
+Evidence: [held-out test on five sets](reference/position-covariance.md).
 
 ### Accuracy tests need boards blurred before pixel sampling
 Blurring a finished rendering keeps the aliasing of its sharp edges. That aliasing is a
@@ -239,7 +236,6 @@ hand-written `chess_corners.hpp`.
 ### `cc_config` is a flat struct without reserved padding
 Every layout change bumps `cc_abi_version`, and the C++ header checks it on each call.
 Tags are `uint32_t`, because an unknown Rust enum value would be undefined behaviour.
-Zero means "off" for uncertainty, so zeroed memory is safe there.
 
 ### Python config classes are native PyO3 types in a private module
 Users import `chess_corners`; `chess_corners._native` may change. Both alternatives
@@ -285,19 +281,10 @@ upscaled Radon within 0.5 px. It also needs the square size in advance.
 Evidence: [X-corner](reference/detector-comparison.md#x-corner-response-evaluated-not-adopted). [ALGO-02]
 
 ### Asymmetry term for uneven illumination
-Fits a brightness ramp to the patch and adds the implied bias to the covariance. It fixes
-strong shading on synthetic boards (σ̂₀² 1.7–2.6 → 0.4–0.5). On the real set it ranked
-errors worse (Spearman −0.05 to −0.15), and weighting by it raised the error by up to 2%.
-As a position correction it was worse on three of four real sets. The spread between
-several window radii cannot see shading at all. Reopens with real shaded images.
-Evidence: [asymmetry term](reference/uncertainty-model.md#where-σ-is-wrong-on-synthetic-boards). [UQ-26, UQ-27]
-
-### Noise estimate for demosaiced and JPEG images
-4×4 windows do not contain the frequency band that matters to the refiner. A coarser
-estimator reads board structure as noise, 5–100× too high. Callers pass
-`NoiseLevel::Known`. It also reads up to twice too high on dense, sharp, rotated boards
-with strong noise, which is the safe direction.
-Evidence: [noise estimate](reference/uncertainty-model.md#noise-estimate). [UQ-13, UQ-25]
+Fits a brightness ramp to the patch and corrects the position by the bias it implies. Strong
+shading moves every localizer, but this correction was worse on three of four real sets, and as
+an error estimate it ranked real corners worse (Spearman −0.05 to −0.15). The spread between
+several window radii cannot see shading at all. Reopens with real shaded images. [UQ-26, UQ-27]
 
 ### Choosing the refiner or its window per corner
 One image refiner is left and the level sets its window; users with sharp ChArUco

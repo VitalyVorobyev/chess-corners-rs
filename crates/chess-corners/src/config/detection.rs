@@ -10,10 +10,7 @@ use crate::multiscale::CoarseToFineParams;
 use crate::upscale::UpscaleConfig;
 use crate::ChessError;
 
-use super::{
-    ChessConfig, ChessRing, ImageRefiner, MultiscaleConfig, OnRefinerReject, RadonConfig,
-    Uncertainty,
-};
+use super::{ChessConfig, ChessRing, ImageRefiner, MultiscaleConfig, OnRefinerReject, RadonConfig};
 
 // ---------------------------------------------------------------------------
 // Shared detection params
@@ -155,10 +152,13 @@ impl Default for DetectionStrategy {
 /// [`balanced`](DetectorConfig::balanced), so `{}` is that config. In
 /// particular an omitted `"refiner"` is the saddle-point refiner with radius 3,
 /// and `"refiner": null` is none. An unknown key is an error that names it, at
-/// every level of the tree.
+/// every level of the tree; for a key of an older version the error says what
+/// to do instead.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
-#[serde(default, deny_unknown_fields)]
+// `remote` makes the derives inherent functions, which the trait
+// implementations in `super::removed` wrap.
+#[serde(remote = "Self", default, deny_unknown_fields)]
 #[non_exhaustive]
 pub struct DetectorConfig {
     /// Detector dispatch: ChESS or Radon, each carrying its own tuning.
@@ -221,16 +221,6 @@ pub struct DetectorConfig {
     #[cfg_attr(feature = "schemars", schemars(range(min = 0.0)))]
     #[cfg_attr(feature = "schemars", schemars(extend("x-unit" = "px")))]
     pub merge_radius: f32,
-    /// Which position uncertainty each corner reports in
-    /// [`position_covariance`](crate::CornerDescriptor::position_covariance),
-    /// and the image noise level that expresses it in px². See
-    /// [`Uncertainty`]; [`Uncertainty::Off`] (the default) reports none and
-    /// makes no noise estimate.
-    #[deprecated(
-        since = "2.3.0",
-        note = "the position covariance does not tell accurate corners from inaccurate ones; use one constant: the localization error of the saddle-point refiner is about 0.05 px per axis on real images"
-    )]
-    pub uncertainty: Uncertainty,
 }
 
 /// [`DetectorConfig::balanced`].
@@ -308,8 +298,7 @@ impl DetectorConfig {
     /// Corners are found on a copy of the image upscaled 2× and refined on the
     /// image itself by the saddle-point refiner (radius 2, so that its window
     /// stays inside small squares). A corner the refiner rejects keeps its
-    /// center-of-mass position ([`OnRefinerReject::KeepCenterOfMass`]) and has
-    /// no position covariance.
+    /// center-of-mass position ([`OnRefinerReject::KeepCenterOfMass`]).
     ///
     /// The [`threshold`](Self::threshold) is `30`, half that of
     /// [`Self::balanced`], so that small and faint corners are found. It
@@ -344,7 +333,6 @@ impl DetectorConfig {
             refiner: None,
             orientation_method: Some(OrientationMethod::default()),
             merge_radius: 3.0,
-            uncertainty: Uncertainty::default(),
         }
     }
 
@@ -495,16 +483,6 @@ impl DetectorConfig {
         self.merge_radius = radius;
         self
     }
-    /// Select which position uncertainty each corner reports, and its
-    /// noise level. See [`DetectorConfig::uncertainty`].
-    #[deprecated(
-        since = "2.3.0",
-        note = "the position covariance does not tell accurate corners from inaccurate ones; use one constant: the localization error of the saddle-point refiner is about 0.05 px per axis on real images"
-    )]
-    pub fn with_uncertainty(mut self, uncertainty: Uncertainty) -> Self {
-        self.uncertainty = uncertainty;
-        self
-    }
 
     /// Apply `f` to the shared [`DetectionParams`] (NMS / clustering
     /// thresholds honoured by both strategies) and return the updated
@@ -613,9 +591,6 @@ impl DetectorConfig {
     ///   outside `1..=255`, and [`ChessError::InvalidSaddlePointValue`] for another
     ///   [`SaddlePointConfig`](crate::SaddlePointConfig) value that is
     ///   negative or not finite.
-    /// - [`ChessError::InvalidNoiseSigma`] for a known noise level
-    ///   ([`NoiseLevel::Known`](crate::NoiseLevel::Known)) that is negative
-    ///   or not finite.
     pub fn validate(&self) -> Result<(), ChessError> {
         let non_negative = |v: f32| v.is_finite() && v >= 0.0;
 
@@ -657,7 +632,7 @@ impl DetectorConfig {
                 }
             }
         }
-        self.uncertainty.validate()
+        Ok(())
     }
 
     /// Lower this config into the [`CoarseToFineParams`] that drive the

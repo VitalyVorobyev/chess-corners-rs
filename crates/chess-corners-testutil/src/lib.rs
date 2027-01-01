@@ -26,7 +26,7 @@
 //!   formed as a camera forms it: Gaussian lens blur, then exact
 //!   integration over each pixel. Corners sit exactly on the lattice
 //!   ([`Lattice::corners_within`] lists them); the fixture for refiner
-//!   accuracy and covariance calibration.
+//!   accuracy.
 //! - [`lattice_area_chessboard`] / [`area_chessboard`] — the same lattice
 //!   with an ideally sharp lens (exact pixel area of the hard pattern).
 //!   Blurring its output with [`gaussian_blur`] is *not* a camera: it keeps

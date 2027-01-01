@@ -49,8 +49,7 @@ typedef enum cc_status {
   CC_ERR_UPSCALE,
   /**
    * The configuration was invalid (e.g. an enum tag was out of range, a
-   * Radon threshold was above `1`, `refiner_radius` was above `255`, or a
-   * known noise σ was negative or not finite).
+   * Radon threshold was above `1`, or `refiner_radius` was above `255`).
    */
   CC_ERR_INVALID_CONFIG,
   /**
@@ -106,18 +105,6 @@ typedef uint32_t cc_chess_ring_t;
  * `CC_STRATEGY_CHESS`. Deprecated with it, see `CC_STRATEGY_RADON`.
  */
 typedef uint32_t cc_peak_fit_t;
-
-/**
- * Position-uncertainty tag stored in `cc_config::uncertainty`.
- *
- * Deprecated, with everything that serves it (`cc_covariance`, the
- * covariance and noise fields, `cc_estimate_noise_sigma_u8`): the position
- * covariance does not tell accurate corners from inaccurate ones. Use one
- * constant: the localization error of the saddle-point refiner is about
- * 0.05 px per axis on real images. Reprojection residuals are larger; take
- * their scale from your own fit.
- */
-typedef uint32_t cc_uncertainty_t;
 
 /**
  * What a ChESS detection does with a corner the image refiner rejects or
@@ -223,28 +210,6 @@ typedef struct cc_config {
    */
   cc_peak_fit_t peak_fit;
   /**
-   * The noise level of `CC_UNCERTAINTY_PROPAGATED`, which turns each
-   * corner's position covariance into px²: `0` estimates it from each
-   * image; any non-zero value uses `noise_sigma`. Read only under
-   * `CC_UNCERTAINTY_PROPAGATED`. Deprecated, see `cc_uncertainty_t`.
-   */
-  uint32_t has_noise_sigma;
-  /**
-   * Standard deviation of the image's pixel noise in gray levels: the
-   * total noise of the 8-bit image, rounding included, as
-   * `cc_estimate_noise_sigma_u8` measures it (finite, `>= 0`; otherwise
-   * `CC_ERR_INVALID_CONFIG`). Read only under `CC_UNCERTAINTY_PROPAGATED`
-   * when `has_noise_sigma` is non-zero. Deprecated, see
-   * `cc_uncertainty_t`.
-   */
-  float noise_sigma;
-  /**
-   * One of the `CC_UNCERTAINTY_*` constants (any other value is
-   * `CC_ERR_INVALID_CONFIG`). The presets and a zero-initialised config
-   * select `CC_UNCERTAINTY_OFF`. Deprecated, see `cc_uncertainty_t`.
-   */
-  cc_uncertainty_t uncertainty;
-  /**
    * One of the `CC_ON_REFINER_REJECT_*` constants (any other value is
    * `CC_ERR_INVALID_CONFIG`): what a ChESS detection does with a corner
    * the image refiner rejects or does not converge on. Applies to the
@@ -284,30 +249,10 @@ typedef struct cc_axis {
    * Residual-based least-squares standard error of the axis fit, in
    * radians. A fit-quality score for ranking and gating axes (larger is
    * less reliable, π is no information), not a calibrated error bound:
-   * the deterministic bias of the fit is not in it. It ignores the noise
-   * level and `cc_uncertainty_t`.
+   * the deterministic bias of the fit is not in it.
    */
   float fit_std_error;
 } cc_axis;
-
-/**
- * Symmetric 2×2 covariance of a corner position, in px². Deprecated, see
- * `cc_uncertainty_t`.
- */
-typedef struct cc_covariance {
-  /**
-   * Variance of x.
-   */
-  float xx;
-  /**
-   * Covariance of x and y.
-   */
-  float xy;
-  /**
-   * Variance of y.
-   */
-  float yy;
-} cc_covariance;
 
 /**
  * One detected chessboard corner in full-resolution image pixels.
@@ -336,33 +281,15 @@ typedef struct cc_corner {
    */
   struct cc_axis axes[2];
   /**
-   * Covariance of `(x, y)` in px²: first-order scatter due to white
-   * pixel noise plus the localizer's systematic error (the Rust
-   * `Corner::position_covariance` documents the model). Valid only
-   * when `has_position_covariance` is `1`; zeroed otherwise. Deprecated,
-   * see `cc_uncertainty_t`.
-   */
-  struct cc_covariance position_covariance;
-  /**
    * `1` when `axes` holds a fitted orientation, `0` when the
    * orientation fit was skipped (`CC_ORIENTATION_NONE`) and `axes`
    * is zeroed.
    */
   uint8_t has_orientation;
-  /**
-   * `1` when `position_covariance` is set. Under
-   * `CC_UNCERTAINTY_PROPAGATED` every localizer reports one (a ChESS
-   * saddle-point refinement only when it converged), except that on
-   * upscaled input (`upscale_factor` other than `0`) only an image
-   * refiner does. None does under `CC_UNCERTAINTY_OFF`. Deprecated, see
-   * `cc_uncertainty_t`.
-   */
-  uint8_t has_position_covariance;
 } cc_corner;
 
 /**
- * Owned array of detected corners returned by a detect function, with the
- * image noise level behind their position covariances.
+ * Owned array of detected corners returned by a detect function.
  *
  * The library allocates `corners`; release it with `cc_result_free`.
  */
@@ -375,21 +302,6 @@ typedef struct cc_result {
    * Number of corners pointed to by `corners`.
    */
   size_t len;
-  /**
-   * `1` when `noise_sigma` is set: at least one corner has a position
-   * covariance. `0` under `CC_UNCERTAINTY_OFF`, on upscaled input
-   * without an image refiner, or when the noise estimate declined.
-   * Deprecated, see `cc_uncertainty_t`.
-   */
-  uint32_t has_noise_sigma;
-  /**
-   * Image noise σ in gray levels the corners' position covariances were
-   * computed with: `cc_config::noise_sigma` when supplied, otherwise the
-   * per-image estimate (what `cc_estimate_noise_sigma_u8` returns for the
-   * same image). `0` when `has_noise_sigma` is `0`. Deprecated, see
-   * `cc_uncertainty_t`.
-   */
-  float noise_sigma;
 } cc_result;
 
 /**
@@ -414,7 +326,7 @@ typedef struct cc_result {
  * from the integer peak and drops a corner it rejects (unless
  * `cc_config::on_refiner_reject` keeps it). Under the deprecated
  * `CC_STRATEGY_RADON` it starts from the peak fit, and a corner whose refinement does not
- * converge keeps its peak-fit position and covariance.
+ * converge keeps its peak-fit position.
  */
 #define CC_IMAGE_REFINER_SADDLE_POINT 1
 
@@ -436,23 +348,6 @@ typedef struct cc_result {
 #define CC_ORIENTATION_NONE 2
 
 /**
- * No position covariance and no noise estimate: every corner has
- * `has_position_covariance == 0`. The default: every preset
- * (`cc_config_default()` and the strategy presets) and a zero-initialised
- * `cc_config` select it. `has_noise_sigma` and `noise_sigma` are not read.
- */
-#define CC_UNCERTAINTY_OFF 0
-
-/**
- * Every corner whose localizer supports it reports a position covariance:
- * image noise propagated through the localizer plus its systematic error.
- * The noise level comes from `cc_config::has_noise_sigma` /
- * `cc_config::noise_sigma`. Positions are identical to
- * `CC_UNCERTAINTY_OFF`. Deprecated, see `cc_uncertainty_t`.
- */
-#define CC_UNCERTAINTY_PROPAGATED 1
-
-/**
  * Paper-default radius-5 ring (16 samples).
  */
 #define CC_CHESS_RING_CANONICAL 0
@@ -470,8 +365,7 @@ typedef struct cc_result {
 #define CC_ON_REFINER_REJECT_DROP 0
 
 /**
- * Give either corner the ChESS center-of-mass position, with that
- * localizer's position covariance.
+ * Give either corner the ChESS center-of-mass position.
  */
 #define CC_ON_REFINER_REJECT_KEEP_CENTER_OF_MASS 1
 
@@ -490,8 +384,7 @@ extern "C" {
 #endif // __cplusplus
 
 /**
- * Default configuration: `cc_config_balanced()`. Its `uncertainty` is
- * `CC_UNCERTAINTY_OFF`, like every preset. Start from this or another
+ * Default configuration: `cc_config_balanced()`. Start from this or another
  * preset rather than a zero-initialised `cc_config`, whose threshold and
  * NMS fields are zero.
  */
@@ -645,7 +538,7 @@ void cc_detector_destroy(struct cc_detector *detector);
  * Release a `cc_result` previously written by a detect function.
  *
  * Null-safe and idempotent: after the call `r->corners` is null and
- * `r->len`, `r->has_noise_sigma` and `r->noise_sigma` are zero.
+ * `r->len` is zero.
  *
  * # Safety
  *
@@ -653,31 +546,6 @@ void cc_detector_destroy(struct cc_detector *detector);
  * detect function and not yet freed.
  */
 void cc_result_free(struct cc_result *r);
-
-/**
- * Estimate the standard deviation of the pixel noise of an 8-bit,
- * row-major grayscale image, in gray levels: the per-image estimate
- * `cc_detect_u8` uses to express position covariances when
- * `cc_config::has_noise_sigma` is `0`.
- *
- * On `CC_OK`, `*out_has_sigma` is `1` and `*out_sigma` holds the estimate,
- * or `*out_has_sigma` is `0` (and `*out_sigma` is `0`) when the image is
- * smaller than 4×4 or has too few structure-free areas for an estimate.
- * On any error status the outputs are left untouched.
- *
- * Deprecated, see `cc_uncertainty_t`.
- *
- * # Safety
- *
- * - `pixels` must point to at least `width * height` readable bytes.
- * - `out_sigma` and `out_has_sigma` must point to writable values.
- */
-CC_DEPRECATED("it serves only the deprecated position covariance, see cc_uncertainty_t")
-enum cc_status cc_estimate_noise_sigma_u8(const uint8_t *pixels,
-                                          uint32_t width,
-                                          uint32_t height,
-                                          float *out_sigma,
-                                          uint32_t *out_has_sigma);
 
 /**
  * Human-readable, static description of a status code.

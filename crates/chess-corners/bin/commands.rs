@@ -10,7 +10,7 @@ use anyhow::{bail, Context, Result};
 use chess_corners::{
     AxisEstimate, ChessConfig, ChessRing, CornerDescriptor, DetectionStrategy, Detector,
     DetectorConfig, ImageRefiner, MultiscaleConfig, OnRefinerReject, SaddlePointConfig,
-    Uncertainty, UpscaleConfig,
+    UpscaleConfig,
 };
 use clap::ValueEnum;
 use image::{ImageBuffer, ImageReader, Luma};
@@ -141,21 +141,12 @@ pub struct AxisOut {
 }
 
 #[derive(Serialize)]
-pub struct CovarianceOut {
-    pub xx: f32,
-    pub xy: f32,
-    pub yy: f32,
-}
-
-#[derive(Serialize)]
 pub struct CornerOut {
     pub x: f32,
     pub y: f32,
     pub response: f32,
     /// `null` when the orientation fit was skipped.
     pub axes: Option<[AxisOut; 2]>,
-    /// Position covariance in px²; `null` when the localizer reports none.
-    pub position_covariance: Option<CovarianceOut>,
 }
 
 impl From<&AxisEstimate> for AxisOut {
@@ -173,9 +164,6 @@ pub struct DetectionDump {
     pub width: u32,
     pub height: u32,
     pub detector: DetectorConfig,
-    /// Image noise σ (gray levels) the position covariances were computed
-    /// with; `null` when no corner carries one.
-    pub noise_sigma: Option<f32>,
     pub corners: Vec<CornerOut>,
 }
 
@@ -196,14 +184,6 @@ fn no_longer_constant<T: PartialEq + Display>(name: &str, value: T, constant: T)
 /// `implied_levels` is [`DetectionConfig::implied_levels`].
 fn deprecation_warnings(cfg: &DetectorConfig, implied_levels: bool) -> Vec<String> {
     let mut warnings = Vec::new();
-    if cfg.uncertainty != Uncertainty::Off {
-        warnings.push(
-            "the \"uncertainty\" setting is deprecated: the position covariance does not tell \
-             accurate corners from inaccurate ones. Use one constant: the localization error of \
-             the saddle-point refiner is about 0.05 px per axis on real images"
-                .to_string(),
-        );
-    }
     let fixed = DetectorConfig::fast();
     warnings.extend(no_longer_constant(
         "merge_radius",
@@ -321,7 +301,6 @@ pub fn run_detection(cfg: DetectionConfig, report: bool) -> Result<()> {
         width: img.width(),
         height: img.height(),
         detector: cfg.detector,
-        noise_sigma: detector.last_noise_sigma(),
         corners: corners.iter().map(CornerOut::from).collect(),
     };
     write_json(&json_out, &dump)?;
@@ -349,11 +328,6 @@ impl From<&CornerDescriptor> for CornerOut {
             axes: c
                 .axes
                 .map(|axes| [AxisOut::from(&axes[0]), AxisOut::from(&axes[1])]),
-            position_covariance: c.position_covariance.map(|p| CovarianceOut {
-                xx: p.xx,
-                xy: p.xy,
-                yy: p.yy,
-            }),
         }
     }
 }
@@ -755,11 +729,7 @@ mod tests {
     #[test]
     fn deprecated_settings_warn_once_each() {
         for (detector, needles) in [
-            (
-                r#""uncertainty": {"propagated": {"noise": "estimate"}}"#,
-                &["uncertainty"][..],
-            ),
-            (r#""merge_radius": 2.0"#, &["merge_radius"]),
+            (r#""merge_radius": 2.0"#, &["merge_radius"][..]),
             (
                 r#""detection": {"nms_radius": 3, "min_cluster_size": 1}"#,
                 &["nms_radius", "min_cluster_size"],
@@ -877,5 +847,9 @@ mod tests {
                 "{json}: {err}"
             );
         }
+        let removed = r#"{"image": "a.png", "detector": {"uncertainty": "off"}}"#;
+        let err = serde_json::from_str::<ConfigFile>(removed).unwrap_err();
+        let message = err.to_string();
+        assert!(message.contains("`uncertainty` was removed"), "{message}");
     }
 }

@@ -46,9 +46,9 @@ What a thread needs depends on the detector. On images of 3 and 12 megapixels, `
 `RAYON_NUM_THREADS` so that this fits. The scorer loads all configs of a command: compare a few at a
 time.
 
-The runner is not part of the repository's workspace: it takes calib-targets from crates.io and
-replaces the chess-corners it depends on with this checkout. It does not compile if the version no
-longer fits. After a new version of the crates, update its `Cargo.lock`.
+The runner is not part of the repository's workspace: it takes calib-targets from crates.io,
+which brings a published chess-corners of its own. calib-targets only labels the corners that this
+checkout found. After a new version of the crates, update its `Cargo.lock`.
 
 A variant of the detector that an environment variable chooses runs with
 `$BENCH --set NAME=VALUE detect ...`. Its outputs are called `balanced+VALUE` and so on, and one

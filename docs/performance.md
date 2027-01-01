@@ -86,9 +86,6 @@ At 2× upsampling the buffers hold 164 bytes per input pixel, 128 of them tables
 larger of its two disks (about 220 pixels). Its loops work on blocks of eight `f32` so that
 the compiler vectorizes them; a branch per pixel defeats that.
 
-**Covariance.** About 50 µs per frame for the noise level, 0.35–0.5 µs per ChESS corner,
-2.6 µs per Radon peak.
-
 **Allocation.** Nothing is allocated per corner in a kernel. The response map is reused and
 rewritten in full, so do not clear it first (4% of the response time). The pyramid allocates
 two small vectors per seed; computing the seed's window costs far more.

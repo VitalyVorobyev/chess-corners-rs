@@ -234,7 +234,7 @@ mod tests {
             json!({"detection": {"nms": 3}}),
             json!({"multiscale": {"pyramid": {"levels": 3, "min_size": 128, "refinement_radius": 3, "x": 1}}}),
             json!({"refiner": {"saddle_point": {"x": 1}}}),
-            json!({"uncertainty": {"propagated": {"noise": "estimate", "x": 1}}}),
+            json!({"uncertainty": "off"}),
         ] {
             assert!(serde_json::from_value::<DetectorConfig>(strict.clone()).is_err());
             assert!(!validator().is_valid(&strict), "should reject {strict}");

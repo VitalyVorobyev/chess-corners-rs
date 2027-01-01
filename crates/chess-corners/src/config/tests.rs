@@ -10,7 +10,7 @@ use crate::{ChessError, Detector};
 
 use super::{
     ChessConfig, ChessRing, DetectionStrategy, DetectorConfig, ImageRefiner, MultiscaleConfig,
-    NoiseLevel, OnRefinerReject, RadonConfig, Uncertainty,
+    OnRefinerReject, RadonConfig,
 };
 
 /// Every preset, under the name of its constructor.
@@ -323,10 +323,6 @@ fn unknown_keys_are_rejected_and_named_at_every_level() {
             r#"{"refiner": {"saddle_point": {"max_offset": 1.0, "radius_px": 2}}}"#,
             "radius_px",
         ),
-        (
-            r#"{"uncertainty": {"propagated": {"noise": "estimate", "sigma": 1.0}}}"#,
-            "sigma",
-        ),
     ] {
         let err = serde_json::from_str::<DetectorConfig>(json)
             .expect_err(json)
@@ -335,6 +331,23 @@ fn unknown_keys_are_rejected_and_named_at_every_level() {
             err.contains(&format!("unknown field `{key}`")),
             "{json}: {err}"
         );
+    }
+}
+
+/// A removed key is reported as such, whatever its value.
+#[test]
+fn removed_keys_say_what_to_do_instead() {
+    for json in [
+        r#"{"uncertainty": "off"}"#,
+        r#"{"threshold": 30.0, "uncertainty": {"propagated": {"noise": "estimate"}}}"#,
+    ] {
+        let err = serde_json::from_str::<DetectorConfig>(json).expect_err(json);
+        let message = err.to_string();
+        assert!(
+            message.starts_with("`uncertainty` was removed in 3.0: "),
+            "{json}: {message}"
+        );
+        assert!(message.contains("0.05 px"), "{json}: {message}");
     }
 }
 
@@ -377,61 +390,6 @@ fn image_refiner_round_trips_each_variant() {
         let decoded: ImageRefiner = serde_json::from_str(&json).expect("deserialize image refiner");
         assert_eq!(decoded, v);
     }
-}
-
-#[test]
-fn uncertainty_json_shapes() {
-    let shapes = [
-        (Uncertainty::Off, r#""off""#),
-        (
-            Uncertainty::Propagated {
-                noise: NoiseLevel::Estimate,
-            },
-            r#"{"propagated":{"noise":"estimate"}}"#,
-        ),
-        (
-            Uncertainty::Propagated {
-                noise: NoiseLevel::Known(1.25),
-            },
-            r#"{"propagated":{"noise":{"known":1.25}}}"#,
-        ),
-    ];
-    for (value, json) in shapes {
-        assert_eq!(serde_json::to_string(&value).unwrap(), json);
-        assert_eq!(serde_json::from_str::<Uncertainty>(json).unwrap(), value);
-    }
-    // A bare "propagated" and a missing noise level are rejected, not
-    // defaulted.
-    for bad in [
-        r#""propagated""#,
-        r#"{"propagated":{}}"#,
-        r#"{"propagated":{"noise":"known"}}"#,
-    ] {
-        assert!(serde_json::from_str::<Uncertainty>(bad).is_err(), "{bad}");
-    }
-    // The map form of the unit variant, as the Python `to_dict` writes it.
-    assert_eq!(
-        serde_json::from_str::<Uncertainty>(r#"{"off":null}"#).unwrap(),
-        Uncertainty::Off
-    );
-    assert_eq!(DetectorConfig::default().uncertainty, Uncertainty::Off);
-}
-
-#[test]
-fn known_noise_level_is_validated() {
-    let known = |sigma| {
-        DetectorConfig::chess().with_uncertainty(Uncertainty::Propagated {
-            noise: NoiseLevel::Known(sigma),
-        })
-    };
-    for bad in [-1.0f32, f32::NAN, f32::INFINITY] {
-        assert!(matches!(
-            known(bad).validate(),
-            Err(crate::ChessError::InvalidNoiseSigma(_))
-        ));
-    }
-    assert!(known(0.0).validate().is_ok());
-    assert!(DetectorConfig::chess().validate().is_ok());
 }
 
 #[test]

@@ -332,8 +332,7 @@ false ones, or another preset finds more.
 
 Also deprecated: the Radon detector with its own settings
 ([§2.1.3](#213-replacing-the-radon-detector)), whose presets are in
-[Part IV](part-04-radon-detector.md#why-these-defaults), and `uncertainty`
-([Part VIII](part-08-uncertainty.md)).
+[Part IV](part-04-radon-detector.md#why-these-defaults).
 
 **`ImageRefiner::saddle_point()` has radius 2**, not the 3 of `balanced()`.
 Setting it on `balanced()` makes the window smaller.
@@ -349,7 +348,7 @@ Add the facade crate:
 
 ```toml
 [dependencies]
-chess-corners = "2.4"
+chess-corners = "3.0"
 image = { version = "0.25", features = ["png", "jpeg"] }  # to read the file
 ```
 

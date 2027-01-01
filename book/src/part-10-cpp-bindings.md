@@ -280,8 +280,6 @@ values of the preset:
   `peak_fit`; see
   [Replacing the Radon detector](part-02-using-the-detector.md#213-replacing-the-radon-detector).
   The compiler warns where `cc_config_radon()` or `Config::radon()` is called.
-- `uncertainty` with `has_noise_sigma` and `noise_sigma`
-  ([Part VIII](part-08-uncertainty.md)).
 
 Fields that do not apply are ignored: those of the other `strategy`,
 `pyramid_levels` while `multiscale` is `0`, and `refiner_radius` while
@@ -314,9 +312,7 @@ radians. The polarity convention is identical on every binding:
 between them crossing a dark sector. The `axes` are valid only when
 `has_orientation` is `1` (the default); selecting `CC_ORIENTATION_NONE`
 skips the per-corner fit, sets `has_orientation` to `0`, and zeroes
-`axes`. The covariance and noise fields, their `Uncertainty` setting and
-`cc_estimate_noise_sigma_u8` are deprecated
-([Part VIII](part-08-uncertainty.md)). See
+`axes`. See
 [Part I §1.4](part-01-orientation.md#14-the-cornerdescriptor-output)
 for the field semantics and
 [Part III §3.4](part-03-chess-detector.md#34-corner-descriptors) for

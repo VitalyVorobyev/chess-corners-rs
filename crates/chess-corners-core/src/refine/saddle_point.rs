@@ -12,35 +12,9 @@
 //! saddle lands on the window centre, where the window is point-symmetric
 //! about the corner and the pull vanishes.
 
-use super::{CornerRefiner, PositionCovariance, RefineContext, RefineResult, RefineStatus};
+use super::{CornerRefiner, RefineContext, RefineResult, RefineStatus};
 use crate::imageview::ImageView;
-use crate::uncertainty::{edge_width, knot, PixelTile, SystematicModel};
 use serde::{Deserialize, Serialize};
-
-/// Systematic error of the converged, re-centred estimate by edge width
-/// (see [`SystematicModel`]): the window is centred on the estimate, so the
-/// gain is 1 and only the residual remains — the error the fit keeps where
-/// the corner sits between pixels (largest on sharp, rotated edges, which
-/// alias) and on small, blurred cells. RMS per axis on camera-formed
-/// synthetic boards from two generators (cells 6–12, rotations 0–45°,
-/// shear, lens blur σ 0.3–3), fitted by
-/// `tools/refiner_robustness/fit_systematic.py`.
-const SYSTEMATIC: SystematicModel = SystematicModel {
-    knots: &[
-        knot(1.09, 1.000, 0.0066), // rms 0.0066, n 5700
-        knot(1.14, 1.000, 0.0037), // rms 0.0037, n 7505
-        knot(1.18, 1.000, 0.0041), // rms 0.0041, n 7591
-        knot(1.24, 1.000, 0.0041), // rms 0.0041, n 6594
-        knot(1.30, 1.000, 0.0078), // rms 0.0078, n 9476
-        knot(1.35, 1.000, 0.0092), // rms 0.0092, n 7996
-        knot(1.40, 1.000, 0.0108), // rms 0.0108, n 5794
-        knot(1.47, 1.000, 0.0068), // rms 0.0068, n 5921
-        knot(1.58, 1.000, 0.0061), // rms 0.0061, n 6357
-        knot(1.68, 1.000, 0.0074), // rms 0.0074, n 8182
-    ],
-    // Real stereo calibration set: `tools/refiner_robustness/real_validation/fit_floor.py`.
-    floor: 0.053,
-};
 
 /// Most re-centring steps per corner after the integer-grid fit.
 const MAX_STEPS: usize = 16;
@@ -142,11 +116,7 @@ impl Default for SaddlePointConfig {
 ///
 /// If re-centring does not converge — no shorter step helps, a refit is
 /// not a clear saddle or leaves the image or the `max_offset` box, or 16
-/// steps pass — the refiner returns the integer-grid fit, without a
-/// covariance. A converged corner reports the covariance of the converged
-/// position; where that position is only weakly determined by the window
-/// (the fit hardly responds to moving it) the covariance is large but
-/// finite.
+/// steps pass — the refiner returns the integer-grid fit.
 ///
 /// The patch must hold the corner and nothing else. On a ChArUco board the
 /// marker starts 1/8 of a square from the corner (for markers 3/4 as wide as
@@ -170,68 +140,43 @@ impl Default for SaddlePointConfig {
 #[derive(Debug)]
 pub struct SaddlePointRefiner {
     cfg: SaddlePointConfig,
-    pub(crate) reports_covariance: bool,
     /// The least-squares operator `R = (ΦᵀΦ)⁻¹Φᵀ` of the
     /// [`quadratic_basis`] over the `(2·radius+1)²` samples: the
-    /// coefficients are `Σₖ Rₖ·zₖ`. `None` when `ΦᵀΦ` is singular
-    /// (`radius < 1`).
-    fit_op: Option<FitOperator>,
-    scratch: Scratch,
+    /// coefficients are `Σₖ Rₖ·zₖ`, stored by sample (`fit_op[k] = Rₖ`).
+    /// `None` when `ΦᵀΦ` is singular (`radius < 1`).
+    fit_op: Option<Vec<Coefs>>,
+    /// One `(2·radius+1)²` integer-centred patch, row-major.
+    patch: Vec<f32>,
 }
 
 /// Quadratic coefficients `(a, b, c, d, e)`; `f` is never needed.
 type Coefs = [f32; 5];
-
-/// Rows `a..e` of the least-squares fit operator `R`, stored by sample
-/// (`columns[k] = Rₖ`), and its shifted self-overlaps.
-#[derive(Clone, Debug)]
-struct FitOperator {
-    columns: Vec<Coefs>,
-    /// `K(δ) = Σₖ Rₖ Rₖ₊δᵀ` over the samples `k` with `k + δ` on the grid,
-    /// for `δ ∈ {−1, 0, 1}²` at index `3·(δy + 1) + δx + 1`.
-    overlap: Box<[[Coefs; 5]; 9]>,
-}
-
-/// Per-corner working memory, sized at construction.
-#[derive(Debug)]
-struct Scratch {
-    /// One `(2·radius+1)²` integer-centred patch, row-major.
-    patch: Vec<f32>,
-    /// Pixels around the estimate for the edge width.
-    tile: PixelTile,
-}
-
-impl Scratch {
-    fn new(radius: i32) -> Self {
-        let side = (2 * radius.max(0) + 1) as usize;
-        Self {
-            patch: vec![0.0; side * side],
-            tile: PixelTile::default(),
-        }
-    }
-}
 
 impl SaddlePointRefiner {
     /// Construct a refiner with the given configuration.
     pub fn new(cfg: SaddlePointConfig) -> Self {
         Self {
             cfg,
-            reports_covariance: false,
             fit_op: fit_operator(cfg.radius),
-            scratch: Scratch::new(cfg.radius),
+            patch: patch_buffer(cfg.radius),
         }
     }
 
-    /// The same configuration and covariance setting with fresh scratch; shares nothing
-    /// mutable, and copies the fit operator rather than rebuilding it.
+    /// The same configuration with fresh scratch; shares nothing mutable,
+    /// and copies the fit operator rather than rebuilding it.
     pub(crate) fn fork(&self) -> Self {
         Self {
             cfg: self.cfg,
-            reports_covariance: self.reports_covariance,
             fit_op: self.fit_op.clone(),
-            scratch: Scratch::new(self.cfg.radius),
+            patch: patch_buffer(self.cfg.radius),
         }
     }
+}
+
+/// Room for one `(2·radius+1)²` patch.
+fn patch_buffer(radius: i32) -> Vec<f32> {
+    let side = (2 * radius.max(0) + 1) as usize;
+    vec![0.0; side * side]
 }
 
 impl CornerRefiner for SaddlePointRefiner {
@@ -253,50 +198,27 @@ impl CornerRefiner for SaddlePointRefiner {
             return unmoved(0.0, RefineStatus::OutOfBounds);
         }
 
-        match self.estimate(&img, centre, seed_xy, MAX_STEPS, STEP_TOL) {
-            Ok(est) => {
-                let mut res = RefineResult {
-                    converged: est.converged,
-                    ..RefineResult::accepted(est.xy, est.score)
-                };
-                if let Some(noise) = est.covariance {
-                    let at = est.xy.map(|v| v.round() as i32);
-                    let width = edge_width(&img, at, &mut self.scratch.tile);
-                    res.model = Some(SYSTEMATIC.model(noise, [0.0; 2], width, 1.0));
-                }
-                res
-            }
+        match self.estimate(img, centre, seed_xy, MAX_STEPS) {
+            Ok(est) => RefineResult {
+                converged: est.converged,
+                ..RefineResult::accepted(est.xy, est.score)
+            },
             Err((score, status)) => unmoved(score, status),
         }
     }
 }
 
-/// Integer-pixel image access for the patch fits.
-trait Pixels {
-    /// Whether the square of half-size `radius` centred on pixel `(x, y)`
-    /// lies inside the image.
-    fn supports(&self, x: i32, y: i32, radius: i32) -> bool;
-    /// Copy that square into `out`, row-major. Requires
-    /// [`supports`](Pixels::supports).
-    fn read_patch(&self, x: i32, y: i32, radius: i32, out: &mut [f32]);
-}
-
-impl Pixels for ImageView<'_> {
-    #[inline]
-    fn supports(&self, x: i32, y: i32, radius: i32) -> bool {
-        self.supports_patch(x, y, radius)
-    }
-
-    #[inline]
-    fn read_patch(&self, x: i32, y: i32, radius: i32, out: &mut [f32]) {
-        let side = (2 * radius + 1) as usize;
-        let x0 = (x + self.origin[0] - radius) as usize;
-        let y0 = (y + self.origin[1] - radius) as usize;
-        for (row, dst) in out.chunks_exact_mut(side).enumerate() {
-            let start = (y0 + row) * self.width + x0;
-            for (d, &v) in dst.iter_mut().zip(&self.data[start..start + side]) {
-                *d = f32::from(v);
-            }
+/// Copy the square of half-size `radius` centred on pixel `(x, y)` into
+/// `out`, row-major. The square must lie inside the image.
+#[inline]
+fn read_patch(img: &ImageView<'_>, [x, y]: [i32; 2], radius: i32, out: &mut [f32]) {
+    let side = (2 * radius + 1) as usize;
+    let x0 = (x + img.origin[0] - radius) as usize;
+    let y0 = (y + img.origin[1] - radius) as usize;
+    for (row, dst) in out.chunks_exact_mut(side).enumerate() {
+        let start = (y0 + row) * img.width + x0;
+        for (d, &v) in dst.iter_mut().zip(&img.data[start..start + side]) {
+            *d = f32::from(v);
         }
     }
 }
@@ -335,9 +257,9 @@ impl Window {
 
 /// Integer-centred patch fits of one corner, computed on first use and
 /// kept by centre pixel (oldest overwritten first).
-struct IntegerFits<'a, P: Pixels> {
-    px: &'a P,
-    fit_op: &'a FitOperator,
+struct IntegerFits<'a> {
+    img: ImageView<'a>,
+    fit_op: &'a [Coefs],
     radius: i32,
     patch: &'a mut [f32],
     centres: [[i32; 2]; FIT_CACHE],
@@ -348,10 +270,10 @@ struct IntegerFits<'a, P: Pixels> {
     corners_base: Option<[i32; 2]>,
 }
 
-impl<'a, P: Pixels> IntegerFits<'a, P> {
-    fn new(px: &'a P, fit_op: &'a FitOperator, radius: i32, patch: &'a mut [f32]) -> Self {
+impl<'a> IntegerFits<'a> {
+    fn new(img: ImageView<'a>, fit_op: &'a [Coefs], radius: i32, patch: &'a mut [f32]) -> Self {
         Self {
-            px,
+            img,
             fit_op,
             radius,
             patch,
@@ -370,15 +292,15 @@ impl<'a, P: Pixels> IntegerFits<'a, P> {
         if let Some(i) = self.centres[..known].iter().position(|&c| c == p) {
             return Some(self.coefs[i]);
         }
-        if !self.px.supports(p[0], p[1], self.radius) {
+        if !self.img.supports_patch(p[0], p[1], self.radius) {
             return None;
         }
-        self.px.read_patch(p[0], p[1], self.radius, self.patch);
+        read_patch(&self.img, p, self.radius, self.patch);
         // The operator rows annihilate constants; subtracting the centre
         // pixel only keeps the f32 sums small.
         let reference = self.patch[self.patch.len() / 2];
         let mut coefs = [0.0f32; 5];
-        for (col, z) in self.fit_op.columns.iter().zip(self.patch.iter()) {
+        for (col, z) in self.fit_op.iter().zip(self.patch.iter()) {
             let z = z - reference;
             for (c, r) in coefs.iter_mut().zip(col) {
                 *c += r * z;
@@ -473,12 +395,11 @@ struct PatchSaddle {
     det_h: f32,
 }
 
-/// Accepted refinement: absolute position, score and covariance.
+/// Accepted refinement: absolute position and score.
 #[derive(Clone, Copy, Debug)]
 struct Estimate {
     xy: [f32; 2],
     score: f32,
-    covariance: Option<PositionCovariance>,
     /// Re-centring converged to a fixed point with a regular window
     /// sensitivity; `false` for the integer-grid fallback.
     converged: bool,
@@ -488,25 +409,19 @@ impl SaddlePointRefiner {
     /// Re-centred saddle estimate for the seed `seed` (rounded to
     /// `centre`, whose patch must be inside the image): the integer-grid
     /// fit, then up to `max_steps` damped Newton steps on the window
-    /// offset until the fitted saddle is within `tol` px of the window
-    /// centre; the integer-grid fit, without covariance, when that fails
+    /// offset until the fitted saddle is within [`STEP_TOL`] px of the window
+    /// centre; the integer-grid fit when that fails
     /// (see [`SaddlePointRefiner`]). `Err((score, status))` when the first
     /// fit fails or leaves the `max_offset` box.
     fn estimate(
         &mut self,
-        px: &impl Pixels,
+        img: ImageView<'_>,
         centre: [i32; 2],
         seed: [f32; 2],
         max_steps: usize,
-        tol: f32,
     ) -> Result<Estimate, (f32, RefineStatus)> {
-        let Self {
-            cfg,
-            reports_covariance,
-            fit_op,
-            scratch,
-        } = self;
-        let Some(fit_op) = fit_op.as_ref() else {
+        let Self { cfg, fit_op, patch } = self;
+        let Some(fit_op) = fit_op.as_deref() else {
             return Err((0.0, RefineStatus::IllConditioned));
         };
         let r = cfg.radius;
@@ -516,7 +431,7 @@ impl SaddlePointRefiner {
             (0..2).all(|k| ((centre[k] as f32 + est[k]) - seed[k]).abs() <= max_off)
         };
 
-        let mut fits = IntegerFits::new(px, fit_op, r, &mut scratch.patch);
+        let mut fits = IntegerFits::new(img, fit_op, r, patch);
         let coefs = fits.at(centre).ok_or((0.0, RefineStatus::OutOfBounds))?;
         let mut fit = solve(cfg, coefs).map_err(|det_h| (det_h, RefineStatus::IllConditioned))?;
         if !near_seed(fit.u) {
@@ -525,7 +440,6 @@ impl SaddlePointRefiner {
         let single = Estimate {
             xy: [centre[0] as f32 + fit.u[0], centre[1] as f32 + fit.u[1]],
             score: (-fit.det_h).sqrt(),
-            covariance: None,
             converged: false,
         };
 
@@ -536,14 +450,14 @@ impl SaddlePointRefiner {
         let mut o = [0.0f32; 2];
         let mut window = Window::new(centre, o);
         for _ in 0..max_steps {
-            if norm2(fit.u) < tol * tol {
+            if norm2(fit.u) < STEP_TOL * STEP_TOL {
                 break;
             }
             // The first window is the integer grid: its slope would need two
             // extra fits, so it takes the plain step.
             let step = fits
                 .cached_slope(&window)
-                .and_then(|slope| newton_step(sensitivity(&fit, &slope).1, fit.u))
+                .and_then(|slope| newton_step(sensitivity(&fit, &slope), fit.u))
                 .unwrap_or(fit.u);
             let mut scale = 1.0f32;
             let mut next = None;
@@ -563,7 +477,7 @@ impl SaddlePointRefiner {
             };
             (o, window, fit) = accepted;
         }
-        if norm2(fit.u) >= tol * tol {
+        if norm2(fit.u) >= STEP_TOL * STEP_TOL {
             return Ok(single);
         }
 
@@ -572,37 +486,27 @@ impl SaddlePointRefiner {
             None => fits.slope(&window),
         };
         // The fixed point is regular when the window sensitivity `M` is
-        // invertible: that alone decides convergence, under every tier. The
-        // covariance (only under a reporting tier) is separate and may still
-        // overflow to `None` on a nearly singular `M`.
-        let regular = slope
-            .map(|slope| sensitivity(&fit, &slope))
-            .filter(|(_, m)| {
-                let det = m[0][0] * m[1][1] - m[0][1] * m[1][0];
-                det.is_finite() && det != 0.0
-            });
-        let converged = regular.is_some();
-        let covariance = regular
-            .filter(|_| *reports_covariance)
-            .and_then(|(jac, m)| covariance(fit_op, &window, &jac, m));
+        // invertible.
+        let converged = slope.is_some_and(|slope| {
+            let m = sensitivity(&fit, &slope);
+            let det = m[0][0] * m[1][1] - m[0][1] * m[1][0];
+            det.is_finite() && det != 0.0
+        });
         Ok(Estimate {
             xy: [
                 centre[0] as f32 + o[0] + fit.u[0],
                 centre[1] as f32 + o[1] + fit.u[1],
             ],
             score: (-fit.det_h).sqrt(),
-            covariance,
             converged,
         })
     }
 }
 
-/// `J = ∂u/∂θ` at `fit` and the window sensitivity `M = ∂u/∂o = J·slope`.
-fn sensitivity(fit: &PatchSaddle, slope: &[Coefs; 2]) -> ([Coefs; 2], [[f32; 2]; 2]) {
-    let jac = saddle_jacobian(fit);
+/// The window sensitivity `M = ∂u/∂o = J·slope` at `fit`, with `J = ∂u/∂θ`.
+fn sensitivity(fit: &PatchSaddle, slope: &[Coefs; 2]) -> [[f32; 2]; 2] {
     let dot = |a: &Coefs, b: &Coefs| -> f32 { a.iter().zip(b).map(|(x, y)| x * y).sum() };
-    let m = jac.map(|row| [dot(&row, &slope[0]), dot(&row, &slope[1])]);
-    (jac, m)
+    saddle_jacobian(fit).map(|row| [dot(&row, &slope[0]), dot(&row, &slope[1])])
 }
 
 /// Newton step `−M⁻¹u` toward `u(o) = 0`, or `None` when the gain `−M` is
@@ -657,69 +561,6 @@ fn solve(cfg: &SaddlePointConfig, [a, b, c, d, e]: Coefs) -> Result<PatchSaddle,
     })
 }
 
-/// First-order covariance of the re-centred estimate per unit image-noise
-/// variance (px² per gray-level²), for `fit` on `window` with
-/// `slope = ∂θ/∂t` of its coefficients.
-///
-/// The estimate is the fixed point `F(o, I) = 0` of the saddle offset
-/// `F = u(θ(o, I))` fitted to the patch resampled at window offset `o`. By
-/// the implicit-function theorem `∂ô/∂I = −M⁻¹·∂F/∂I` with
-/// `M = ∂F/∂o = J·∂θ/∂t` and `J = ∂u/∂θ`. The coefficients are
-/// `θ = R·W·I`, with `W` the bilinear resampling of the pixels `I`, so with
-/// white pixel noise of variance `σₙ²` the position covariance is
-/// `σₙ²·A·(R W Wᵀ Rᵀ)·Aᵀ` with `A = M⁻¹J`; this returns it per unit `σₙ²`.
-/// A near-singular `M` gives a large, finite covariance; `None` only when
-/// it overflows. `R W Wᵀ Rᵀ = Σ c_δ K(δ)`, where `c_δ`
-/// sums the products of the bilinear weights of two pixels `δ` apart.
-///
-/// The fit's residual is not used for the scale: on a sharp corner it
-/// measures how far the patch is from a quadratic, not the noise.
-// Runs once per corner; kept out of line so the refit loop in `estimate`
-// stays compact (~15% fewer instructions per corner, measured).
-#[inline(never)]
-fn covariance(
-    fit_op: &FitOperator,
-    window: &Window,
-    jac: &[Coefs; 2],
-    m: [[f32; 2]; 2],
-) -> Option<PositionCovariance> {
-    let dot = |a: &Coefs, b: &Coefs| -> f32 { a.iter().zip(b).map(|(x, y)| x * y).sum() };
-    let inv_det = 1.0 / (m[0][0] * m[1][1] - m[0][1] * m[1][0]);
-    let m_inv = [
-        [m[1][1] * inv_det, -m[0][1] * inv_det],
-        [-m[1][0] * inv_det, m[0][0] * inv_det],
-    ];
-    let a: [Coefs; 2] =
-        m_inv.map(|row| std::array::from_fn(|k| row[0] * jac[0][k] + row[1] * jac[1][k]));
-
-    // c_δ = Σ w(p)·w(p + δ) over the weight pairs; pixel (i, j) has w[j][i].
-    let w = window.weights();
-    let mut c = [0.0f32; 9];
-    for (j, wj) in w.iter().enumerate() {
-        for (i, wij) in wj.iter().enumerate() {
-            for (j2, wj2) in w.iter().enumerate() {
-                for (i2, wij2) in wj2.iter().enumerate() {
-                    c[3 * (1 + j2 - j) + 1 + i2 - i] += wij * wij2;
-                }
-            }
-        }
-    }
-    let mut k = [[0.0f32; 5]; 5];
-    for (cd, kd) in c.iter().zip(fit_op.overlap.iter()) {
-        if *cd == 0.0 {
-            continue;
-        }
-        for (krow, kdrow) in k.iter_mut().zip(kd) {
-            for (v, d) in krow.iter_mut().zip(kdrow) {
-                *v += cd * d;
-            }
-        }
-    }
-
-    let ak = a.map(|row| -> Coefs { std::array::from_fn(|s| dot(&row, &k.map(|kr| kr[s]))) });
-    PositionCovariance::new(dot(&ak[0], &a[0]), dot(&ak[0], &a[1]), dot(&ak[1], &a[1])).finite()
-}
-
 /// Regressors of the surface `a x² + b x y + c y² + d x + e y + f`.
 #[inline]
 fn quadratic_basis(x: f32, y: f32) -> [f32; 6] {
@@ -771,49 +612,21 @@ fn inverse_normal_matrix(radius: i32) -> Option<[[f64; 6]; 6]> {
 }
 
 /// Rows `a..e` of `(ΦᵀΦ)⁻¹Φᵀ` for the [`quadratic_basis`] over the
-/// integer offsets `[-radius, radius]²` (row-major) and their shifted
-/// self-overlaps, or `None` when the grid cannot determine a quadratic
-/// (`radius < 1`).
-fn fit_operator(radius: i32) -> Option<FitOperator> {
+/// integer offsets `[-radius, radius]²`, stored by sample (row-major), or
+/// `None` when the grid cannot determine a quadratic (`radius < 1`).
+fn fit_operator(radius: i32) -> Option<Vec<Coefs>> {
     let normal_inv = inverse_normal_matrix(radius)?;
-    let side = (2 * radius + 1) as usize;
-    let n = side * side;
-    let mut rows = Vec::with_capacity(5 * n);
-    for coef in &normal_inv[..5] {
-        for dy in -radius..=radius {
-            for dx in -radius..=radius {
-                let phi = quadratic_basis(dx as f32, dy as f32).map(f64::from);
-                rows.push(coef.iter().zip(phi).map(|(p, f)| p * f).sum::<f64>());
-            }
+    let mut columns = Vec::new();
+    for dy in -radius..=radius {
+        for dx in -radius..=radius {
+            let phi = quadratic_basis(dx as f32, dy as f32).map(f64::from);
+            columns.push(std::array::from_fn(|i| {
+                let value = normal_inv[i].iter().zip(phi).map(|(p, f)| p * f);
+                value.sum::<f64>() as f32
+            }));
         }
     }
-
-    let mut overlap = Box::new([[[0.0f32; 5]; 5]; 9]);
-    for (d, kd) in overlap.iter_mut().enumerate() {
-        let (dx, dy) = (d as i64 % 3 - 1, d as i64 / 3 - 1);
-        for (r, krow) in kd.iter_mut().enumerate() {
-            for (s, v) in krow.iter_mut().enumerate() {
-                let mut sum = 0.0f64;
-                for y in 0..side as i64 {
-                    for x in 0..side as i64 {
-                        let (x2, y2) = (x + dx, y + dy);
-                        if (0..side as i64).contains(&x2) && (0..side as i64).contains(&y2) {
-                            let k = (y as usize) * side + x as usize;
-                            let k2 = (y2 as usize) * side + x2 as usize;
-                            sum += rows[r * n + k] * rows[s * n + k2];
-                        }
-                    }
-                }
-                *v = sum as f32;
-            }
-        }
-    }
-    Some(FitOperator {
-        columns: (0..n)
-            .map(|k| std::array::from_fn(|i| rows[i * n + k] as f32))
-            .collect(),
-        overlap,
-    })
+    Some(columns)
 }
 
 /// `J = ∂u/∂(a, b, c, d, e)` of the stationary point
@@ -839,16 +652,7 @@ mod tests {
     use super::super::test_fixtures::synthetic_checkerboard;
     use super::*;
     use crate::imageview::ImageView;
-    use chess_corners_testutil::{
-        aa_chessboard, add_gaussian_noise, area_chessboard, gaussian_blur,
-    };
-
-    /// A refiner reporting a covariance, which these tests examine.
-    fn propagated(cfg: SaddlePointConfig) -> SaddlePointRefiner {
-        let mut refiner = SaddlePointRefiner::new(cfg);
-        refiner.reports_covariance = true;
-        refiner
-    }
+    use chess_corners_testutil::{aa_chessboard, area_chessboard, gaussian_blur};
 
     const SIZE: usize = 21;
 
@@ -862,88 +666,8 @@ mod tests {
 
     fn refine_default(img: &[u8], seed: [f32; 2]) -> RefineResult {
         let view = ImageView::from_u8_slice(SIZE, SIZE, img).unwrap();
-        propagated(SaddlePointConfig::default()).refine(seed, RefineContext::new(Some(view), None))
-    }
-
-    /// Empirical and predicted 1σ position scatter `([σx, σy], [σx, σy])`
-    /// over `draws` noise realizations of one corner, seeded at the
-    /// rounded true position. Counts only converged corners (those with a
-    /// covariance); at least 90% of the draws must be.
-    fn scatter(noise: f32, blur: f32, offset: (f32, f32), draws: u64) -> ([f64; 2], [f64; 2]) {
-        let clean = board(offset, blur);
-        // The total noise of the 8-bit image, Gaussian plus rounding: the σ²
-        // `position_covariance` takes.
-        let noise_var = f64::from(noise * noise) + f64::from(crate::uncertainty::ROUNDING_VAR);
-        let mut xs = Vec::new();
-        let mut pred = [0.0f64; 2];
-        for seed in 0..draws {
-            let mut img = clean.clone();
-            add_gaussian_noise(&mut img, noise, seed + 1);
-            let res = refine_default(&img, [offset.0.round(), offset.1.round()]);
-            let Some(cov) = res.noise_covariance_per_unit_variance() else {
-                continue;
-            };
-            pred[0] += f64::from(cov.xx);
-            pred[1] += f64::from(cov.yy);
-            xs.push([f64::from(res.x), f64::from(res.y)]);
-        }
-        let n = xs.len() as f64;
-        assert!(
-            n > 0.9 * draws as f64,
-            "only {n} of {draws} draws converged"
-        );
-        let sigma = |k: usize| {
-            let mean = xs.iter().map(|p| p[k]).sum::<f64>() / n;
-            (xs.iter().map(|p| (p[k] - mean).powi(2)).sum::<f64>() / (n - 1.0)).sqrt()
-        };
-        let predicted = |k: usize| (noise_var * pred[k] / n).sqrt();
-        ([sigma(0), sigma(1)], [predicted(0), predicted(1)])
-    }
-
-    /// Predicted (`σₙ²·noise_covariance_per_unit_variance()`) against empirical
-    /// position scatter. 300 draws give the empirical σ a relative standard
-    /// error of `1/sqrt(2·300) ≈ 4%`, so the ±15% band is ≈3.7 standard
-    /// errors wide.
-    #[test]
-    fn covariance_predicts_noise_scatter() {
-        for (offset, blur) in [
-            ((10.3f32, 10.6f32), 0.8f32),
-            ((10.45, 9.8), 0.8),
-            ((10.3, 10.6), 2.5),
-        ] {
-            let (emp, pred) = scatter(4.0, blur, offset, 300);
-            for k in 0..2 {
-                let ratio = pred[k] / emp[k];
-                assert!(
-                    (0.85..=1.15).contains(&ratio),
-                    "offset {offset:?} blur {blur} axis {k}: predicted σ {} vs empirical σ {} (ratio {ratio})",
-                    pred[k],
-                    emp[k]
-                );
-            }
-        }
-    }
-
-    /// Full sweep of [`covariance_predicts_noise_scatter`] over noise, blur
-    /// and subpixel offsets. A measurement, not a gate:
-    /// `cargo test -p chess-corners-core --release covariance_matches_scatter
-    /// -- --ignored --nocapture`.
-    #[test]
-    #[ignore]
-    fn covariance_matches_scatter() {
-        println!("noise  blur  offset       σx_emp  σx_pred  σy_emp  σy_pred  ratio_x  ratio_y");
-        for &noise in &[1.0f32, 2.0, 4.0, 8.0] {
-            for &blur in &[0.0f32, 0.8, 1.5] {
-                for &(ox, oy) in &[(10.0f32, 10.0f32), (10.3, 10.6), (10.45, 9.8)] {
-                    let ([ex, ey], [px, py]) = scatter(noise, blur, (ox, oy), 400);
-                    println!(
-                        "{noise:5.1}  {blur:4.1}  ({ox:5.2},{oy:5.2})  {ex:7.4}  {px:7.4}  {ey:7.4}  {py:7.4}  {:7.2}  {:7.2}",
-                        px / ex,
-                        py / ey
-                    );
-                }
-            }
-        }
+        SaddlePointRefiner::new(SaddlePointConfig::default())
+            .refine(seed, RefineContext::new(Some(view), None))
     }
 
     /// Noise-free error on corners rendered by exact pixel-area
@@ -975,119 +699,20 @@ mod tests {
         }
     }
 
-    /// `f32` image for exact pixel perturbations.
-    struct FloatImage {
-        side: usize,
-        data: Vec<f32>,
-    }
-
-    impl Pixels for FloatImage {
-        fn supports(&self, x: i32, y: i32, radius: i32) -> bool {
-            let max = self.side as i32 - 1;
-            x - radius >= 0 && y - radius >= 0 && x + radius <= max && y + radius <= max
-        }
-
-        fn read_patch(&self, x: i32, y: i32, radius: i32, out: &mut [f32]) {
-            let side = (2 * radius + 1) as usize;
-            for (row, dst) in out.chunks_exact_mut(side).enumerate() {
-                let start = (y - radius) as usize * self.side + row * self.side;
-                let start = start + (x - radius) as usize;
-                dst.copy_from_slice(&self.data[start..start + side]);
-            }
-        }
-    }
-
-    /// `noise_covariance_per_unit_variance()` equals `Σₚ (∂ĉ/∂Iₚ)(∂ĉ/∂Iₚ)ᵀ` over
-    /// the image pixels for the converged re-centred estimate `ĉ`, the
-    /// noise-propagation sum it linearizes. Central differences of the full
-    /// iterated estimate (run to a tight tolerance) on `f32` images of
-    /// smooth, skewed (perspective-like) saddles off the pixel centre, so
-    /// the window is resampled and `xy ≠ 0`.
-    #[test]
-    fn covariance_matches_finite_differences() {
-        const SIDE: usize = 15;
-        let centre = [7i32, 7];
-        let mut refiner = propagated(SaddlePointConfig::default());
-        let eps = 1.0f32;
-        // (edge-normal angles rad, saddle position relative to `centre`, edge width px)
-        for (angles, offset, width) in [
-            ([0.3f32, 1.4f32], [0.3f32, -0.2f32], 1.0f32),
-            ([-0.2, 1.05], [-0.35, 0.15], 1.4),
-        ] {
-            let normals = angles.map(|a| [a.cos(), a.sin()]);
-            let mut img = FloatImage {
-                side: SIDE,
-                data: vec![0.0; SIDE * SIDE],
-            };
-            for (k, v) in img.data.iter_mut().enumerate() {
-                let x = (k % SIDE) as f32 - centre[0] as f32 - offset[0];
-                let y = (k / SIDE) as f32 - centre[1] as f32 - offset[1];
-                let edge = |n: [f32; 2]| ((n[0] * x + n[1] * y) / width).tanh();
-                *v = 120.0 + 80.0 * edge(normals[0]) * edge(normals[1]);
-            }
-            let seed = centre.map(|c| c as f32);
-            let mut estimate = |img: &FloatImage| {
-                refiner
-                    .estimate(img, centre, seed, 200, 1e-7)
-                    .expect("fixture is a clear saddle")
-            };
-            let base = estimate(&img);
-            let cov = base.covariance.unwrap();
-            assert!(
-                (base.xy[0] - seed[0] - offset[0]).abs() < 0.01
-                    && (base.xy[1] - seed[1] - offset[1]).abs() < 0.01,
-                "{angles:?}: converged to {:?}, saddle at {offset:?} from {seed:?}",
-                base.xy
-            );
-
-            let mut fd = [0.0f64; 3];
-            for k in 0..img.data.len() {
-                let v = img.data[k];
-                img.data[k] = v + eps;
-                let plus = estimate(&img).xy;
-                img.data[k] = v - eps;
-                let minus = estimate(&img).xy;
-                img.data[k] = v;
-                let gx = f64::from(plus[0] - minus[0]) / f64::from(2.0 * eps);
-                let gy = f64::from(plus[1] - minus[1]) / f64::from(2.0 * eps);
-                fd[0] += gx * gx;
-                fd[1] += gx * gy;
-                fd[2] += gy * gy;
-            }
-
-            let scale = (fd[0] * fd[2]).sqrt();
-            let got = [cov.xx, cov.xy, cov.yy].map(f64::from);
-            assert!(
-                fd[1].abs() > 0.03 * scale,
-                "fixture must have xy ≠ 0: {fd:?}"
-            );
-            for (name, g, f) in [
-                ("xx", got[0], fd[0]),
-                ("xy", got[1], fd[1]),
-                ("yy", got[2], fd[2]),
-            ] {
-                assert!(
-                    (g - f).abs() <= 1e-3 * scale,
-                    "{angles:?} {name}: analytic {g:e} vs finite-difference {f:e}"
-                );
-            }
-        }
-    }
-
     /// A seed at the minimum border margin whose re-centred window would
     /// need a pixel outside the image cannot converge: the refiner returns
-    /// the integer-grid fit, without a covariance.
+    /// the integer-grid fit.
     #[test]
-    fn early_exit_returns_single_fit_without_covariance() {
+    fn early_exit_returns_single_fit() {
         // Corner 0.3 px left of the seed column x = 2: every refit window
         // toward it needs column −1.
         let img = board((1.7, 10.4), 0.8);
         let view = ImageView::from_u8_slice(SIZE, SIZE, &img).unwrap();
         let res = refine_default(&img, [2.0, 10.0]);
         assert_eq!(res.status, RefineStatus::Accepted);
-        assert!(res.noise_covariance_per_unit_variance().is_none());
-        let single = propagated(SaddlePointConfig::default())
-            .estimate(&view, [2, 10], [2.0, 10.0], 0, STEP_TOL)
+        assert!(!res.converged);
+        let single = SaddlePointRefiner::new(SaddlePointConfig::default())
+            .estimate(view, [2, 10], [2.0, 10.0], 0)
             .unwrap();
         assert_eq!([res.x, res.y], single.xy);
         // A refit would have moved it: the single fit is visibly biased.
@@ -1095,63 +720,25 @@ mod tests {
     }
 
     /// Running out of steps before the saddle reaches the window centre is
-    /// non-convergence too: integer-grid fit, no covariance. The same
-    /// corner converges within the default step budget.
+    /// non-convergence too: integer-grid fit. The same corner converges
+    /// within the default step budget.
     #[test]
-    fn step_cap_returns_single_fit_without_covariance() {
+    fn step_cap_returns_single_fit() {
         let img = board((10.4, 9.65), 0.0);
         let view = ImageView::from_u8_slice(SIZE, SIZE, &img).unwrap();
-        let mut refiner = propagated(SaddlePointConfig::default());
+        let mut refiner = SaddlePointRefiner::new(SaddlePointConfig::default());
         let (centre, seed) = ([10, 10], [10.0, 10.0]);
-        let single = refiner.estimate(&view, centre, seed, 0, STEP_TOL).unwrap();
-        let capped = refiner.estimate(&view, centre, seed, 1, STEP_TOL).unwrap();
-        assert!(capped.covariance.is_none());
+        let single = refiner.estimate(view, centre, seed, 0).unwrap();
+        let capped = refiner.estimate(view, centre, seed, 1).unwrap();
+        assert!(!capped.converged);
         assert_eq!(capped.xy, single.xy);
-        let full = refiner
-            .estimate(&view, centre, seed, MAX_STEPS, STEP_TOL)
-            .unwrap();
-        assert!(full.covariance.is_some());
+        let full = refiner.estimate(view, centre, seed, MAX_STEPS).unwrap();
+        assert!(full.converged);
         let err = |xy: [f32; 2]| (xy[0] - 10.4).hypot(xy[1] - 9.65);
         assert!(
             err(full.xy) < 0.5 * err(single.xy),
             "{full:?} vs {single:?}"
         );
-    }
-
-    /// Convergence, position and status do not depend on the tier: one
-    /// predicate (a regular window sensitivity) decides convergence under
-    /// both, the covariance is computed separately. Sweeps blur, noise and
-    /// subpixel phase, including corners near the image border.
-    #[test]
-    fn convergence_does_not_depend_on_the_tier() {
-        let mut on = propagated(SaddlePointConfig::default());
-        let mut off = propagated(SaddlePointConfig::default());
-        off.reports_covariance = false;
-        let mut checked = 0;
-        for k in 0..60u64 {
-            let offset = (
-                2.4 + (k % 8) as f32 * 2.1 + 0.13 * k as f32 % 1.0,
-                10.0 + (k % 5) as f32 * 0.21,
-            );
-            let mut img = board(offset, [0.0, 0.8, 2.5][k as usize % 3]);
-            add_gaussian_noise(&mut img, [0.0, 1.0, 8.0][k as usize % 3], k);
-            let view = ImageView::from_u8_slice(SIZE, SIZE, &img).unwrap();
-            for seed in [
-                [offset.0.round(), offset.1.round()],
-                [offset.0.floor(), offset.1.ceil()],
-            ] {
-                let ctx = RefineContext::new(Some(view), None);
-                let (a, b) = (on.refine(seed, ctx), off.refine(seed, ctx));
-                assert_eq!(
-                    (a.x.to_bits(), a.y.to_bits(), a.status, a.converged),
-                    (b.x.to_bits(), b.y.to_bits(), b.status, b.converged),
-                    "seed {seed:?} offset {offset:?}"
-                );
-                assert!(b.noise_covariance_per_unit_variance().is_none());
-                checked += usize::from(a.converged);
-            }
-        }
-        assert!(checked > 60, "{checked} converged");
     }
 
     /// With both determinant thresholds at zero a flat patch has
@@ -1165,7 +752,8 @@ mod tests {
             min_abs_det: 0.0,
             ..SaddlePointConfig::default()
         };
-        let res = propagated(cfg).refine([10.0, 10.0], RefineContext::new(Some(view), None));
+        let res =
+            SaddlePointRefiner::new(cfg).refine([10.0, 10.0], RefineContext::new(Some(view), None));
         assert_eq!(res.status, RefineStatus::IllConditioned);
         assert_eq!([res.x, res.y], [10.0, 10.0]);
     }
@@ -1179,7 +767,8 @@ mod tests {
                 radius,
                 ..SaddlePointConfig::default()
             };
-            let res = propagated(cfg).refine([10.0, 11.0], RefineContext::new(Some(view), None));
+            let res = SaddlePointRefiner::new(cfg)
+                .refine([10.0, 11.0], RefineContext::new(Some(view), None));
             assert_eq!(res.status, RefineStatus::IllConditioned, "radius {radius}");
             assert_eq!([res.x, res.y], [10.0, 11.0]);
         }
@@ -1190,7 +779,7 @@ mod tests {
         let img = synthetic_checkerboard(17, (8.2, 8.6), 30, 230);
         let view = ImageView::from_u8_slice(17, 17, &img).unwrap();
         let ctx = RefineContext::new(Some(view), None);
-        let mut refiner = propagated(SaddlePointConfig::default());
+        let mut refiner = SaddlePointRefiner::new(SaddlePointConfig::default());
         let res = refiner.refine([8.0, 9.0], ctx);
         assert_eq!(res.status, RefineStatus::Accepted);
         let true_xy = [8.2f32, 8.6f32];

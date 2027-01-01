@@ -272,7 +272,6 @@ pub struct CornerDescriptor {
     pub y: f32,
     pub response: f32,
     pub axes: Option<[AxisEstimate; 2]>,
-    pub position_covariance: Option<PositionCovariance>,
 }
 
 pub struct AxisEstimate {
@@ -291,8 +290,6 @@ Fields:
 - `axes` – `Some([axis0, axis1])` carries the two local grid axis
   directions and the standard errors of their fits, or `None` when the
   orientation fit was disabled (§3.4.6).
-- `position_covariance` – deprecated; `None` by default
-  ([Part VIII](part-08-uncertainty.md)).
 
 The axis convention:
 

@@ -7,7 +7,9 @@ Positions are unchanged: every 1.x configuration that still exists in
 score is the one output whose values change (§12.6).
 
 This chapter lists every breaking change with before and after code
-for each binding. Most programs need only §12.2 and §12.3.
+for each binding. Most programs need only §12.2 and §12.3. 3.0 removes the
+position covariance and its settings: if you go on to it, skip §12.2 and delete
+that code ([Part XIII](part-13-migrating-to-3.0.md)).
 
 | Change | Affects | What to do |
 |---|---|---|
@@ -24,7 +26,7 @@ Update the dependency first:
 
 ```toml
 [dependencies]
-chess-corners = "2.4"
+chess-corners = "2"
 ```
 
 ```bash
@@ -284,7 +286,7 @@ chess-corners = { version = "1.7", features = ["ml-refiner"] }
 
 ```toml
 # 2.0
-chess-corners = "2.4"
+chess-corners = "2"
 ```
 
 The Python wheel no longer includes the ML refiner.
@@ -502,5 +504,4 @@ let sigma_xy = corner.position_covariance(1.2);            // full covariance, p
 
 ---
 
-Next: [Part II](part-02-using-the-detector.md) walks through the 2.0
-API on every binding.
+Next: [Part XIII](part-13-migrating-to-3.0.md) — from 2.x to 3.0.

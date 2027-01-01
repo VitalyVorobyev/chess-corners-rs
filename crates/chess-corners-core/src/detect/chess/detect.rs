@@ -41,8 +41,6 @@ pub fn find_corners_u8(
         img.len(),
         w * h,
     );
-    // Descriptors from `describe_corners` carry no covariance (it needs the
-    // image noise level), so none is computed.
     let mut refiner = CenterOfMassRefiner::new(params.center_of_mass);
     find_corners_u8_with_refiner(img, w, h, params, &mut refiner)
 }
@@ -219,9 +217,8 @@ pub(crate) fn search_peaks(
 /// view and the optional response map. Peaks the refiner rejects
 /// (status not [`RefineStatus::Accepted`]) are dropped from the
 /// output; accepted peaks are emitted with their refined subpixel
-/// `(x, y)`, the **input** `strength` (the refiner does not
-/// rescore the peak strength), and the refiner's
-/// covariance model ([`Corner::position_covariance`]).
+/// `(x, y)` and the **input** `strength` (the refiner does not
+/// rescore the peak strength).
 ///
 /// Output order matches the order of the input vector — necessary for
 /// downstream stages that assume a stable scan order — with or without
@@ -244,14 +241,12 @@ pub fn refine_corners_on_image(
 ///
 /// Each peak is refined with `refiner`. A peak it rejects, or accepts
 /// without converging (the saddle-point refiner's integer-grid fit when
-/// re-centring fails, which carries no covariance), is refined with
-/// `fallback` from the input peak position and takes that result when
-/// `fallback` accepts it; otherwise it keeps `refiner`'s result, so a
-/// non-converged peak stays at its `refiner` position and a rejected one is
-/// dropped. The output is therefore every corner [`refine_corners_on_image`]
+/// re-centring fails), is refined with `fallback` from the input peak
+/// position and takes that result when `fallback` accepts it; otherwise it
+/// keeps `refiner`'s result, so a non-converged peak stays at its `refiner`
+/// position and a rejected one is dropped. The output is therefore every corner [`refine_corners_on_image`]
 /// returns with `refiner`, plus the corners only `fallback` localized, in
-/// input order; only the positions (and covariance models) of non-converged
-/// corners can differ.
+/// input order; only the positions of non-converged corners can differ.
 ///
 /// The facade uses it to keep the ChESS center of mass for the corners an
 /// image refiner rejects or does not converge on.
@@ -305,7 +300,6 @@ pub(crate) fn refine_corners(
         .filter(|(res, _)| res.status == RefineStatus::Accepted)
         .map(|(res, c)| {
             let mut refined = Corner::new(res.x, res.y, c.strength);
-            refined.model = res.model;
             refined.at_fallback = !res.converged;
             refined
         })
@@ -442,9 +436,6 @@ mod tests {
         let params = ChessParams::default();
         let resp = chess_response_u8(img.as_raw(), size as usize, size as usize, &params);
         let peaks = vec![Corner::new(16.0, 16.0, 1.0)];
-        let bits = |c: &[Corner]| -> Vec<[u32; 2]> {
-            c.iter().map(|c| [c.x.to_bits(), c.y.to_bits()]).collect()
-        };
         let saddle = || SaddlePointRefiner::new(SaddlePointConfig::default());
         let com = || CenterOfMassRefiner::new(Default::default());
 
@@ -484,25 +475,22 @@ mod tests {
         assert_eq!(bits(&kept), bits(&fallback_only));
     }
 
-    /// Covariance-reporting refiners for the non-convergence tests: the
-    /// saddle-point image refiner and the center-of-mass fallback.
-    fn reporting_refiners() -> (Refiner, Refiner) {
+    /// The saddle-point image refiner and the center-of-mass fallback.
+    fn refiners() -> (Refiner, Refiner) {
         use crate::refine::RefinerKind;
-        let saddle = Refiner::from_kind(RefinerKind::SaddlePoint(Default::default()));
-        let com = Refiner::CenterOfMass(CenterOfMassRefiner::new(Default::default()));
-        (saddle.with_covariance(true), com.with_covariance(true))
+        (
+            Refiner::from_kind(RefinerKind::SaddlePoint(Default::default())),
+            Refiner::CenterOfMass(CenterOfMassRefiner::new(Default::default())),
+        )
     }
 
-    /// Position bits and covariance model of each corner.
-    fn exact(c: &[Corner]) -> Vec<([u32; 2], Option<crate::uncertainty::CovarianceModel>)> {
-        c.iter()
-            .map(|c| ([c.x.to_bits(), c.y.to_bits()], c.model))
-            .collect()
+    /// Position bits of each corner.
+    fn bits(c: &[Corner]) -> Vec<[u32; 2]> {
+        c.iter().map(|c| [c.x.to_bits(), c.y.to_bits()]).collect()
     }
 
     /// A peak the primary refiner accepts without converging (its
-    /// integer-grid fit, no covariance) takes the fallback's result, with
-    /// the fallback's covariance.
+    /// integer-grid fit) takes the fallback's result.
     #[test]
     fn non_converged_peaks_take_the_fallback_result() {
         use chess_corners_testutil::{aa_chessboard, add_gaussian_noise, gaussian_blur};
@@ -515,12 +503,11 @@ mod tests {
         let view = ImageView::from_u8_slice(SIZE, SIZE, &img).unwrap();
         let resp = chess_response_u8(&img, SIZE, SIZE, &ChessParams::default());
         let peaks = vec![Corner::new(15.0, 15.0, 1.0)];
-        let (mut saddle, mut com) = reporting_refiners();
+        let (mut saddle, mut com) = refiners();
 
         let primary = saddle.refine([15.0, 15.0], RefineContext::new(Some(view), None));
         assert_eq!(primary.status, RefineStatus::Accepted);
         assert!(!primary.converged);
-        assert!(primary.model.is_none());
 
         let fallback_only =
             refine_corners_on_image(peaks.clone(), Some(view), Some(&resp), &mut com);
@@ -532,8 +519,7 @@ mod tests {
             &mut com,
         );
         assert_eq!(with_fallback.len(), 1);
-        assert_eq!(exact(&with_fallback), exact(&fallback_only));
-        assert!(with_fallback[0].model.is_some());
+        assert_eq!(bits(&with_fallback), bits(&fallback_only));
     }
 
     /// A non-converged peak the fallback rejects keeps the primary result
@@ -551,7 +537,7 @@ mod tests {
         let view = ImageView::from_u8_slice(SIZE, SIZE, &img).unwrap();
         let resp = chess_response_u8(&img, SIZE, SIZE, &ChessParams::default());
         let peaks = vec![Corner::new(2.0, 10.0, 1.0)];
-        let (mut saddle, mut com) = reporting_refiners();
+        let (mut saddle, mut com) = refiners();
 
         let ctx = RefineContext::new(Some(view), Some(&resp));
         let primary = saddle.refine([2.0, 10.0], ctx);
@@ -569,7 +555,7 @@ mod tests {
             &mut com,
         );
         assert_eq!(with_fallback.len(), 1);
-        assert_eq!(exact(&with_fallback), exact(&primary_only));
+        assert_eq!(bits(&with_fallback), bits(&primary_only));
     }
 
     #[test]

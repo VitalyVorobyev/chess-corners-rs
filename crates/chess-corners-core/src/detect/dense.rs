@@ -43,8 +43,7 @@ use super::{
     },
     radon::{
         detect::{
-            attach_peak_fit_covariances, relative_floor, retain_above_relative_threshold,
-            search_peaks as search_radon_peaks,
+            relative_floor, retain_above_relative_threshold, search_peaks as search_radon_peaks,
         },
         detect_peaks_from_radon, radon_response_u8, RadonBuffers, RadonDetectorParams,
         RadonResponseView,
@@ -225,9 +224,8 @@ pub trait DenseDetector: private::Sealed {
     /// Radon peaks are already subpixel (the peak fit). Its
     /// [`RadonResponseView`] is not a [`ResponseMap`], so the refiner sees
     /// only the image and starts from the peak fit. A corner keeps its
-    /// peak-fit position (and covariance) unless the refiner converges on it
-    /// — the saddle-point refiner does so when its re-centred fit converged —
-    /// and is never dropped, so `fallback` is not used. The center-of-mass
+    /// peak-fit position unless the refiner converges on it, and is never
+    /// dropped, so `fallback` is not used. The center-of-mass
     /// refiner, which reads the response map, converges on no Radon peak.
     fn localize_peaks(
         &self,
@@ -269,34 +267,6 @@ pub trait DenseDetector: private::Sealed {
             refiner,
             Some(fallback),
         )
-    }
-
-    /// Attach the peak fit's own position covariance to every corner of
-    /// `corners` that still sits at the subpixel position
-    /// [`Self::detect_corners`] fitted, on the `image` (in the corners' frame)
-    /// the response was computed from. Run it after
-    /// [`Self::localize_peaks`] (or in place of it, when no image
-    /// refiner runs), once the response is no longer borrowed: it reuses
-    /// `buffers`' scratch. Call it only when the position covariance is
-    /// wanted.
-    ///
-    /// Radon's peak fit is itself a subpixel localizer, so a Radon peak the
-    /// image refiner left in place gets the peak fit's covariance; a corner
-    /// the refiner moved keeps the refiner's. ChESS peaks sit on integer
-    /// pixels and are not position estimates, so this does nothing for
-    /// ChESS.
-    #[deprecated(
-        since = "2.3.0",
-        note = "the position covariance does not tell accurate corners from inaccurate ones; use one constant: the localization error of the saddle-point refiner is about 0.05 px per axis on real images"
-    )]
-    fn attach_peak_covariance(
-        &self,
-        corners: &mut [Corner],
-        image: ImageView<'_>,
-        params: &Self::Params,
-        buffers: &mut Self::Buffers,
-    ) {
-        let _ = (corners, image, params, buffers);
     }
 }
 
@@ -577,23 +547,11 @@ impl DenseDetector for RadonDetector {
             if res.status == RefineStatus::Accepted && res.converged {
                 c.x = res.x;
                 c.y = res.y;
-                c.model = res.model;
-                c.at_peak_fit = false;
             } else {
                 c.at_fallback = true;
             }
         }
         corners
-    }
-
-    fn attach_peak_covariance(
-        &self,
-        corners: &mut [Corner],
-        image: ImageView<'_>,
-        params: &Self::Params,
-        buffers: &mut Self::Buffers,
-    ) {
-        attach_peak_fit_covariances(corners, image, params, buffers);
     }
 }
 
@@ -641,11 +599,11 @@ mod tests {
     }
 
     /// Radon image refinement never drops a peak: the saddle-point refiner
-    /// moves the corners it refines to convergence (and attaches their
-    /// covariance), every other corner — and every corner under a refiner
-    /// that reports no covariance — keeps its peak-fit position.
+    /// moves the corners it refines to convergence, every other corner — and
+    /// every corner under the center of mass, which converges on no Radon
+    /// peak — keeps its peak-fit position.
     #[test]
-    fn radon_refinement_keeps_peaks_without_a_covariance() {
+    fn radon_refinement_keeps_peaks_that_do_not_converge() {
         use crate::refine::{
             CenterOfMassConfig, CenterOfMassRefiner, Refiner, RefinerKind, SaddlePointConfig,
         };
@@ -658,14 +616,13 @@ mod tests {
         let peaks = RadonDetector.detect_corners(&resp, &params, 0);
         assert!(peaks.len() > 10);
 
-        let mut sp = Refiner::from_kind(RefinerKind::SaddlePoint(SaddlePointConfig::default()))
-            .with_covariance(true);
+        let mut sp = Refiner::from_kind(RefinerKind::SaddlePoint(SaddlePointConfig::default()));
         let refined = RadonDetector.refine_peaks_on_image(peaks.clone(), view, &resp, &mut sp);
         assert_eq!(refined.len(), peaks.len());
         let mut moved = 0;
         for (p, r) in peaks.iter().zip(&refined) {
             assert_eq!(p.strength, r.strength);
-            if r.noise_covariance_per_unit_variance().is_some() {
+            if !r.at_fallback {
                 moved += 1;
                 assert!((p.x - r.x).abs() < 0.5 && (p.y - r.y).abs() < 0.5);
             } else {
@@ -679,76 +636,13 @@ mod tests {
         );
 
         let mut com =
-            Refiner::CenterOfMass(CenterOfMassRefiner::new(CenterOfMassConfig::default()))
-                .with_covariance(true);
+            Refiner::CenterOfMass(CenterOfMassRefiner::new(CenterOfMassConfig::default()));
         let kept = RadonDetector.refine_peaks_on_image(peaks.clone(), view, &resp, &mut com);
         assert_eq!(kept.len(), peaks.len());
         for (p, k) in peaks.iter().zip(&kept) {
             assert_eq!((p.x, p.y), (k.x, k.y));
-            assert!(k.noise_covariance_per_unit_variance().is_none());
+            assert!(k.at_fallback);
         }
-    }
-
-    /// The peak-fit covariance goes to every peak the image refiner left in
-    /// place and to no corner it moved; ChESS peaks never get one.
-    #[test]
-    fn peak_covariance_attaches_to_unmoved_radon_peaks_only() {
-        use crate::refine::{Refiner, RefinerKind, SaddlePointConfig};
-        const SIZE: usize = 65;
-        let img = synthetic_chessboard_aa(SIZE, 8, (32.35, 32.8), 30, 230);
-        let view = ImageView::from_u8_slice(SIZE, SIZE, &img).expect("view");
-        let params = RadonDetectorParams::default();
-        let mut buffers = RadonBuffers::default();
-        let resp = RadonDetector.compute_response(view, &params, &mut buffers);
-        let peaks = RadonDetector.detect_corners(&resp, &params, 0);
-        let mut sp = Refiner::from_kind(RefinerKind::SaddlePoint(SaddlePointConfig::default()))
-            .with_covariance(true);
-        let refined = RadonDetector.refine_peaks_on_image(peaks.clone(), view, &resp, &mut sp);
-
-        let mut attached = refined.clone();
-        RadonDetector.attach_peak_covariance(&mut attached, view, &params, &mut buffers);
-        // Peaks the refiner moved keep its covariance; one it left in place
-        // would get the peak fit's (checked below without a refiner).
-        let mut moved = 0;
-        for ((p, r), a) in peaks.iter().zip(&refined).zip(&attached) {
-            assert_eq!((r.x, r.y), (a.x, a.y));
-            if r.at_peak_fit {
-                assert_eq!((p.x, p.y), (a.x, a.y));
-                assert!(a.model.is_some());
-            } else {
-                moved += 1;
-                assert_eq!(a.model, r.model);
-            }
-        }
-        assert!(moved > 0);
-
-        // Without an image refiner every peak gets the peak-fit covariance,
-        // the model the per-corner peak-fit covariance attaches.
-        let mut fit_only = peaks.clone();
-        RadonDetector.attach_peak_covariance(&mut fit_only, view, &params, &mut buffers);
-        for (p, a) in peaks.iter().zip(&fit_only) {
-            let single = crate::detect::radon::detect::peak_fit_covariance(
-                &view,
-                [p.x, p.y],
-                &params,
-                &mut crate::detect::radon::detect::PeakFitScratch::default(),
-            );
-            assert!(a.model.is_some());
-            assert_eq!(a.model, single);
-        }
-
-        let chess_params = ChessParams::default();
-        let mut chess_buffers = ChessBuffers::default();
-        let resp = ChessDetector.compute_response(view, &chess_params, &mut chess_buffers);
-        let mut chess_peaks = ChessDetector.detect_corners(&resp, &chess_params, 0);
-        assert!(!chess_peaks.is_empty());
-        ChessDetector.attach_peak_covariance(
-            &mut chess_peaks,
-            view,
-            &chess_params,
-            &mut chess_buffers,
-        );
-        assert!(chess_peaks.iter().all(|c| c.model.is_none()));
     }
 
     /// A second smoke test that pins the buffer-reuse semantics: a

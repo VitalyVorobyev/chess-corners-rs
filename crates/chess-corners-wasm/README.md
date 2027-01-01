@@ -236,7 +236,8 @@ const roundTrip = JSON.parse(cfg.toJson());
 Every key is optional; omitted fields take their defaults, so `'{}'` is
 `DetectorConfig.balanced()`.
 An unknown key at any level throws an `Error` that names it
-(``unknown field `noise_sigma`, ...``). In a bundler the schema file can be imported from
+(``unknown field `treshold`, ...``); for a key of an older version the message
+says what to do instead. In a bundler the schema file can be imported from
 `@vitavision/chess-corners/schemas/detector_config.json`; the package has
 no `exports` map, so any deep import path works.
 
@@ -278,8 +279,6 @@ These work until 3.0; the type declarations name the replacement of each:
 - settings that become constants: `mergeRadius`, `detection`, the numbers of the
   pyramid, `strategy.chess.ring` and `strategy.chess.centerOfMass`, and
   `detMargin`, `maxOffset` and `minAbsDet` of `SaddlePointConfig`.
-- the position covariance: `Uncertainty`, `withUncertainty()`,
-  `estimateNoiseSigma()`.
 - the other response maps: `diagnosticsResponse`, `diagnosticsResponseRgba` and
   `diagnosticsRadonHeatmap*`. Use `diagnosticsResponseMap`.
 

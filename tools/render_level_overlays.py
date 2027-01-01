@@ -19,7 +19,7 @@ from __future__ import annotations
 import argparse
 
 import numpy as np
-from render_uncertainty_overlays import AQUA, BOOK_IMG, INK2, ORANGE, Board, lattice, plt, quantize
+from synth_board import AQUA, BOOK_IMG, INK2, ORANGE, Board, lattice, plt, quantize
 
 import chess_corners as cc
 

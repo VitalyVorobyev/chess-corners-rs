@@ -55,8 +55,7 @@ pub struct ChessParams {
     /// each detected corner, or `None` to skip the fit entirely (every
     /// descriptor then carries `axes: None`). Default
     /// `Some(`[`OrientationMethod::RingFit`]`)` fits the parametric
-    /// two-axis model with robust seeding and calibrated per-axis
-    /// uncertainties.
+    /// two-axis model with robust seeding and a standard error per axis.
     #[serde(default = "default_orientation_method")]
     pub orientation_method: Option<OrientationMethod>,
 }

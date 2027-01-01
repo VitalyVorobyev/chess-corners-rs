@@ -9,18 +9,16 @@
 //!
 //! Runs on:
 //!
-//! - **Synthetic chessboards** at 640×480, 1280×720, 1920×1080, with the
-//!   preset as it is (the default uncertainty tier). These are
+//! - **Synthetic chessboards** at 640×480, 1280×720, 1920×1080. These are
 //!   deterministic across machines, so absolute speedups are directly
 //!   comparable run-to-run.
-//! - **Real test images** (`testimages/{small,mid,large}.png`) under both
-//!   uncertainty tiers, named in the id: `<image>/off`, `<image>/propagated`.
-//!   Skipped with a stderr note if the file is missing.
+//! - **Real test images** (`testimages/{small,mid,large}.png`). Skipped with
+//!   a stderr note if the file is missing.
 
 // The whole detector is deprecated.
 #![allow(deprecated)]
 
-use chess_corners::{Detector, DetectorConfig, NoiseLevel, Uncertainty};
+use chess_corners::{Detector, DetectorConfig};
 use chess_corners_testutil::synth_chessboard;
 use criterion::{criterion_group, criterion_main, Criterion, Throughput};
 use std::hint::black_box;
@@ -47,6 +45,7 @@ fn bench_radon_pipeline_synth(c: &mut Criterion) {
 }
 
 fn bench_radon_pipeline_real(c: &mut Criterion) {
+    let mut detector = Detector::new(DetectorConfig::radon()).unwrap();
     let mut group = c.benchmark_group("radon_pipeline_real");
     for name in ["small.png", "mid.png", "large.png"] {
         let Some((data, w, h)) = load_test_image(name) else {
@@ -54,24 +53,12 @@ fn bench_radon_pipeline_real(c: &mut Criterion) {
             continue;
         };
         group.throughput(Throughput::Elements((w as u64) * (h as u64)));
-        for (tier, uncertainty) in [
-            ("off", Uncertainty::Off),
-            (
-                "propagated",
-                Uncertainty::Propagated {
-                    noise: NoiseLevel::Estimate,
-                },
-            ),
-        ] {
-            let cfg = DetectorConfig::radon().with_uncertainty(uncertainty);
-            let mut detector = Detector::new(cfg).unwrap();
-            group.bench_function(format!("{name}/{tier}"), |b| {
-                b.iter(|| {
-                    let corners = detector.detect_u8(&data, w, h).unwrap();
-                    black_box(corners.len())
-                });
+        group.bench_function(name, |b| {
+            b.iter(|| {
+                let corners = detector.detect_u8(&data, w, h).unwrap();
+                black_box(corners.len())
             });
-        }
+        });
     }
     group.finish();
 }

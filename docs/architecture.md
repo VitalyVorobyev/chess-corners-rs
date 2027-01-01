@@ -36,9 +36,8 @@ the C++ header and the JSON schema.
 
 ## Pipeline
 
-`detect/`, `refine/`, `orientation/`, `noise.rs` and `uncertainty.rs` are in
-`crates/chess-corners-core/src/`; `multiscale.rs` and `upscale.rs` in
-`crates/chess-corners/src/`.
+`detect/`, `refine/` and `orientation/` are in `crates/chess-corners-core/src/`;
+`multiscale.rs` and `upscale.rs` in `crates/chess-corners/src/`.
 
 | Stage | Code | Reads |
 |---|---|---|
@@ -49,8 +48,7 @@ the C++ header and the JSON schema.
 | 5. The detector's own localizer | `refine/center_of_mass.rs`; the peak fit in `detect/radon/` | response map |
 | 6. Image refiner, optional | `refine/saddle_point.rs` | **input** |
 | 7. Merge duplicates | `detect/merge.rs` | corner positions |
-| 8. Noise level and covariance, optional, deprecated | `noise.rs`, `uncertainty.rs` | **input** |
-| 9. Axes and descriptor | `orientation/` | working image |
+| 8. Axes and descriptor | `orientation/` | working image |
 
 The working image is the upscaled copy, or the input when `upscale` is off.
 
@@ -88,7 +86,7 @@ a corner on a canvas whose origin is the edge of the first pixel, add 0.5.
 
 | Value | Frame |
 |---|---|
-| Results, `merge_radius`, SaddlePoint radius and `max_offset`, covariance | input pixels |
+| Results, `merge_radius`, SaddlePoint radius and `max_offset` | input pixels |
 | ChESS ring and suppression radii, pyramid `min_size` and `refinement_radius` | working image or level |
 | Radon radii | working image or level, times `image_upsample` |
 
@@ -104,9 +102,9 @@ window's. And Radon has a second, internal upsampling, independent of `upscale`.
 | Pyramid | `box-image-pyramid`: `pyramid_perf` | unit tests in the crate |
 | ChESS response, suppression | core: `chess_response`, `nms_scaling` | unit tests in `response.rs` |
 | Radon response | core: `radon_response` | `tests/radon_pipeline.rs` |
-| Localizers, covariance | core: `refiners` | `tests/position_covariance.rs`, `on_refiner_reject.rs` |
+| Localizers | core: `refiners` | `tests/on_refiner_reject.rs` |
 | Orientation | core: `descriptor_fit` | `tests/orientation_slot_parity.rs` |
-| Upscale, noise | facade: `upscale`, `noise_estimate` | `tests/upscale_pipeline.rs` |
+| Upscale | facade: `upscale` | `tests/upscale_pipeline.rs` |
 | Whole frame | facade: `levels`, `chess_pipeline`, `radon_pipeline` | `tests/level_contract.rs`, `snapshot_regression.rs`, `determinism.rs` |
 
 `level_contract.rs` is the accuracy gate: recall, RMS error and false corners of each level

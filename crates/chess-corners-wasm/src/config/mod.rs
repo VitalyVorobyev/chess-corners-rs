@@ -60,7 +60,6 @@ pub(crate) mod detector;
 pub(crate) mod multiscale;
 pub(crate) mod refiners;
 pub(crate) mod strategy;
-pub(crate) mod uncertainty;
 pub(crate) mod upscale;
 
 /// Shared mutable cell used by every wrapper. Single-threaded;
@@ -113,8 +112,7 @@ impl From<RsChessRing> for ChessRing {
 ///
 /// `Drop` (= 0, default): drop a rejected corner, keep a non-converged one
 /// at its integer-grid fit. `KeepCenterOfMass` (= 1): give either the ChESS
-/// center-of-mass position, with that localizer's covariance. Ignored when no
-/// image refiner is set.
+/// center-of-mass position. Ignored when no image refiner is set.
 #[wasm_bindgen]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OnRefinerReject {
@@ -221,7 +219,6 @@ pub use detector::DetectorConfig;
 pub use multiscale::MultiscaleConfig;
 pub use refiners::{CenterOfMassConfig, ImageRefiner, SaddlePointConfig};
 pub use strategy::{ChessConfig, DetectionParams, DetectionStrategy, RadonConfig};
-pub use uncertainty::Uncertainty;
 pub use upscale::UpscaleConfig;
 
 #[cfg(test)]
@@ -636,44 +633,6 @@ mod tests {
         // Original is unchanged.
         let snap_orig = cfg.snapshot();
         assert!((snap_orig.merge_radius - 3.0).abs() < f32::EPSILON);
-    }
-
-    #[test]
-    #[allow(deprecated)]
-    fn uncertainty_defaults_to_off_and_round_trips() {
-        use chess_corners::{NoiseLevel as RsNoiseLevel, Uncertainty as RsUncertainty};
-        for cfg in [
-            DetectorConfig::fast(),
-            DetectorConfig::balanced(),
-            DetectorConfig::thorough(),
-            DetectorConfig::chess(),
-            DetectorConfig::radon(),
-            DetectorConfig::radon_multiscale(),
-        ] {
-            assert_eq!(cfg.uncertainty().ok(), Some(Uncertainty::off()));
-            assert_eq!(cfg.snapshot().uncertainty, RsUncertainty::Off);
-        }
-        let cfg = DetectorConfig::chess();
-        for (sigma, noise) in [
-            (None, RsNoiseLevel::Estimate),
-            (Some(2.5), RsNoiseLevel::Known(2.5)),
-        ] {
-            let u = Uncertainty::propagated(sigma);
-            assert_eq!((u.kind().as_str(), u.noise_sigma()), ("propagated", sigma));
-            let on = cfg.with_uncertainty(&u);
-            assert_eq!(on.uncertainty().ok(), Some(u));
-            assert_eq!(
-                on.snapshot().uncertainty,
-                RsUncertainty::Propagated { noise }
-            );
-        }
-        // Original is unchanged.
-        assert_eq!(cfg.snapshot().uncertainty, RsUncertainty::Off);
-        let mut back = cfg.with_uncertainty(&Uncertainty::propagated(None));
-        back.set_uncertainty(&Uncertainty::off());
-        assert_eq!(back.snapshot().uncertainty, RsUncertainty::Off);
-        assert_eq!(Uncertainty::off().kind(), "off");
-        assert_eq!(Uncertainty::off().noise_sigma(), None);
     }
 
     #[test]

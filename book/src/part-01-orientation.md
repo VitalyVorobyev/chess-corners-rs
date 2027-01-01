@@ -116,7 +116,6 @@ facade. Fields:
 | `x`, `y`        | `f32`                       | Subpixel position in input image pixels.                                |
 | `response`      | `f32`                       | Raw detector response at the peak. Scale is detector-specific.          |
 | `axes`          | `Option<[AxisEstimate; 2]>` | The two local grid axis directions, each with the standard error of its fit in radians (a fit-quality score, not a calibrated error bound) — or `None` when the orientation fit is disabled. |
-| `position_covariance` | `Option<PositionCovariance>` | Deprecated; `None` by default ([Part VIII](part-08-uncertainty.md)). |
 
 The two axes are **not** assumed orthogonal — projective warp or
 lens distortion tilts the sectors independently, and the fit
@@ -163,7 +162,7 @@ at the same site:
 
 ```toml
 [dependencies]
-chess-corners = "2.4"
+chess-corners = "3.0"
 image = { version = "0.25", features = ["png", "jpeg"] }  # pick the formats your code decodes
 ```
 

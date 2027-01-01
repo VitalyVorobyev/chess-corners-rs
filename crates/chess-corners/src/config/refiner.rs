@@ -19,10 +19,6 @@ use serde::{Deserialize, Serialize};
 /// - **Radon**: the refiner runs on top of the peak fit. It starts from the
 ///   peak-fit position, and a corner it does not refine to convergence keeps
 ///   its peak-fit position. No corner is dropped.
-///
-/// Under [`Uncertainty::Propagated`](crate::Uncertainty::Propagated) a
-/// corner's position covariance comes from whichever localizer produced its
-/// final position.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
@@ -32,8 +28,7 @@ pub enum ImageRefiner {
     /// re-centred until it converges. Usually more accurate than the
     /// detector's own localizer, most of all under lens blur and board
     /// rotation; on cells of about 4 px its fit window spans the
-    /// neighbouring corners. Reports a position covariance on the corners it
-    /// refines to convergence.
+    /// neighbouring corners.
     SaddlePoint(SaddlePointConfig),
 }
 

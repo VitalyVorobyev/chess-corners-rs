@@ -8,8 +8,7 @@ use std::path::PathBuf;
 
 use chess_corners::diagnostics::chess_response_u8;
 use chess_corners::{
-    CornerDescriptor, Detector, DetectorConfig, ImageRefiner, MultiscaleConfig, Roi, Uncertainty,
-    UpscaleConfig,
+    CornerDescriptor, Detector, DetectorConfig, ImageRefiner, MultiscaleConfig, Roi, UpscaleConfig,
 };
 use chess_corners_testutil::aa_chessboard;
 use image::GrayImage;
@@ -67,11 +66,7 @@ fn tiny_images_have_no_corners() {
     for (name, preset) in presets() {
         for cfg in [
             preset,
-            preset
-                .with_refiner(ImageRefiner::saddle_point())
-                .with_uncertainty(Uncertainty::Propagated {
-                    noise: chess_corners::NoiseLevel::Estimate,
-                }),
+            preset.with_refiner(ImageRefiner::saddle_point()),
             preset.with_upscale(UpscaleConfig::Fixed(2)),
         ] {
             let mut det = Detector::new(cfg).unwrap();

@@ -11,7 +11,7 @@ mod diagnostics;
 
 use ::chess_corners as chess_corners_rs;
 use numpy::{
-    ndarray::{Array1, Array2, Array3},
+    ndarray::{Array1, Array2},
     IntoPyArray, PyReadonlyArray2,
 };
 use pyo3::exceptions::{PyDeprecationWarning, PyTypeError, PyValueError};
@@ -19,9 +19,9 @@ use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyModule};
 
 use crate::config::{
-    warn_deprecated, CenterOfMassConfig, ChessConfig, ChessRing, ConfigError, DetectionParams,
-    DetectionStrategy, DetectorConfig, ImageRefiner, MultiscaleConfig, OnRefinerReject,
-    OrientationMethod, PeakFitMode, RadonConfig, SaddlePointConfig, Uncertainty, UpscaleConfig,
+    CenterOfMassConfig, ChessConfig, ChessRing, ConfigError, DetectionParams, DetectionStrategy,
+    DetectorConfig, ImageRefiner, MultiscaleConfig, OnRefinerReject, OrientationMethod,
+    PeakFitMode, RadonConfig, SaddlePointConfig, UpscaleConfig,
 };
 use crate::diagnostics::{to_array, DetectionReport, SearchReport, SearchedResponse};
 
@@ -55,8 +55,6 @@ fn with_image<T: Send>(
 /// per-corner response via [`Self::response`], and axis orientations via
 /// [`Self::angles`] and [`Self::fit_std_errors`]. Both are
 /// `None` when orientation estimation was disabled for the run.
-/// [`Self::position_covariance`] holds each corner's 2×2 position
-/// covariance and [`Self::noise_sigma`] the image noise level behind it.
 #[pyclass(module = "chess_corners")]
 pub struct Detections {
     n: usize,
@@ -65,8 +63,6 @@ pub struct Detections {
     response: Py<PyAny>,
     angles: Option<Py<PyAny>>,
     fit_std_errors: Option<Py<PyAny>>,
-    position_covariance: Py<PyAny>,
-    noise_sigma: Option<f32>,
 }
 
 #[pymethods]
@@ -94,39 +90,10 @@ impl Detections {
     /// error of each axis fit, in radians, when orientation estimation is
     /// enabled, `None` otherwise. A fit-quality score for ranking and gating
     /// axes (larger means a less reliable axis), not a calibrated error
-    /// bound; independent of the noise level and `Uncertainty`.
+    /// bound.
     #[getter]
     fn fit_std_errors(&self, py: Python<'_>) -> Option<Py<PyAny>> {
         self.fit_std_errors.as_ref().map(|s| s.clone_ref(py))
-    }
-
-    /// `(N, 2, 2)` float32 array of per-corner position covariance in px²
-    /// (`[[xx, xy], [xy, yy]]`). Rows are `NaN` for corners without one:
-    /// every localizer reports it under `Uncertainty.propagated()`; none
-    /// does under `Uncertainty.off()` (the default), and on upscaled input
-    /// only an image refiner does.
-    ///
-    /// Deprecated, see `Uncertainty`. Reading it raises a
-    /// `DeprecationWarning`.
-    #[getter]
-    fn position_covariance(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
-        warn_deprecated(py)?;
-        Ok(self.position_covariance.clone_ref(py))
-    }
-
-    /// Image noise σ in gray levels that `position_covariance` was computed
-    /// with: the known `noise_sigma` of `Uncertainty.propagated(...)`, or
-    /// the per-image estimate (what `estimate_noise_sigma` returns for the
-    /// same image). `None` when no corner has a covariance (`Uncertainty.off()`,
-    /// the default; upscaled input without an image refiner) or the estimate
-    /// declined.
-    ///
-    /// Deprecated, see `Uncertainty`. Reading it raises a
-    /// `DeprecationWarning`.
-    #[getter]
-    fn noise_sigma(&self, py: Python<'_>) -> PyResult<Option<f32>> {
-        warn_deprecated(py)?;
-        Ok(self.noise_sigma)
     }
 
     fn __len__(&self) -> usize {
@@ -139,11 +106,9 @@ impl Detections {
     }
 }
 
-#[allow(deprecated)]
 fn build_detections(
     py: Python<'_>,
     mut corners: Vec<chess_corners_rs::CornerDescriptor>,
-    noise_sigma: Option<f32>,
 ) -> PyResult<Detections> {
     corners.sort_by(|a, b| {
         b.response
@@ -159,7 +124,6 @@ fn build_detections(
 
     let mut xy_data = Vec::with_capacity(n * 2);
     let mut resp_data = Vec::with_capacity(n);
-    let mut cov_data = Vec::with_capacity(n * 4);
     let mut angles_data = if orientation_on {
         Vec::with_capacity(n * 2)
     } else {
@@ -175,10 +139,6 @@ fn build_detections(
         xy_data.push(corner.x);
         xy_data.push(corner.y);
         resp_data.push(corner.response);
-        match corner.position_covariance {
-            Some(c) => cov_data.extend_from_slice(&[c.xx, c.xy, c.xy, c.yy]),
-            None => cov_data.extend_from_slice(&[f32::NAN; 4]),
-        }
         if orientation_on {
             match corner.axes {
                 Some(axes) => {
@@ -224,12 +184,6 @@ fn build_detections(
         (None, None)
     };
 
-    let position_covariance = Array3::from_shape_vec((n, 2, 2), cov_data)
-        .map_err(|e| PyValueError::new_err(format!("position_covariance array: {e}")))?
-        .into_pyarray(py)
-        .into_any()
-        .unbind();
-
     Ok(Detections {
         n,
         orientation_on,
@@ -237,8 +191,6 @@ fn build_detections(
         response,
         angles,
         fit_std_errors,
-        position_covariance,
-        noise_sigma,
     })
 }
 
@@ -315,7 +267,6 @@ impl Detector {
     /// book lists the limits. The part of the ROI outside the image is
     /// ignored. Raises `ValueError` unless `0 <= x0 < x1` and `0 <= y0 < y1`.
     #[pyo3(signature = (image, roi=None))]
-    #[allow(deprecated)]
     fn detect(
         &mut self,
         py: Python<'_>,
@@ -327,7 +278,7 @@ impl Detector {
             Some(roi) => self.inner.detect_u8_roi(img, w, h, roi),
             None => self.inner.detect_u8(img, w, h),
         })?;
-        build_detections(py, corners, self.inner.last_noise_sigma())
+        build_detections(py, corners)
     }
 
     /// Return a snapshot of the current detector configuration.
@@ -401,22 +352,6 @@ impl Detector {
     }
 }
 
-/// Estimate the standard deviation of the pixel noise of `image`, in gray
-/// levels: the per-image estimate the detector uses to express position
-/// covariances under `Uncertainty.propagated()` without a known
-/// `noise_sigma`. `image` must
-/// be a C-contiguous `uint8` array of shape `(H, W)`. Returns `None` when
-/// the image is smaller than 4×4 or has too few structure-free areas.
-///
-/// Deprecated: it serves only the position covariance. Raises a
-/// `DeprecationWarning`.
-#[pyfunction]
-#[allow(deprecated)]
-fn estimate_noise_sigma(py: Python<'_>, image: &Bound<'_, PyAny>) -> PyResult<Option<f32>> {
-    warn_deprecated(py)?;
-    with_image(image, chess_corners_rs::estimate_noise_sigma_u8)
-}
-
 #[pymodule(name = "_native")]
 fn native_module(py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("ConfigError", py.get_type::<ConfigError>())?;
@@ -429,7 +364,6 @@ fn native_module(py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<OnRefinerReject>()?;
     m.add_class::<PeakFitMode>()?;
     m.add_class::<OrientationMethod>()?;
-    m.add_class::<Uncertainty>()?;
 
     m.add_class::<CenterOfMassConfig>()?;
     m.add_class::<SaddlePointConfig>()?;
@@ -442,7 +376,6 @@ fn native_module(py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<DetectionStrategy>()?;
     m.add_class::<DetectorConfig>()?;
     m.add_class::<Detector>()?;
-    m.add_function(wrap_pyfunction!(estimate_noise_sigma, m)?)?;
 
     Ok(())
 }
