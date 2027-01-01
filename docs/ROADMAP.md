@@ -1,6 +1,6 @@
 # Roadmap
 
-Released: 2.3.0. Task IDs are rows of [`BACKLOG.md`](BACKLOG.md); settled
+Released: 2.4.0. Task IDs are rows of [`BACKLOG.md`](BACKLOG.md); settled
 questions are in [`DECISIONS.md`](DECISIONS.md).
 
 The aim is a finished library: good results without configuration, a config that
