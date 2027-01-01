@@ -213,7 +213,6 @@ names it.
 |---------|--------|
 | `image` | `image::GrayImage` entry points, no image-format codecs |
 | `rayon` | Splits large images and many corners over threads |
-| `par_pyramid` | With `rayon`: parallel pyramid construction for images above about 4 megapixels |
 | `tracing` | Structured diagnostic spans |
 | `cli` | Builds the `chess-corners` binary |
 

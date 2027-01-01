@@ -116,8 +116,6 @@
 //!   `image::GrayImage` integration.
 //! - `rayon` – splits the response of a large image, and the work on many
 //!   corners, over threads.
-//! - `par_pyramid` – together with `rayon`, builds the pyramid of images
-//!   above about 4 megapixels in parallel.
 //! - `tracing` – emits structured spans for multiscale detection,
 //!   suitable for use with `tracing-subscriber` or JSON tracing from
 //!   the CLI.

@@ -293,6 +293,7 @@ Cargo reports an error for a feature that no longer exists. Results never depend
 | 2.x | 3.0 |
 |---|---|
 | `simd` | delete, and use stable Rust. The default build is faster: in a `balanced()` frame, `simd` took 1.3 to 1.5 times as long on every CPU measured |
+| `par_pyramid`; `box-image-pyramid`: `rayon` | delete. Threads in the pyramid saved at most about 0.25 ms of a frame, or made it slower. `rayon` of `chess-corners` stays |
 | `chess-corners-core`: `std` | delete; it did nothing |
 
 ---

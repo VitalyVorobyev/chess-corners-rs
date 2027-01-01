@@ -85,12 +85,9 @@ sizes do not allocate either.
 
 ## Feature Flags
 
-- `rayon` and `par_pyramid` together: compute levels of a million pixels or more in
-  parallel. Only images above about 4 megapixels have such a level
 - `tracing`: emits tracing spans around pyramid construction
 
-The default build is one plain loop that the compiler vectorizes, on stable Rust.
-All features give the same result.
+The downsampling is one plain loop that the compiler vectorizes, on stable Rust.
 
 ## Performance
 

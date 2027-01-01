@@ -17,7 +17,7 @@ Rules that prevented wrong conclusions here:
 
 - Use an idle machine and alternate the two builds. A kernel can move by a few percent
   from code layout alone.
-- Name the features. `profile.sh` turns on `rayon,par_pyramid`; users and wheels do not.
+- Name the features. `profile.sh` turns on `rayon`; users and wheels do not.
 - Measure soft and hard edges. Synthetic step edges force the slow path of both orientation
   fits: RingFit takes 2.6 µs there and 0.73 µs on a soft corner.
 - Report a kernel gain together with the whole frame.
@@ -50,15 +50,13 @@ WebAssembly is vectorized only with `simd128`, which `.cargo/config.toml` sets. 
 SSE2 and Rust 1.91. A loop over the whole row is 3–6× slower on baseline x86-64. Full pyramid with reused buffers, in µs (M4 Pro, and the range over four
 x86-64 runner CPUs at the baseline target):
 
-| Input | M4 Pro | with threads | x86-64 | with threads, relative |
-|---|---|---|---|---|
-| 640×480 | 5 | same | 9–15 | 1.00 |
-| 1920×1080 | 33 | same | 60–124 | 1.00 |
-| 4032×3024 | 201 | 0.60 (noisy) | 388–749 | 0.69–0.82 |
+| Input | M4 Pro | x86-64 |
+|---|---|---|
+| 640×480 | 5 | 9–15 |
+| 1920×1080 | 33 | 60–124 |
+| 4032×3024 | 201 | 388–749 |
 
-"With threads" is `rayon` plus `par_pyramid`, timed on three of the four x86-64 CPUs: only levels from 2²⁰ pixels are split, into jobs of
-2¹⁶. Below that, threads range from about 13% faster to several times slower, depending on the
-machine: one job per row takes 0.86–5× the plain time at 1920×1080 and 3–20× at 640×480.
+Threads are [not worth it](DECISIONS.md#the-pyramid-is-one-plain-loop).
 
 **Rayon.** A job holds at least 40 000 pixels, or about 20 µs of refinement. One job per row
 cost more than it saved below 512².

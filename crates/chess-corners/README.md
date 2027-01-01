@@ -127,7 +127,6 @@ See:
 
 - `image` (default): `image::GrayImage` integration, no image-format codecs
 - `rayon`: splits large images and many corners over threads
-- `par_pyramid`: with `rayon`, parallel pyramid construction for images above about 4 megapixels
 - `tracing`: structured spans
 - `cli`: build the `chess-corners` binary
 

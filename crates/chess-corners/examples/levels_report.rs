@@ -183,7 +183,6 @@ fn environment() -> Value {
     let features: Vec<&str> = [
         ("image", cfg!(feature = "image")),
         ("rayon", cfg!(feature = "rayon")),
-        ("par_pyramid", cfg!(feature = "par_pyramid")),
         ("tracing", cfg!(feature = "tracing")),
     ]
     .into_iter()

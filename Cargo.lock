@@ -154,7 +154,6 @@ dependencies = [
  "criterion",
  "fast_image_resize",
  "image",
- "rayon",
  "resize",
  "rgb",
  "tracing",

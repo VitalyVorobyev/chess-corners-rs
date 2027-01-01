@@ -37,7 +37,7 @@ require_image() {
 }
 
 build_target() {
-    local features="${PROFILE_FEATURES:-rayon,par_pyramid}"
+    local features="${PROFILE_FEATURES:-rayon}"
     echo "==> building profile_target (features=$features)" >&2
     CARGO_PROFILE_RELEASE_DEBUG=line-tables-only \
         cargo build --release --features "$features" \
@@ -60,7 +60,7 @@ run_flamegraph() {
     # against the same example to keep the symbol set consistent.
     CARGO_PROFILE_RELEASE_DEBUG=line-tables-only \
         cargo flamegraph --release \
-            --features "${PROFILE_FEATURES:-rayon,par_pyramid}" \
+            --features "${PROFILE_FEATURES:-rayon}" \
             --example profile_target -p chess-corners \
             -o "$output" \
             -- "$@"

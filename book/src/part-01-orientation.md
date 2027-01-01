@@ -164,7 +164,6 @@ Feature flags on the `chess-corners` facade:
 |---------------|------------------------------------------------------------------------|
 | `image`       | Default. `image::GrayImage` convenience entry points, no image-format codecs. |
 | `rayon`       | Split large images and many corners over threads.                      |
-| `par_pyramid` | With `rayon`: parallel pyramid construction above about 4 megapixels.   |
 | `tracing`     | Structured `tracing` spans for the detector pipeline.                  |
 | `cli`         | Build the `chess-corners` binary.                                      |
 

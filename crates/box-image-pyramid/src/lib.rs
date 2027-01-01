@@ -12,9 +12,6 @@
 //! - **Reusable buffers**: construct a [`PyramidBuffers`] once and reuse it
 //!   across frames to avoid repeated allocations.
 //! - **Fast on stable Rust**: one plain loop that the compiler vectorizes.
-//! - **Optional threads**: with the features `rayon` and `par_pyramid` together,
-//!   levels of a million pixels or more are computed in parallel. Only images
-//!   above about 4 megapixels have such a level.
 //!
 //! # Aliasing
 //!

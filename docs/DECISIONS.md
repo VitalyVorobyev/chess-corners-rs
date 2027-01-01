@@ -226,13 +226,11 @@ corner that both find. General resampling crates have such filters, but even wit
 the run time here. Reopens with images where a filter wins by the rule.
 Evidence: [pyramid](reference/real-benchmark.md#pyramid).
 
-### The pyramid keeps its threads and loses its explicit SIMD
-The rule, fixed before measuring: a path stays only if it beats the plain loop by more than 10% at
-1920×1080 or 4032×3024 on aarch64 or x86-64. `std::simd`, which gathered lane by lane, was 7–16×
-slower everywhere. `rayon` gains 18–31% at 4032×3024 on x86-64. On smaller levels it ranges from
-about 13% faster to several times slower, depending on the machine, so only levels from a million
-pixels use it. Whether the threads stay is open again (PERF-25).
-Evidence: [performance](performance.md#findings-that-still-hold).
+### The pyramid is one plain loop
+It needs neither explicit SIMD nor threads. `std::simd`, which gathered lane by lane, was 7–16× slower.
+Threads on levels from a million pixels can save at most about 0.25 ms of a frame on x86-64, and on M4 Pro
+`fast()` with them was 3–9% slower at 12 megapixels. On smaller levels they range from about 13% faster to
+several times slower. Reopens when a whole frame shows a gain. [PERF-25]
 
 ### Published wheels are built without `rayon`
 The single-threaded kernel became about 10× faster, so the old gain no longer holds.
