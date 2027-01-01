@@ -21,10 +21,9 @@ Every script has `--help`; its docstring says what it reads and writes.
 | `render_level_timings.py` | Writes a `levels_report` JSON to the run-time tables of the README, book Part IX and the performance page. |
 | `render_book_overlays.py` | `{small,mid,large}_chess.png`: detector overlays of the test images. |
 | `render_level_overlays.py` | Part II: what each level finds. |
-| `render_radon_saddle_overlay.py` | Part IV: the saddle test of the Radon detector. |
 | `render_orientation_overlays.py` | Part VI: the orientation methods. |
 | `render_refiner_scatter.py` | Part V: bias and scatter of both localizers. |
-| `synth_board.py` | Module: the synthetic boards of the scripts for Parts II, IV and V. |
+| `synth_board.py` | Module: the synthetic boards of the scripts for Parts II and V. |
 | `render_readme_warp_overlays.py` | The warp overlay of the README. |
 | `book/opencv_subpix_sweep.py` | Part IX: `cv2.cornerSubPix` on the fixture of the `bench_sweep` example. |
 | `book/synth_examples.py` | Part IX: samples of that fixture. |

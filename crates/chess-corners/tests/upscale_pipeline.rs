@@ -1,6 +1,6 @@
 //! Integration tests for the optional pre-pipeline upscaling stage.
 
-// It covers the deprecated Radon detector and settings too.
+// It covers the deprecated settings too.
 #![allow(deprecated)]
 
 use chess_corners::{
@@ -203,31 +203,29 @@ fn nearest(corners: &[CornerDescriptor], x: f32, y: f32) -> Option<(f32, &Corner
 #[test]
 fn image_refiner_reads_the_input_pixels() {
     let img = board(14.0);
-    for base in [DetectorConfig::chess(), DetectorConfig::radon()] {
-        let base = base.with_refiner(ImageRefiner::saddle_point());
-        let expected = detect_board(&img, base);
-        assert!(expected.len() > 100);
-        for factor in [2, 3, 4] {
-            for multiscale in [
-                MultiscaleConfig::SingleScale,
-                MultiscaleConfig::pyramid(2, 128, 3),
-            ] {
-                let cfg = base
-                    .with_upscale(UpscaleConfig::Fixed(factor))
-                    .with_multiscale(multiscale);
-                let got = detect_board(&img, cfg);
-                for e in &expected {
-                    let (distance, c) = nearest(&got, e.x, e.y).unwrap();
-                    assert!(
-                        distance < 2e-3,
-                        "x{factor} {multiscale:?}: ({}, {}) is {distance} px off",
-                        e.x,
-                        e.y
-                    );
-                    let (a, b) = (c.axes.unwrap(), e.axes.unwrap());
-                    let delta = (a[0].angle - b[0].angle).sin().abs();
-                    assert!(delta < 0.15, "axis off by {delta} rad");
-                }
+    let base = DetectorConfig::chess().with_refiner(ImageRefiner::saddle_point());
+    let expected = detect_board(&img, base);
+    assert!(expected.len() > 100);
+    for factor in [2, 3, 4] {
+        for multiscale in [
+            MultiscaleConfig::SingleScale,
+            MultiscaleConfig::pyramid(2, 128, 3),
+        ] {
+            let cfg = base
+                .with_upscale(UpscaleConfig::Fixed(factor))
+                .with_multiscale(multiscale);
+            let got = detect_board(&img, cfg);
+            for e in &expected {
+                let (distance, c) = nearest(&got, e.x, e.y).unwrap();
+                assert!(
+                    distance < 2e-3,
+                    "x{factor} {multiscale:?}: ({}, {}) is {distance} px off",
+                    e.x,
+                    e.y
+                );
+                let (a, b) = (c.axes.unwrap(), e.axes.unwrap());
+                let delta = (a[0].angle - b[0].angle).sin().abs();
+                assert!(delta < 0.15, "axis off by {delta} rad");
             }
         }
     }

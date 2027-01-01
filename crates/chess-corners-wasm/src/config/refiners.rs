@@ -1,6 +1,6 @@
 //! `#[wasm_bindgen]` wrappers for the subpixel refiner config types.
 
-// The bindings offer the Radon detector and the deprecated settings until 3.0.
+// The bindings offer the deprecated settings until 3.0.
 #![allow(deprecated)]
 
 use std::rc::Rc;

@@ -23,10 +23,6 @@
 //! need?](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-which-config-do-i-need)
 //! lists the common cases.
 //!
-//! A second detector, Radon, is deprecated; [Replacing the Radon
-//! detector](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#213-replacing-the-radon-detector)
-//! says what to use instead.
-//!
 //! Building a [`Detector`] once and calling [`Detector::detect`] in a
 //! loop reuses the pyramid, response, and upscale scratch buffers
 //! across frames — no per-frame allocation.
@@ -119,8 +115,8 @@
 //! [`Detector::diagnostics`] reports what each stage of a detection
 //! dropped and returns the response map it searched. The
 //! [`diagnostics`] module carries a weaker stability promise than the
-//! facade root. For deeper internals (ring offsets, SAT views, scalar
-//! reference paths) depend on `chess-corners-core` directly.
+//! facade root. For deeper internals (the response of a patch, the stages on
+//! their own) depend on `chess-corners-core` directly.
 //!
 //! # Features
 //!
@@ -129,7 +125,7 @@
 //! - `rayon` – parallelizes response computation over image rows, the
 //!   refinement of large corner sets, and the multiscale per-seed
 //!   refinement.
-//! - `simd` – explicit portable-SIMD response kernels (requires a nightly
+//! - `simd` – an explicit portable-SIMD response kernel (requires a nightly
 //!   compiler). Without it the compiler already vectorizes the ChESS
 //!   response, so measure before switching toolchains for it.
 //! - `par_pyramid` – together with `rayon`, builds the pyramid of images
@@ -155,16 +151,12 @@
 //!
 //! - Bennett, Lasenby. *ChESS: A Fast and Accurate Chessboard Corner
 //!   Detector*. CVIU 2014.
-//! - Duda, Frese. *Accurate Detection and Localization of Checkerboard
-//!   Corners for Calibration*. BMVC 2018.
 
 mod config;
-mod deprecated;
 mod detector;
 pub mod diagnostics;
 mod error;
 mod multiscale;
-mod radon;
 mod roi;
 mod upscale;
 
@@ -178,7 +170,7 @@ pub use crate::error::ChessError;
 
 // For the Python binding, which reads the config tree itself.
 #[doc(hidden)]
-pub use crate::config::removed_key_note;
+pub use crate::config::removed_setting_note;
 
 // Optional pre-pipeline integer upscaling, applied by [`Detector`].
 pub use crate::upscale::{UpscaleConfig, UpscaleError};
@@ -191,9 +183,6 @@ pub use crate::detector::Detector;
 
 // Re-exporting a deprecated item counts as using it.
 #[allow(deprecated)]
-pub use crate::{
-    config::{ChessRing, DetectionParams, RadonConfig},
-    deprecated::{rescale_descriptors_to_input, upscale_bilinear_u8, UpscaleBuffers},
-};
+pub use crate::config::{ChessRing, DetectionParams};
 #[allow(deprecated)]
-pub use chess_corners_core::{CenterOfMassConfig, PeakFitMode};
+pub use chess_corners_core::CenterOfMassConfig;

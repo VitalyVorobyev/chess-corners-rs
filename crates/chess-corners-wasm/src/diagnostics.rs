@@ -1,8 +1,5 @@
 //! The diagnostics of [`crate::ChessDetector`] as JavaScript objects.
 
-// The bindings offer the Radon detector and the deprecated settings until 3.0.
-#![allow(deprecated)]
-
 use chess_corners::diagnostics as rs;
 use wasm_bindgen::prelude::*;
 
@@ -50,7 +47,7 @@ impl DetectionReport {
 }
 
 /// One search for corners in a response map. `found` is `candidates` less the
-/// four `removed*` counts.
+/// two `removed*` counts.
 #[wasm_bindgen]
 pub struct SearchReport(rs::SearchReport);
 
@@ -69,7 +66,7 @@ impl SearchReport {
     }
 
     /// Pixels of the searched map per input pixel: below 1 with a pyramid,
-    /// above 1 with `upscale` and with Radon's `imageUpsample`.
+    /// above 1 with `upscale`.
     #[wasm_bindgen(getter)]
     pub fn scale(&self) -> f32 {
         self.0.scale
@@ -82,18 +79,13 @@ impl SearchReport {
         self.0.strongest_response
     }
 
-    /// The response a candidate must exceed: the config's `threshold` with
-    /// ChESS, that fraction of the strongest response with Radon. In
-    /// `windowSearch`, Radon candidates pass the threshold of their own window;
-    /// this one, taken from the strongest corner, is then applied to what is
-    /// left.
+    /// The response a candidate must exceed: the config's `threshold`.
     #[wasm_bindgen(getter)]
     pub fn threshold(&self) -> f32 {
         self.0.threshold
     }
 
-    /// Local maxima of the response above the threshold (with Radon in
-    /// `windowSearch`: above that of their window).
+    /// Local maxima of the response above the threshold.
     #[wasm_bindgen(getter)]
     pub fn candidates(&self) -> usize {
         self.0.candidates
@@ -106,31 +98,11 @@ impl SearchReport {
         self.0.removed_isolated
     }
 
-    /// Radon candidates dropped because the image around them is an edge and
-    /// not a corner. Always 0 for ChESS.
-    ///
-    /// @deprecated Only the deprecated Radon detector counts it.
-    #[wasm_bindgen(getter, js_name = removedNotSaddle)]
-    pub fn removed_not_saddle(&self) -> usize {
-        self.0.removed_not_saddle
-    }
-
-    /// ChESS candidates dropped because the refiner found no corner there.
-    /// Always 0 for Radon. `thorough()` keeps them at their center of mass
-    /// instead; see `atFallbackPosition`.
+    /// Candidates dropped because the refiner found no corner there.
+    /// `thorough()` keeps them at their center of mass instead; see `atFallbackPosition`.
     #[wasm_bindgen(getter, js_name = removedByRefiner)]
     pub fn removed_by_refiner(&self) -> usize {
         self.0.removed_by_refiner
-    }
-
-    /// Radon corners dropped because they passed the threshold of their window
-    /// but not that of the whole image. Always 0 for ChESS and without a
-    /// pyramid.
-    ///
-    /// @deprecated Only the deprecated Radon detector counts it.
-    #[wasm_bindgen(getter, js_name = removedBelowFrameThreshold)]
-    pub fn removed_below_frame_threshold(&self) -> usize {
-        self.0.removed_below_frame_threshold
     }
 
     /// Candidates that are left.

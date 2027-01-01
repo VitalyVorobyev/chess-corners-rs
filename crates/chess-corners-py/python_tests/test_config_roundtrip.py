@@ -12,7 +12,7 @@ import pytest
 
 import chess_corners
 
-# The deprecated settings and the Radon detector keep working until 3.0.
+# The deprecated settings keep working until 3.0.
 pytestmark = pytest.mark.filterwarnings("ignore:.* (is|are) deprecated:DeprecationWarning")
 
 
@@ -95,20 +95,6 @@ def test_on_refiner_reject_survives_roundtrip_and_defaults_to_drop():
         chess_corners.DetectorConfig.from_dict(bad)
 
 
-def test_radon_strategy_survives_roundtrip():
-    """Radon strategy params must survive a full dict roundtrip."""
-    cfg = chess_corners.DetectorConfig.radon()
-    radon = cfg.strategy.radon
-    radon.image_upsample = 2
-    cfg.strategy = chess_corners.DetectionStrategy.from_radon(radon)
-
-    d = cfg.to_dict()
-    cfg2 = chess_corners.DetectorConfig.from_dict(d)
-
-    assert cfg2.strategy.kind == "radon"
-    assert cfg2.strategy.radon.image_upsample == 2
-
-
 # ---------------------------------------------------------------------------
 # Unknown key rejection
 # ---------------------------------------------------------------------------
@@ -132,7 +118,6 @@ def test_from_dict_rejects_unknown_top_level_key():
     [
         ({"noise_sigma": 1.5}, "noise_sigma"),
         ({"strategy": {"chess": {"refiner": "center_of_mass"}}}, "refiner"),
-        ({"strategy": {"radon": {"ray_radus": 5}}}, "ray_radus"),
         ({"strategy": {"chess": {"center_of_mass": {"radius": 2, "r": 1}}}}, "r"),
         ({"detection": {"nms": 3}}, "nms"),
         (
@@ -153,9 +138,22 @@ def test_stale_keys_are_rejected_and_named_at_every_level(data, key):
             load(data)
 
 
-def test_a_removed_key_says_what_to_do_instead():
-    with pytest.raises(chess_corners.ConfigError, match="^`uncertainty` was removed in 3.0: "):
-        chess_corners.DetectorConfig.from_dict({"uncertainty": {"off": None}, "bogus": 1})
+@pytest.mark.parametrize(
+    "data, path",
+    [
+        ({"uncertainty": {"off": None}, "bogus": 1}, "uncertainty"),
+        ({"strategy": {"radon": {"ray_radius": 4}}, "threshold": 0.28}, "strategy.radon"),
+        ({"strategy": "radon"}, "strategy.radon"),
+    ],
+)
+def test_a_removed_setting_says_what_to_do_instead(data, path):
+    with pytest.raises(chess_corners.ConfigError, match=f"^`{path}` was removed in 3.0: "):
+        chess_corners.DetectorConfig.from_dict(data)
+
+
+def test_a_removed_name_elsewhere_is_an_unknown_key():
+    with pytest.raises(chess_corners.ConfigError, match="^config has unknown keys: radon$"):
+        chess_corners.DetectorConfig.from_dict({"radon": {}})
 
 
 # ---------------------------------------------------------------------------
@@ -294,13 +292,7 @@ def test_old_per_strategy_refiner_keys_are_rejected():
             {"strategy": {"chess": {"refiner": {"saddle_point": {}}}}}
         )
     with pytest.raises(chess_corners.ConfigError):
-        chess_corners.DetectorConfig.from_dict(
-            {"strategy": {"radon": {"refiner": "peak_fit"}}}
-        )
-    with pytest.raises(chess_corners.ConfigError):
         chess_corners.ChessConfig.from_dict({"refiner": {"saddle_point": {}}})
-    with pytest.raises(chess_corners.ConfigError):
-        chess_corners.RadonConfig.from_dict({"refiner": "peak_fit"})
 
 
 _INT_RANGES = [
@@ -311,9 +303,6 @@ _INT_RANGES = [
     ("UpscaleConfig", None, "fixed", 0, 2**32 - 1),
     ("DetectionParams", None, "nms_radius", 0, 2**32 - 1),
     ("DetectionParams", None, "min_cluster_size", 0, 2**32 - 1),
-    ("RadonConfig", None, "ray_radius", 0, 2**32 - 1),
-    ("RadonConfig", None, "image_upsample", 0, 2**32 - 1),
-    ("RadonConfig", None, "response_blur_radius", 0, 2**32 - 1),
     ("CenterOfMassConfig", None, "radius", -(2**31), 2**31 - 1),
     ("SaddlePointConfig", None, "radius", -(2**31), 2**31 - 1),
 ]
@@ -356,7 +345,6 @@ def test_numbers_beyond_float32_raise_and_name_the_key(data, key):
     [
         ({"threshold": -1.0}, "threshold must be"),
         ({"threshold": float("nan")}, "threshold must be"),
-        ({"strategy": {"radon": {}}}, "fraction in .* ChESS"),
         ({"multiscale": {"pyramid": {"levels": 0}}}, "levels must be >= 1"),
         ({"merge_radius": -1.0}, "merge_radius"),
         ({"detection": {"nms_radius": 0}}, "min_cluster_size"),

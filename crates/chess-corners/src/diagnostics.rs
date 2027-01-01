@@ -26,12 +26,9 @@
 //! count, search or score differently even when it returns the same corners. Use
 //! them to investigate, not as input of a program.
 
-// It counts what the deprecated Radon detector drops, and keeps its old response maps.
-#![allow(deprecated)]
-
 use std::fmt;
 
-use chess_corners_core::{Corner, PeakRejects};
+use chess_corners_core::Corner;
 
 /// Storage for a dense detector response map (one score per pixel).
 pub use chess_corners_core::ResponseMap;
@@ -40,12 +37,7 @@ pub use chess_corners_core::ResponseMap;
 /// the map a [`Detector`] searches, use [`DetectorDiagnostics::response_map_u8`].
 pub use chess_corners_core::chess_response_u8;
 
-// Re-exporting a deprecated item counts as using it.
-#[cfg(feature = "image")]
-pub use crate::radon::radon_heatmap_image;
-pub use crate::radon::radon_heatmap_u8;
-
-use crate::error::{image_dims, ChessError};
+use crate::error::ChessError;
 use crate::multiscale::ResponseFrame;
 use crate::Detector;
 
@@ -54,8 +46,7 @@ use crate::Detector;
 /// Every candidate is accounted for. In each [`SearchReport`],
 ///
 /// ```text
-/// found = candidates - removed_isolated - removed_not_saddle
-///         - removed_by_refiner - removed_below_frame_threshold
+/// found = candidates - removed_isolated - removed_by_refiner
 /// ```
 ///
 /// and [`corners`](Self::corners) is the `found` of the last search less
@@ -89,68 +80,41 @@ pub struct SearchReport {
     /// Height of the searched response map, in pixels.
     pub height: usize,
     /// Pixels of the searched map per input pixel: below 1 with a pyramid,
-    /// above 1 with [`upscale`](crate::DetectorConfig::upscale) and with
-    /// Radon's [`image_upsample`](crate::RadonConfig::image_upsample).
+    /// above 1 with [`upscale`](crate::DetectorConfig::upscale).
     pub scale: f32,
     /// The strongest response anywhere in the map. When it is above the
     /// threshold without any candidate, it lies too close to the image border.
     pub strongest_response: f32,
-    /// The response a candidate must exceed. ChESS uses
-    /// [`threshold`](crate::DetectorConfig::threshold) as it is; Radon
-    /// multiplies it by the strongest response. In the windows of a pyramid,
-    /// Radon candidates pass the threshold of their own window; this one, taken
-    /// from the strongest corner, is then applied to what is left.
+    /// The response a candidate must exceed: the config's
+    /// [`threshold`](crate::DetectorConfig::threshold).
     pub threshold: f32,
-    /// Local maxima of the response above the threshold (with Radon in the
-    /// windows of a pyramid: above that of their window).
+    /// Local maxima of the response above the threshold.
     pub candidates: usize,
     /// Candidates dropped because fewer than
     /// [`min_cluster_size`](crate::DetectionParams::min_cluster_size)
     /// neighbours have a positive response.
     pub removed_isolated: usize,
-    /// Radon candidates dropped because the image around them is an edge and
-    /// not a corner. Always 0 for ChESS.
-    #[deprecated(since = "2.4.0", note = "only the deprecated Radon detector counts it")]
-    pub removed_not_saddle: usize,
-    /// ChESS candidates dropped because the refiner found no corner there.
-    /// Always 0 for Radon. `thorough()` keeps them at their center of mass
+    /// Candidates dropped because the refiner found no corner there.
+    /// `thorough()` keeps them at their center of mass
     /// instead; see [`at_fallback_position`](Self::at_fallback_position).
     pub removed_by_refiner: usize,
-    /// Radon corners dropped because they passed the threshold of their window
-    /// but not that of the whole image. Always 0 for ChESS and without a
-    /// pyramid.
-    #[deprecated(since = "2.4.0", note = "only the deprecated Radon detector counts it")]
-    pub removed_below_frame_threshold: usize,
     /// Candidates that are left.
     pub found: usize,
     /// How many of [`found`](Self::found) the image refiner did not place,
     /// because it rejected them or did not converge. They keep a less accurate
-    /// position: the ChESS center of mass
-    /// ([`OnRefinerReject::KeepCenterOfMass`](crate::OnRefinerReject)), the
-    /// Radon peak fit, or the refiner's first fit.
+    /// position: the center of mass
+    /// ([`OnRefinerReject::KeepCenterOfMass`](crate::OnRefinerReject)) or the
+    /// refiner's first fit.
     pub at_fallback_position: usize,
 }
 
 impl SearchReport {
-    /// A search that kept `peaks` candidates and dropped `rejects`.
-    pub(crate) fn of_peaks(threshold: f32, peaks: usize, rejects: PeakRejects) -> Self {
-        Self {
-            strongest_response: rejects.strongest_response,
-            threshold,
-            candidates: peaks + rejects.isolated + rejects.not_saddle,
-            removed_isolated: rejects.isolated,
-            removed_not_saddle: rejects.not_saddle,
-            ..Self::default()
-        }
-    }
-
     /// The search of this window and that of another one.
     pub(crate) fn plus(self, other: Self) -> Self {
         Self {
             strongest_response: self.strongest_response.max(other.strongest_response),
             candidates: self.candidates + other.candidates,
             removed_isolated: self.removed_isolated + other.removed_isolated,
-            removed_not_saddle: self.removed_not_saddle + other.removed_not_saddle,
             ..self
         }
     }
@@ -168,24 +132,8 @@ impl SearchReport {
 
     /// The refiner left `corners` of the peaks.
     pub(crate) fn finding(self, corners: &[Corner]) -> Self {
-        let peaks = self.candidates - self.removed_isolated - self.removed_not_saddle;
         Self {
-            removed_by_refiner: peaks - corners.len(),
-            ..self.leaving(corners)
-        }
-    }
-
-    /// The `threshold` of the whole image left `corners` of those found.
-    pub(crate) fn accepting(self, threshold: f32, corners: &[Corner]) -> Self {
-        Self {
-            threshold,
-            removed_below_frame_threshold: self.found - corners.len(),
-            ..self.leaving(corners)
-        }
-    }
-
-    fn leaving(self, corners: &[Corner]) -> Self {
-        Self {
+            removed_by_refiner: self.candidates - self.removed_isolated - corners.len(),
             found: corners.len(),
             at_fallback_position: corners.iter().filter(|c| c.at_fallback_position()).count(),
             ..self
@@ -212,15 +160,7 @@ impl fmt::Display for SearchReport {
         line(f, "  threshold", format_args!("{:.1}", self.threshold))?;
         line(f, "  candidates", self.candidates)?;
         line(f, "  - isolated", self.removed_isolated)?;
-        // Stages of one detector only: silent unless they did something.
-        if self.removed_not_saddle > 0 {
-            line(f, "  - edge, not corner", self.removed_not_saddle)?;
-        }
         line(f, "  - rejected by the refiner", self.removed_by_refiner)?;
-        if self.removed_below_frame_threshold > 0 {
-            let removed = self.removed_below_frame_threshold;
-            line(f, "  - weak for the whole image", removed)?;
-        }
         line(f, "  = found", self.found)?;
         line(f, "    at a fallback position", self.at_fallback_position)
     }
@@ -314,8 +254,8 @@ impl<'a> DetectorDiagnostics<'a> {
     }
 
     /// The response map the detector searches in an 8-bit grayscale buffer of
-    /// `width * height` bytes, row by row: ChESS or Radon, at the resolution
-    /// the config searches.
+    /// `width * height` bytes, row by row, at the resolution the config
+    /// searches.
     ///
     /// # Errors
     ///
@@ -338,129 +278,5 @@ impl<'a> DetectorDiagnostics<'a> {
     #[cfg(feature = "image")]
     pub fn response_map(&self, img: &image::GrayImage) -> Result<SearchedResponse, ChessError> {
         self.response_map_u8(img.as_raw(), img.width(), img.height())
-    }
-
-    /// The ChESS response at input resolution, whatever the strategy, pyramid
-    /// and upscaling of the config.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChessError::DimensionMismatch`] if
-    /// `img.len() != width * height`.
-    #[deprecated(
-        since = "2.3.0",
-        note = "use `response_map_u8`: with a pyramid or upscaling the detector does not search \
-                this map"
-    )]
-    pub fn chess_response_u8(
-        &self,
-        img: &[u8],
-        width: u32,
-        height: u32,
-    ) -> Result<ResponseMap, ChessError> {
-        let (w, h) = image_dims(img, width, height)?;
-        let params = self.detector.config().chess_params();
-        Ok(chess_response_u8(img, w, h, &params))
-    }
-
-    /// The Radon response of the input, upscaled if the config says so,
-    /// whatever its strategy and pyramid.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ChessError::DimensionMismatch`] if
-    /// `img.len() != width * height`. Returns [`ChessError::Upscale`]
-    /// if the detector's upscale configuration is invalid.
-    #[deprecated(
-        since = "2.3.0",
-        note = "use `response_map_u8`: it follows the pyramid and returns the scale"
-    )]
-    pub fn radon_heatmap_u8(
-        &self,
-        img: &[u8],
-        width: u32,
-        height: u32,
-    ) -> Result<ResponseMap, ChessError> {
-        crate::radon::radon_heatmap_u8(img, width, height, self.detector.config())
-    }
-
-    /// [`Self::radon_heatmap_u8`] for an [`image::GrayImage`].
-    ///
-    /// # Errors
-    ///
-    /// Those of [`Self::radon_heatmap_u8`].
-    #[cfg(feature = "image")]
-    #[deprecated(
-        since = "2.3.0",
-        note = "use `response_map`: it follows the pyramid and returns the scale"
-    )]
-    pub fn radon_heatmap(&self, img: &image::GrayImage) -> Result<ResponseMap, ChessError> {
-        self.radon_heatmap_u8(img.as_raw(), img.width(), img.height())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::{Detector, DetectorConfig};
-    use chess_corners_testutil::aa_chessboard;
-
-    fn synthetic_board(size: usize) -> Vec<u8> {
-        aa_chessboard(size, 12, (0.0, 0.0), 20, 220)
-    }
-
-    #[test]
-    fn chess_response_map_is_plausibly_shaped_for_chess_strategy() {
-        let size = 96usize;
-        let img = synthetic_board(size);
-        let det = Detector::new(DetectorConfig::chess()).unwrap();
-
-        let map = det
-            .diagnostics()
-            .chess_response_u8(&img, size as u32, size as u32)
-            .unwrap();
-
-        assert_eq!(map.width(), size);
-        assert_eq!(map.height(), size);
-        assert_eq!(map.data().len(), size * size);
-        let max = map.data().iter().copied().fold(f32::NEG_INFINITY, f32::max);
-        assert!(
-            max > 0.0,
-            "expected a positive ChESS response somewhere on a synthetic board"
-        );
-    }
-
-    #[test]
-    fn radon_heatmap_is_plausibly_shaped_for_radon_strategy() {
-        let size = 96usize;
-        let img = synthetic_board(size);
-        let det = Detector::new(DetectorConfig::radon()).unwrap();
-
-        let map = det
-            .diagnostics()
-            .radon_heatmap_u8(&img, size as u32, size as u32)
-            .unwrap();
-
-        assert!(map.width() > 0 && map.height() > 0);
-        assert_eq!(map.data().len(), map.width() * map.height());
-        let max = map.data().iter().copied().fold(f32::NEG_INFINITY, f32::max);
-        assert!(
-            max > 0.0,
-            "expected a positive Radon response somewhere on a synthetic board"
-        );
-    }
-
-    #[test]
-    fn chess_response_u8_reports_dimension_mismatch() {
-        let det = Detector::with_default();
-        let img = vec![0u8; 10];
-        let err = det.diagnostics().chess_response_u8(&img, 8, 8).unwrap_err();
-        match err {
-            ChessError::DimensionMismatch { expected, actual } => {
-                assert_eq!(expected, 64);
-                assert_eq!(actual, 10);
-            }
-            other => panic!("expected ChessError::DimensionMismatch, got {other:?}"),
-        }
     }
 }

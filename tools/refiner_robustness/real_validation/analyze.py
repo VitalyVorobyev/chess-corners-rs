@@ -1,9 +1,9 @@
 """Stage 3: residual decomposition, stereo consistency.
 
-Usage: python analyze.py [--set all|chess]
+Usage: python analyze.py
 
-Reads ``out/calib_<set>.pkl`` (``calibrate.py``), prints markdown tables and
-writes ``out/summary_<set>.json``.
+Reads ``out/calib.pkl`` (``calibrate.py``), prints markdown tables and writes
+``out/summary.json``.
 
 Decomposition of the rig-model residual ``r`` (px) of every observation:
 
@@ -45,9 +45,6 @@ import calibrate as K
 import common as C
 
 MIN_OBS = 6
-# Localizers left out of the common/specific split: Radon+SP runs the
-# SaddlePoint refiner, so its error is not independent of SaddlePoint's.
-HAT_EXCLUDE = {"Radon+SP"}
 
 
 def rms(r):
@@ -212,17 +209,16 @@ def stereo_scatter(T21: dict):
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--set", default="all")
     ap.add_argument("--knots", default="5,4", help="cubic B-spline basis functions per axis (x,y), >= 4")
     a = ap.parse_args()
     nb = tuple(int(x) for x in a.knots.split(","))
-    d = pickle.load(open(C.OUT / f"calib_{a.set}.pkl", "rb"))
+    d = pickle.load(open(C.OUT / "calib.pkl", "rb"))
     o = d["obs"]
     locs = list(d["locs"])
     fold = o["fold"][o["view"]]
     allm = np.ones(len(o["cam"]), bool)
     mom = neighbourhood_moments()
-    summ = dict(set=a.set, n_obs=int(len(o["cam"])), n_views=len(o["tokens"]), locs={})
+    summ = dict(n_obs=int(len(o["cam"])), n_views=len(o["tokens"]), locs={})
 
     # Stage-model check (SaddlePoint poses)
     if "stage_check" in d:
@@ -334,7 +330,7 @@ def main() -> None:
     # mean |e_a - e_b|^2 = v_a + v_b if the localizer-specific parts are
     # independent; common = mean |e_a|^2 - v_a.
     if len(rems) >= 3:
-        names = [n for n in rems if n not in HAT_EXCLUDE]
+        names = list(rems)
         hat = {}
         for k, lab in ((0, "in-sample"), (1, "x-fold"), (2, "local")):
             E = {n: rems[n][k] for n in names}
@@ -360,9 +356,6 @@ def main() -> None:
             pw[a_] = {b_: rms(rems[a_][0] - rems[b_][0]) for b_ in names}
             print(f"| {a_} | " + " | ".join(f"{pw[a_][b_]:.4f}" for b_ in names) + " |")
         summ["remainder_pairwise"] = pw
-        for n in HAT_EXCLUDE & set(rems):
-            dd_ = rems[n][0] - rems["SaddlePoint"][0]
-            print(f"\n{n} vs SaddlePoint: RMS remainder difference {rms(dd_):.4f} px per point")
     ref = dict(rows)["SaddlePoint"]
     print("\nImplied extra error over SaddlePoint, sqrt(rms^2 - rms_SP^2), px: raw rig residual vs remainder\n")
     print("| localizer | raw | remainder | remainder x-fold |\n|---|---|---|---|")
@@ -392,7 +385,7 @@ def main() -> None:
     for loc, r in rows:
         s, c = r["stereo"], r["stereo_clean"]
         print(f"| {loc} | {s['n']} | {s['rot_mrad']:.3f} | {s['t_um']:.1f} | {' / '.join(f'{x:.1f}' for x in s['t_um_xyz'])} | {c['rot_mrad']:.3f} / {c['t_um']:.1f} |")
-    with open(C.OUT / f"summary_{a.set}.json", "w") as fh:
+    with open(C.OUT / "summary.json", "w") as fh:
         json.dump(summ, fh, indent=1, default=float)
 
 

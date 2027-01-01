@@ -42,15 +42,12 @@ re-allocate.
 [Which config do I need?](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-which-config-do-i-need)
 lists the common cases with one line of code each.
 
-- `DetectorConfig::fast()`, `balanced()` (the default) and `thorough()` are the
-  ChESS detector at three levels, for chessboard squares of 14, 7 and 5 px and
+- `DetectorConfig::fast()`, `balanced()` (the default) and `thorough()` search
+  at three levels, for chessboard squares of 14, 7 and 5 px and
   more, and ChArUco squares of 80, 40 and 20 px and more. PuzzleBoard squares
   below 20 px need `thorough()`.
-- `DetectorConfig::chess()` is ChESS at full resolution without an image
+- `DetectorConfig::chess()` searches at full resolution without an image
   refiner. Every other preset refines the corners with the saddle-point fit.
-- `DetectorConfig::radon()` and `DetectorConfig::radon_multiscale()` are deprecated.
-  [Replacing the Radon detector](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#213-replacing-the-radon-detector)
-  says what to use instead.
 
 ## Public config shape
 

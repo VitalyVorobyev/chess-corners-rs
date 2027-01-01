@@ -18,7 +18,7 @@
     },
     "ChessConfig": {
       "additionalProperties": false,
-      "description": "Configuration for the ChESS detector branch of `crate::DetectionStrategy`.\n\nIts setting is `on_refiner_reject`, which\ncan give the corners an image refiner rejects or does not converge on their\ncenter-of-mass position. The other two become constants in 3.0.",
+      "description": "Settings of the ChESS detector, in `crate::DetectionStrategy::Chess`.\n\nIts setting is `on_refiner_reject`, which\ncan give the corners an image refiner rejects or does not converge on their\ncenter-of-mass position. The other two become constants in 3.0.",
       "properties": {
         "center_of_mass": {
           "$ref": "#/$defs/CenterOfMassConfig",
@@ -65,7 +65,7 @@
     "DetectionParams": {
       "additionalProperties": false,
       "deprecated": true,
-      "description": "Shared non-maximum-suppression and peak-clustering thresholds.\n\nThese two knobs have identical meaning for the ChESS and Radon\ndetectors, so they live once at the `DetectorConfig` level rather\nthan being duplicated inside each strategy config. Both are expressed\nin the detector's working-resolution pixels (for Radon, that is after\n`image_upsample`). Tune them through\n`DetectorConfig::with_detection`.\n\nThe defaults match the ChESS presets; the Radon presets raise\n`nms_radius` to `4` to suit the wider Radon response peak.",
+      "description": "Non-maximum-suppression and peak-clustering thresholds, in pixels of the\nsearched image. Tune them through `DetectorConfig::with_detection`.",
       "properties": {
         "min_cluster_size": {
           "default": 2,
@@ -76,7 +76,7 @@
         },
         "nms_radius": {
           "default": 2,
-          "description": "Non-maximum-suppression half-radius, in working-resolution pixels\n(integer `>= 0`). Only the highest-response pixel within this radius\nis kept: reduce when corners are packed closer than `2·nms_radius`\npixels, increase to suppress near-duplicates on blurry images. `0`\nturns suppression off and requires `min_cluster_size = 0`.",
+          "description": "Non-maximum-suppression half-radius, in pixels\n(integer `>= 0`). Only the highest-response pixel within this radius\nis kept: reduce when corners are packed closer than `2·nms_radius`\npixels, increase to suppress near-duplicates on blurry images. `0`\nturns suppression off and requires `min_cluster_size = 0`.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer",
@@ -86,11 +86,11 @@
       "type": "object"
     },
     "DetectionStrategy": {
-      "description": "Top-level detector dispatch. Selects between the ChESS kernel\npipeline and the Radon whole-image detector. The chosen variant\ncarries all detector-specific tuning; settings that don't apply to\nthe active detector are simply unreachable, so the type system\nenforces correctness instead of silently ignoring fields.",
+      "description": "The detector and its settings. ChESS is the only one.",
       "oneOf": [
         {
           "additionalProperties": false,
-          "description": "ChESS kernel detection with optional coarse-to-fine multiscale.",
+          "description": "The ChESS detector.",
           "properties": {
             "chess": {
               "$ref": "#/$defs/ChessConfig"
@@ -100,29 +100,15 @@
             "chess"
           ],
           "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "deprecated": true,
-          "description": "Whole-image Radon (Duda-Frese) detection.",
-          "properties": {
-            "radon": {
-              "$ref": "#/$defs/RadonConfig"
-            }
-          },
-          "required": [
-            "radon"
-          ],
-          "type": "object"
         }
       ]
     },
     "ImageRefiner": {
-      "description": "The optional image-refinement stage\n(`DetectorConfig::refiner`).\n\nEach detector first places its corners with its own subpixel localizer on\nits response map: ChESS with the center of mass\n(`ChessConfig::center_of_mass`),\nRadon with the peak fit (`RadonConfig::peak_fit`).\nAn image refiner reads only the input image around each corner, so every\nvariant works with both detectors. Where it starts and what happens when\nit cannot refine a corner follow the detector:\n\n- **ChESS**: the refiner replaces the center of mass. It starts from the\n  integer response peak, and a corner it rejects is dropped unless\n  `ChessConfig::on_refiner_reject`\n  keeps it.\n- **Radon**: the refiner runs on top of the peak fit. It starts from the\n  peak-fit position, and a corner it does not refine to convergence keeps\n  its peak-fit position. No corner is dropped.",
+      "description": "The optional image-refinement stage\n(`DetectorConfig::refiner`).\n\nWithout it, every corner lies at the center of mass of the detector's\nresponse\n(`ChessConfig::center_of_mass`).\nAn image refiner replaces the center of mass: it starts from the\ninteger response peak and reads only the input image around it. A corner\nit rejects is dropped unless\n`ChessConfig::on_refiner_reject`\nkeeps it.",
       "oneOf": [
         {
           "additionalProperties": false,
-          "description": "Quadratic surface fit to the image patch at the saddle point,\nre-centred until it converges. Usually more accurate than the\ndetector's own localizer, most of all under lens blur and board\nrotation; on cells of about 4 px its fit window spans the\nneighbouring corners.",
+          "description": "Quadratic surface fit to the image patch at the saddle point,\nre-centred until it converges. Usually more accurate than the\ncenter of mass, most of all under lens blur and board\nrotation; on cells of about 4 px its fit window spans the\nneighbouring corners.",
           "properties": {
             "saddle_point": {
               "$ref": "#/$defs/SaddlePointConfig"
@@ -191,7 +177,7 @@
       ]
     },
     "OnRefinerReject": {
-      "description": "What a ChESS detection does with a corner the image refiner rejects or\ndoes not converge on (see `ChessConfig::on_refiner_reject`).\n\nThe image refiner rejects a peak whose patch it cannot fit — not a clear\nsaddle, a fit that leaves its window, a seed too close to the border. It\ndoes not converge on a peak whose re-centred fit does not settle; that\ncorner gets the less accurate integer-grid fit. On a clean board both are\nrare; on a cluttered or blurred one they include real corners the center\nof mass localizes. The Radon detector always keeps such a corner at its\npeak-fit position.",
+      "description": "What a ChESS detection does with a corner the image refiner rejects or\ndoes not converge on (see `ChessConfig::on_refiner_reject`).\n\nThe image refiner rejects a peak whose patch it cannot fit — not a clear\nsaddle, a fit that leaves its window, a seed too close to the border. It\ndoes not converge on a peak whose re-centred fit does not settle; that\ncorner gets the less accurate integer-grid fit. On a clean board both are\nrare; on a cluttered or blurred one they include real corners the center\nof mass localizes.",
       "enum": [
         "drop",
         "keep_center_of_mass"
@@ -229,64 +215,6 @@
         }
       ],
       "type": "string"
-    },
-    "PeakFitMode": {
-      "deprecated": true,
-      "description": "Subpixel peak-fitting mode.",
-      "enum": [
-        "parabolic",
-        "gaussian"
-      ],
-      "oneOf": [
-        {
-          "const": "parabolic",
-          "description": "Classic parabolic fit on the raw response values.",
-          "type": "string"
-        },
-        {
-          "const": "gaussian",
-          "description": "Parabolic fit on `log(response)` — equivalent to fitting a\nGaussian through three samples. This is the paper default and\nthe facade preset.",
-          "type": "string"
-        }
-      ],
-      "type": "string"
-    },
-    "RadonConfig": {
-      "additionalProperties": false,
-      "deprecated": true,
-      "description": "Configuration for the whole-image Radon detector branch of\n`crate::DetectionStrategy`.\n\nAll radii and counts are in **working-resolution** pixels (i.e.\nafter `image_upsample`). The shared NMS / clustering thresholds\n(`crate::DetectionParams`), multiscale, and upscale live at the top level\nof `crate::DetectorConfig` and apply to both strategies.\n\n# Common knobs\n\n- `image_upsample` — `2` (the default)\n  reproduces the paper's 2× supersampled detection; `1` is faster but\n  less accurate on low-resolution inputs.\n\n# Advanced tuning\n\nThe remaining fields control low-level detection behaviour. The\ndefaults reproduce the paper's recommended settings and work well\nfor typical camera images. Adjust them only when you have a specific\nreason (e.g. a non-standard image resolution or SNR budget).",
-      "properties": {
-        "image_upsample": {
-          "default": 2,
-          "description": "Image-level supersampling factor applied before ray integration\n(`1` or `2`). `1` operates on the input grid; `2` (paper default)\nbilinearly upsamples the input first, giving sub-pixel ray\npositioning. The core detector clamps values outside `1..=2`.",
-          "format": "uint32",
-          "maximum": 2,
-          "minimum": 1,
-          "type": "integer"
-        },
-        "peak_fit": {
-          "$ref": "#/$defs/PeakFitMode",
-          "default": "gaussian",
-          "description": "Advanced tuning. Radon's subpixel localizer: the 3-point fit of the\nresponse-map argmax. `Gaussian` (default) fits on log-response (more\naccurate near the peak); `Parabolic` fits directly on the response\nvalues. See `PeakFitMode`. It gives every corner its final position\nunless an image refiner\n(`DetectorConfig::refiner`)\nconverges on it."
-        },
-        "ray_radius": {
-          "default": 4,
-          "description": "Advanced tuning. Half-length of each Radon ray, in\nworking-resolution pixels (integer `>= 1`; the ray has\n`2·ray_radius + 1` samples). Paper default at `image_upsample = 2`\nis `4`. Shorter rays are faster but integrate less signal; longer\nrays are more discriminating but may cross into neighbouring cells.",
-          "format": "uint32",
-          "minimum": 1,
-          "type": "integer",
-          "x-unit": "px"
-        },
-        "response_blur_radius": {
-          "default": 1,
-          "description": "Advanced tuning. Half-size of the box blur applied to the Radon\nresponse map after integration, in working-resolution pixels\n(integer `>= 0`). `0` disables blurring; the default `1` yields a\n3×3 box that smooths quantisation noise.",
-          "format": "uint32",
-          "minimum": 0,
-          "type": "integer",
-          "x-unit": "px"
-        }
-      },
-      "type": "object"
     },
     "SaddlePointConfig": {
       "additionalProperties": false,
@@ -367,7 +295,7 @@
         "nms_radius": 2
       },
       "deprecated": true,
-      "description": "Shared non-maximum-suppression and peak-clustering thresholds.\nHonoured by both strategies. See `DetectionParams`."
+      "description": "Non-maximum-suppression and peak-clustering thresholds. See\n`DetectionParams`."
     },
     "merge_radius": {
       "default": 3.0,
@@ -381,7 +309,7 @@
     "multiscale": {
       "$ref": "#/$defs/MultiscaleConfig",
       "default": "single_scale",
-      "description": "Coarse-to-fine multiscale configuration. `SingleScale` skips\nthe pyramid entirely; `Pyramid` detects seeds on a coarse level and\nrefines them into the base image. For a pyramid start from\n`fast`. Honoured by both strategies."
+      "description": "Coarse-to-fine multiscale configuration. `SingleScale` skips\nthe pyramid entirely; `Pyramid` detects seeds on a coarse level and\nrefines them into the base image. For a pyramid start from\n`fast`."
     },
     "orientation_method": {
       "anyOf": [
@@ -412,7 +340,7 @@
           "radius": 3
         }
       },
-      "description": "Image-refinement stage, or `None` to keep the detector's own subpixel\nlocalizer: ChESS's center of mass, Radon's peak fit. See\n`ImageRefiner` for where a refiner starts on each detector and what\nit does with a corner it cannot refine. The default is the saddle-point\nrefiner with radius 3."
+      "description": "Image-refinement stage, or `None` to keep every corner at the center of\nmass of the detector's response. See `ImageRefiner` for where a\nrefiner starts and what it does with a corner it cannot refine. The\ndefault is the saddle-point refiner with radius 3."
     },
     "strategy": {
       "$ref": "#/$defs/DetectionStrategy",
@@ -424,11 +352,11 @@
           "ring": "canonical"
         }
       },
-      "description": "Detector dispatch: ChESS or Radon, each carrying its own tuning."
+      "description": "The detector with its settings."
     },
     "threshold": {
       "default": 60.0,
-      "description": "Detector acceptance threshold (`>= 0`).\n\nChESS reads it as an absolute floor on the raw response\n`R = SR − DR − 16·MR`: a candidate is kept when `R` exceeds it.\nUseful floors run roughly `30..=300` depending on image contrast.\nThe default is `60`, which suppresses texture while keeping\nwell-formed corners; `thorough` and\n`chess` use `30`, which also keeps faint ones.\nRadon reads it as a fraction in `[0.0, 1.0]` of the per-frame\nmaximum response, because Radon's `(max − min)²` score scales\nwith image size and has no portable absolute scale. On the\ncoarse-to-fine path the maximum is that of the strongest corner\nfound across the refinement windows.",
+      "description": "Acceptance threshold (`>= 0`): an absolute floor on the raw response\n`R = SR − DR − 16·MR`. A candidate is kept when `R` exceeds it.\nUseful floors run roughly `30..=300` depending on image contrast.\nThe default is `60`, which suppresses texture while keeping\nwell-formed corners; `thorough` and\n`chess` use `30`, which also keeps faint ones.",
       "format": "float",
       "minimum": 0.0,
       "type": "number"

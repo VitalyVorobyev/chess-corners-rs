@@ -1,13 +1,10 @@
 # Part VI: Orientation methods
 
-Both the [ChESS detector](part-03-chess-detector.md) and the
-[Radon detector](part-04-radon-detector.md) produce a list of corner
-candidates with subpixel positions. The descriptor pipeline lifts each
+The [detector](part-03-chess-detector.md) produces a list of corners with
+subpixel positions. The descriptor pipeline lifts each
 position to a richer record that includes two grid-axis directions and
 the standard error of each axis fit. The "orientation method" is the
-algorithm that fits those axes from local image evidence — and because
-both detectors feed the same descriptor pipeline, the orientation
-method is detector-agnostic.
+algorithm that fits those axes from local image evidence.
 
 This chapter covers the two methods exposed by the public API, when to
 use each, and how each one works step by step.

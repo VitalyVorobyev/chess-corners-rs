@@ -149,7 +149,7 @@ pub fn run(workspace_root: &Path, check: bool) -> Result<()> {
 }
 
 #[cfg(test)]
-// The schema covers the Radon detector and the deprecated settings until 3.0.
+// The schema covers the deprecated settings until 3.0.
 #[allow(deprecated)]
 mod tests {
     use super::*;
@@ -182,8 +182,6 @@ mod tests {
             ("balanced", DetectorConfig::balanced()),
             ("thorough", DetectorConfig::thorough()),
             ("chess", DetectorConfig::chess()),
-            ("radon", DetectorConfig::radon()),
-            ("radon_multiscale", DetectorConfig::radon_multiscale()),
             (
                 "broad_upscale",
                 DetectorConfig::chess()
@@ -196,7 +194,6 @@ mod tests {
                 DetectorConfig::fast()
                     .with_orientation_method(chess_corners::OrientationMethod::DiskFit),
             ),
-            ("radon_peak_fit", DetectorConfig::radon().without_refiner()),
         ]
     }
 
@@ -230,7 +227,7 @@ mod tests {
         for strict in [
             json!({"threshold": 30.0, "noise_sigma": 1.5}),
             json!({"strategy": {"chess": {"refiner": {"saddle_point": {}}}}}),
-            json!({"strategy": {"radon": {"refiner": "peak_fit"}}}),
+            json!({"strategy": {"radon": {}}}),
             json!({"detection": {"nms": 3}}),
             json!({"multiscale": {"pyramid": {"levels": 3, "min_size": 128, "refinement_radius": 3, "x": 1}}}),
             json!({"refiner": {"saddle_point": {"x": 1}}}),
@@ -248,8 +245,6 @@ mod tests {
             json!({"threshold": -1.0}),
             json!({"upscale": {"fixed": 7}}),
             json!({"multiscale": {"pyramid": {"levels": 0, "min_size": 128, "refinement_radius": 3}}}),
-            json!({"strategy": {"radon": {"image_upsample": 3}}}),
-            json!({"strategy": {"radon": {"ray_radius": 0}}}),
             json!({"strategy": {"sobel": {}}}),
             json!({"orientation_method": "nope"}),
         ] {

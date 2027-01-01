@@ -1,6 +1,6 @@
 """Stage 2: calibrations per localizer.
 
-Usage: python calibrate.py <dataset_root> [--set all|chess] [--locs a,b] [--no-stage]
+Usage: python calibrate.py <dataset_root> [--locs a,b] [--no-stage]
 
 Pose models, all with the OpenCV k1 k2 p1 p2 k3 camera per camera:
 
@@ -26,7 +26,7 @@ discrepancy grouped by the Rx level.
 Stereo consistency: per view, independent PnP on each camera with that
 localizer's rig-fit intrinsics; ``T_c2_c1(v)`` stored for ``analyze.py``.
 
-Writes ``out/calib_<set>.pkl``.
+Writes ``out/calib.pkl``.
 """
 from __future__ import annotations
 
@@ -49,9 +49,9 @@ LEVELS = C.LEVELS
 # ---------------------------------------------------------------------------
 
 
-def load_obs(set_name: str):
+def load_obs():
     recs = pickle.load(open(C.OUT / "detections.pkl", "rb"))
-    locs = C.LOCALIZERS if set_name == "all" else [n for n in C.LOCALIZERS if not n.startswith("Radon")]
+    locs = C.LOCALIZERS
     tokens = sorted({r["token"] for r in recs})
     vix = {t: i for i, t in enumerate(tokens)}
     stage = np.zeros((len(tokens), 5))
@@ -418,15 +418,14 @@ def stereo_poses(obs, P, p):
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("root")
-    ap.add_argument("--set", default="all", choices=["all", "chess"])
     ap.add_argument("--locs", default=None, help="comma-separated subset")
     ap.add_argument("--no-stage", action="store_true")
     a = ap.parse_args()
-    obs = load_obs(a.set)
+    obs = load_obs()
     prior = json.load(open(Path(a.root) / "calibration.json"))["intrinsic"]
     K0s = [np.array(prior[f"camera{c}"]["matrix"], float) for c in (0, 1)]
     locs = obs["locs"] if a.locs is None else a.locs.split(",")
-    print(f"set={a.set}: {len(obs['cam'])} observations, {len(obs['tokens'])} views, localizers {locs}")
+    print(f"{len(obs['cam'])} observations, {len(obs['tokens'])} views, localizers {locs}")
     out = dict(obs={k: v for k, v in obs.items() if k not in ("xy",)}, locs={})
     out["obs"]["xy"] = {n: obs["xy"][n] for n in locs}
     for loc in locs:
@@ -444,7 +443,7 @@ def main() -> None:
         if "stage" in res:
             line += f"  stage {rms(res['stage']['res']):.4f}/pred {rms(res['stage']['cv_pred']):.4f}"
         print(line, flush=True)
-    with open(C.OUT / f"calib_{a.set}.pkl", "wb") as fh:
+    with open(C.OUT / "calib.pkl", "wb") as fh:
         pickle.dump(out, fh)
 
 

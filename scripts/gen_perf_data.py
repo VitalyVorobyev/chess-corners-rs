@@ -7,12 +7,12 @@ fields of .github/pages/performance/data.json. Editorial content — each
 card's label, file and note, plus the meta note — is preserved.
 
 Each card carries a `configs` array: the measured algorithm matrix
-(ChESS × {refiner} × {orientation}, Radon × {refiner} × {orientation}),
+({refiner} × {orientation}),
 keyed into the card by image basename. Per-config `total_ms` /
 `throughput_mpix_s` are re-derived from the measured stage p50s here so
 the published totals can never drift from the per-stage breakdown. The
-per-image `width`, `height` and `overlays` (chess/radon preview paths)
-are merged too.
+per-image `width`, `height` and `overlay` (preview path) are
+merged too.
 
 Host metadata (cpu / rustc / git_sha / features / threads / repeats /
 warmup) is read from environment variables exported by gen-perf-data.sh;
@@ -89,7 +89,6 @@ def merge_config(c, px):
     throughput = round(px / (total * 1000.0), 2) if total > 0 else 0.0
     return {
         "id": c["id"],
-        "detector": c["detector"],
         "refiner": c["refiner"],
         "orientation": c["orientation"],
         "corner_count": c["corner_count"],
@@ -117,7 +116,7 @@ def main():
                 continue
             card["width"] = m["width"]
             card["height"] = m["height"]
-            card["overlays"] = m["overlays"]
+            card["overlay"] = m["overlay"]
             px = m["width"] * m["height"]
             card["configs"] = [merge_config(c, px) for c in m["configs"]]
             for k in legacy_keys:

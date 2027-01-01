@@ -21,7 +21,7 @@ $BENCH presets > $OUT/presets.json                 # the presets and what the re
 $BENCH boards $M $OUT
 $BENCH detect $M $OUT/presets.json $OUT
 uv run score.py $M $OUT reference                  # once per data set, minutes
-uv run selfcheck.py $M $OUT --repeat rig-puzzle --hires hires-charuco
+uv run selfcheck.py $M $OUT --repeat rig-puzzle
 ```
 
 Then one command per table:
@@ -41,10 +41,9 @@ stands for two configs. It also refuses a reference that was made from other inp
 **Memory.** `detect` holds one image per thread, and the corners of one config for these images. The
 rest is on disk, so more configs or images do not need more. A run that is stopped leaves `.part`
 files, which nothing reads; start it again and it continues with the configs that are not complete.
-What a thread needs depends on the detector. On images of 3 and 12 megapixels, `radon()` takes about
-1 and 4 GB, `thorough()` 0.13 and 0.5 GB, and with `upscale` 4 0.5 and 1.9 GB. Set
-`RAYON_NUM_THREADS` so that this fits. The scorer loads all configs of a command: compare a few at a
-time.
+What a thread needs depends on the detector. On images of 3 and 12 megapixels, `thorough()` takes
+about 0.13 and 0.5 GB, and with `upscale` 4 0.5 and 1.9 GB. Set `RAYON_NUM_THREADS` so that this fits.
+The scorer loads all configs of a command: compare a few at a time.
 
 The runner is not part of the repository's workspace: it takes calib-targets from crates.io,
 which brings a published chess-corners of its own. calib-targets only labels the corners that this
@@ -61,8 +60,8 @@ turns in one process.
 1. **Cameras** come from another target, such as a ring grid, so that no corner took part in them.
    Without a rig file, each camera is calibrated from its own corners.
 2. **One pose per view** of the whole rig, fitted with a Cauchy loss to labelled corners. An
-   observation is the mean of three localizers with one vote each: center of mass, saddle point and
-   Radon's peak fit. At least two have to be within 1 px of each other.
+   observation is the mean of two localizers, center of mass and saddle point, which have to be
+   within 1 px of each other.
 3. **A quadratic polynomial per camera**, common to all views of a capture, takes up what is left
    between the rings and the board.
 4. **The pattern fit** moves each corner to where the picture shows it. The printed board, marker
@@ -71,7 +70,7 @@ turns in one process.
    below), of the contrast. No detector works like this, so it favours none. If the markers
    were not printed exactly where the squares are, the fit has to stop short of them:
    `fit_window`, then without the gradient of the contrast. The self-check looks for a shift against
-   all three localizers, the trace of it.
+   both localizers, the trace of it.
 
 The pattern fit also gives the blur (σ of a Gaussian, px) and the contrast (gray levels), and says
 whether a corner is **readable**: the pattern explains at least 80% of the variance, and the position
@@ -88,7 +87,7 @@ the pattern fit by at most 0.05 px RMS per axis; with more blur soon by several 
 `locking` use exact corners only. `scatter` and `held-out` take `--corners exact`, `blurred` or `all`.
 
 `sensitivity` repeats the recall with other radii, without step 4, with other polynomials, and with
-the poses fitted without each of the localizers. If the order of two configs depends on it, the
+the poses fitted with one of the localizers only. If the order of two configs depends on it, the
 reference decides and not the detector.
 
 ## What each measure can see

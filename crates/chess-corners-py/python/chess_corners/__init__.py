@@ -1,8 +1,7 @@
 """Python-first public API for the chess_corners detector.
 
-The config classes (`DetectorConfig`, `ChessConfig`, `RadonConfig`,
-`ImageRefiner`, ...) and enums
-(`ChessRing`, `PeakFitMode`, `OrientationMethod`) are native PyO3
+The config classes (`DetectorConfig`, `ChessConfig`, `ImageRefiner`, ...) and
+enums (`OnRefinerReject`, `OrientationMethod`, ...) are native PyO3
 types defined in the compiled `_native` extension. They expose
 attribute access, classmethod factories
 (`DetectorConfig.balanced()`, `UpscaleConfig.fixed(4)`,
@@ -35,8 +34,6 @@ from ._native import (
     MultiscaleConfig,
     OnRefinerReject,
     OrientationMethod,
-    PeakFitMode,
-    RadonConfig,
     SaddlePointConfig,
     SearchReport,
     SearchedResponse,
@@ -75,7 +72,6 @@ for _cls in (
     MultiscaleConfig,
     UpscaleConfig,
     ChessConfig,
-    RadonConfig,
     DetectionStrategy,
     DetectorConfig,
 ):
@@ -98,8 +94,6 @@ __all__ = [
     "MultiscaleConfig",
     "OrientationMethod",
     "OnRefinerReject",
-    "PeakFitMode",
-    "RadonConfig",
     "SaddlePointConfig",
     "SearchReport",
     "SearchedResponse",

@@ -1,27 +1,24 @@
 //! PyO3 wrapper for the top-level `DetectorConfig`.
 
-// The Radon detector and the deprecated settings keep working until 3.0.
+// The deprecated settings keep working until 3.0.
 #![allow(deprecated)]
 
 use chess_corners::{
-    ChessConfig as RsChessConfig, DetectorConfig as RsDetectorConfig,
-    ImageRefiner as RsImageRefiner, MultiscaleConfig as RsMultiscaleConfig,
-    OrientationMethod as RsOrientationMethod, RadonConfig as RsRadonConfig,
+    DetectorConfig as RsDetectorConfig, ImageRefiner as RsImageRefiner,
+    OrientationMethod as RsOrientationMethod,
 };
-use pyo3::exceptions::{PyDeprecationWarning, PyTypeError};
+use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyString, PyType};
 
-use super::deprecated::{warn_constant, warn_radon, warn_ring, warn_unless_constant};
+use super::deprecated::{warn_constant, warn_ring, warn_unless_constant};
 use super::multiscale::MultiscaleConfig;
 use super::parse::{
     config_error, extract_float, json_dumps, json_loads, reject_unknown_keys, require_dict, to_f32,
-    ChessRing, OnRefinerReject, OrientationMethod, PeakFitMode,
+    ChessRing, OnRefinerReject, OrientationMethod,
 };
 use super::refiners::{warn_center_of_mass, CenterOfMassConfig, ImageRefiner};
-use super::strategy::{
-    warn_detection, ChessConfig, DetectionParams, DetectionStrategy, RadonConfig, StrategyKind,
-};
+use super::strategy::{warn_detection, ChessConfig, DetectionParams, DetectionStrategy};
 use super::upscale::UpscaleConfig;
 
 // ---------------------------------------------------------------------------
@@ -120,39 +117,6 @@ impl DetectorConfig {
         Self::from_rs(py, RsDetectorConfig::chess())
     }
 
-    /// Three-level coarse-to-fine ChESS preset without an image refiner.
-    ///
-    /// Deprecated: use `balanced()`, or `fast()` for chessboards with squares
-    /// of 14 px or more.
-    #[classmethod]
-    #[pyo3(warn(
-        message = "DetectorConfig.chess_multiscale() is deprecated: use DetectorConfig.balanced(), \
-                   or DetectorConfig.fast() for chessboards with squares of 14 px or more",
-        category = PyDeprecationWarning
-    ))]
-    fn chess_multiscale(_cls: &Bound<'_, PyType>, py: Python<'_>) -> PyResult<Self> {
-        Self::from_rs(
-            py,
-            RsDetectorConfig::chess().with_multiscale(RsMultiscaleConfig::pyramid_default()),
-        )
-    }
-
-    /// Radon detector. Deprecated: use `thorough()`. Raises a
-    /// `DeprecationWarning`.
-    #[classmethod]
-    fn radon(_cls: &Bound<'_, PyType>, py: Python<'_>) -> PyResult<Self> {
-        warn_radon(py)?;
-        Self::from_rs(py, RsDetectorConfig::radon())
-    }
-
-    /// Radon seeded at half resolution. Deprecated: use `thorough()`. Raises a
-    /// `DeprecationWarning`.
-    #[classmethod]
-    fn radon_multiscale(_cls: &Bound<'_, PyType>, py: Python<'_>) -> PyResult<Self> {
-        warn_radon(py)?;
-        Self::from_rs(py, RsDetectorConfig::radon_multiscale())
-    }
-
     // ---- chainable builder methods ----
 
     /// Return a new `DetectorConfig` with the threshold replaced.
@@ -218,9 +182,8 @@ impl DetectorConfig {
     }
 
     /// Return a new `DetectorConfig` with the ChESS strategy fields updated
-    /// from the provided keyword arguments. If the current strategy is Radon,
-    /// it is replaced with a default `ChessConfig` before applying kwargs.
-    /// Top-level fields (threshold, multiscale, etc.) are preserved.
+    /// from the provided keyword arguments. Top-level fields (threshold,
+    /// multiscale, etc.) are preserved.
     ///
     /// Accepted kwargs: `on_refiner_reject` (an `OnRefinerReject`), and the
     /// deprecated `ring` and `center_of_mass` (a `CenterOfMassConfig`), which
@@ -231,12 +194,8 @@ impl DetectorConfig {
 
         let mut cfg = self.clone_inner(py)?;
 
-        // Determine the base chess sub-config.
-        let base_chess = match cfg.strategy.borrow(py).kind {
-            StrategyKind::Chess => cfg.strategy.borrow(py).chess.borrow(py).to_rs(py),
-            StrategyKind::Radon => RsChessConfig::default(),
-        };
-        let mut chess = ChessConfig::from_rs(py, base_chess)?;
+        let base = cfg.strategy.borrow(py).chess.borrow(py).to_rs(py);
+        let mut chess = ChessConfig::from_rs(py, base)?;
 
         if let Some(kw) = kwargs {
             for key in kw.keys().iter() {
@@ -262,80 +221,14 @@ impl DetectorConfig {
             }
         }
 
-        let strategy = DetectionStrategy {
-            kind: StrategyKind::Chess,
-            chess: Py::new(py, chess)?,
-            radon: Py::new(py, RadonConfig::from_rs(RsRadonConfig::default()))?,
-        };
-        cfg.strategy = Py::new(py, strategy)?;
+        let chess = Py::new(py, chess)?;
+        cfg.strategy = Py::new(py, DetectionStrategy { chess })?;
         Ok(cfg)
     }
 
-    /// Return a new `DetectorConfig` with the Radon strategy fields updated
-    /// from the provided keyword arguments. If the current strategy is ChESS,
-    /// it is replaced with a default `RadonConfig` before applying kwargs.
-    /// Top-level fields (threshold, multiscale, etc.) are preserved. Start
-    /// from `DetectorConfig.radon()`, or set `threshold` to a fraction too:
-    /// `Detector` rejects a ChESS threshold above 1 under Radon.
-    ///
-    /// Accepted kwargs: `ray_radius`, `image_upsample`,
-    /// `response_blur_radius`, `peak_fit`. Deprecated; raises a
-    /// `DeprecationWarning`.
-    #[pyo3(signature = (**kwargs))]
-    fn with_radon(&self, py: Python<'_>, kwargs: Option<&Bound<'_, PyDict>>) -> PyResult<Self> {
-        const RADON_FIELDS: &[&str] = &[
-            "ray_radius",
-            "image_upsample",
-            "response_blur_radius",
-            "peak_fit",
-        ];
-
-        warn_radon(py)?;
-        let mut cfg = self.clone_inner(py)?;
-
-        let base_radon = match cfg.strategy.borrow(py).kind {
-            StrategyKind::Radon => cfg.strategy.borrow(py).radon.borrow(py).to_rs(),
-            StrategyKind::Chess => RsRadonConfig::default(),
-        };
-        let mut radon = RadonConfig::from_rs(base_radon);
-
-        if let Some(kw) = kwargs {
-            for key in kw.keys().iter() {
-                let key_str: String = key.extract()?;
-                if !RADON_FIELDS.contains(&key_str.as_str()) {
-                    return Err(PyTypeError::new_err(format!(
-                        "unexpected keyword argument: '{key_str}'"
-                    )));
-                }
-            }
-            if let Some(v) = kw.get_item("ray_radius")? {
-                radon.ray_radius = v.extract::<u32>()?;
-            }
-            if let Some(v) = kw.get_item("image_upsample")? {
-                radon.image_upsample = v.extract::<u32>()?;
-            }
-            if let Some(v) = kw.get_item("response_blur_radius")? {
-                radon.response_blur_radius = v.extract::<u32>()?;
-            }
-            if let Some(v) = kw.get_item("peak_fit")? {
-                let pf: PeakFitMode = v.extract()?;
-                radon.peak_fit = pf.into();
-            }
-        }
-
-        let strategy = DetectionStrategy {
-            kind: StrategyKind::Radon,
-            chess: Py::new(py, ChessConfig::from_rs(py, RsChessConfig::default())?)?,
-            radon: Py::new(py, radon)?,
-        };
-        cfg.strategy = Py::new(py, strategy)?;
-        Ok(cfg)
-    }
-
-    /// Return a new `DetectorConfig` with the shared detection params
-    /// (NMS / clustering thresholds honoured by both strategies) updated
-    /// from the provided keyword arguments. Top-level fields and the
-    /// active strategy are preserved.
+    /// Return a new `DetectorConfig` with the detection params
+    /// (NMS / clustering thresholds) updated from the provided keyword
+    /// arguments.
     ///
     /// Accepted kwargs: `nms_radius`, `min_cluster_size`. Deprecated; raises a
     /// `DeprecationWarning`.

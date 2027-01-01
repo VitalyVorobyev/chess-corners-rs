@@ -132,16 +132,10 @@ Enums:
 
 ## Deprecated
 
-Using one of these raises a `DeprecationWarning` that names the replacement. They
-work until 3.0:
-
-- the Radon detector: `radon()`, `radon_multiscale()`, `with_radon()`,
-  `RadonConfig`. Use `thorough()`; [Replacing the Radon
-  detector](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#213-replacing-the-radon-detector)
-  says what to set for small squares.
-- settings that become constants: `merge_radius`, `detection`, the numbers of the
-  pyramid, `strategy.chess.ring` and `strategy.chess.center_of_mass`, and
-  `det_margin`, `max_offset` and `min_abs_det` of `SaddlePointConfig`.
+Using one of these raises a `DeprecationWarning`. They work until they become
+constants: `merge_radius`, `detection`, the numbers of the pyramid,
+`strategy.chess.ring` and `strategy.chess.center_of_mass`, and `det_margin`,
+`max_offset` and `min_abs_det` of `SaddlePointConfig`.
 
 ## JSON helpers and printing
 

@@ -5,7 +5,7 @@ features. It makes the library smaller and makes wrong configurations impossible
 
 ## The config
 
-Today `DetectorConfig` has 24 settings, most of them deprecated. Six are left:
+In 2.4 `DetectorConfig` has 24 settings, most of them deprecated. Six are left:
 
 ```rust
 pub struct DetectorConfig {
@@ -80,11 +80,11 @@ So is everything deprecated in 2.x. [API-17]
 ## Order of work
 
 1. The covariance. Done.
-2. The Radon detector: core, facade, bindings, Part IV of the book, benches, demo.
+2. The Radon detector, and everything deprecated before the config settings. Done.
 3. The config, in core, facade and bindings together, with the JSON schema and the C
    header. All of 3.0 shares `cc_abi_version` 11.
 4. Each step adds its removed items to [Part XIII](../book/src/part-13-migrating-to-3.0.md) of
-   the book, and its JSON keys to `REMOVED_KEYS` in `config/removed.rs`, which turns an old
+   the book, and its JSON keys to `REMOVED` in `config/removed.rs`, by their path, which turns an old
    config into an error that says what to do.
 5. calib-targets-rs and calibration-rs build against a release candidate before the
    release. Both offer the covariance as an option today and have to drop it first.

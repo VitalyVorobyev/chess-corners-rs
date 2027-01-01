@@ -2,8 +2,7 @@
 use crate::upscale::UpscaleError;
 use std::fmt;
 
-/// Errors returned by configuration checks and by detection and heatmap
-/// entry points.
+/// Errors returned by configuration checks and by detection entry points.
 ///
 /// This type aggregates all failure modes reachable from the public
 /// API. The [`From`] implementation for [`UpscaleError`] lets callers
@@ -23,13 +22,6 @@ pub enum ChessError {
     /// [`DetectorConfig::threshold`](crate::DetectorConfig::threshold) is
     /// negative or not finite.
     InvalidThreshold(f32),
-    /// The strategy is Radon and
-    /// [`DetectorConfig::threshold`](crate::DetectorConfig::threshold)
-    /// exceeds 1. Radon reads it as a fraction of the per-frame maximum
-    /// response, so nothing could pass; a value like `30` is an absolute
-    /// ChESS response floor.
-    #[deprecated(since = "2.4.0", note = "only the deprecated Radon detector causes it")]
-    RadonThresholdAboveOne(f32),
     /// [`MultiscaleConfig::Pyramid`](crate::MultiscaleConfig::Pyramid) has
     /// `levels = 0`.
     #[deprecated(
@@ -96,12 +88,6 @@ impl fmt::Display for ChessError {
             Self::InvalidThreshold(t) => {
                 write!(f, "threshold must be finite and >= 0, got {t}")
             }
-            Self::RadonThresholdAboveOne(t) => write!(
-                f,
-                "threshold {t} is out of range for the Radon detector, which reads it as a \
-                 fraction in [0, 1] of the frame's maximum response; only the ChESS detector \
-                 reads threshold as an absolute response floor"
-            ),
             Self::ZeroPyramidLevels => write!(f, "multiscale pyramid levels must be >= 1, got 0"),
             Self::InvalidMergeRadius(r) => {
                 write!(f, "merge_radius must be finite and >= 0, got {r}")

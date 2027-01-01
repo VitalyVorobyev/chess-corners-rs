@@ -26,7 +26,7 @@
 //! can check against its own expectation to detect a header/library
 //! mismatch.
 
-// The C ABI offers the Radon detector and the deprecated settings until 3.0.
+// The C ABI offers the deprecated settings until 3.0.
 #![allow(deprecated)]
 // Justified: the C ABI surface uses C-style `cc_*` type names (structs,
 // enums, typedefs) to match the generated header and the wider C/C++
@@ -41,7 +41,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::ptr;
 use std::slice;
 
-use chess_corners::{Detector, DetectorConfig, MultiscaleConfig, Roi};
+use chess_corners::{Detector, DetectorConfig, Roi};
 
 // ─── Enum-tag typedefs ──────────────────────────────────────────────────
 //
@@ -54,10 +54,6 @@ use chess_corners::{Detector, DetectorConfig, MultiscaleConfig, Roi};
 pub type cc_strategy_t = u32;
 /// ChESS kernel detector.
 pub const CC_STRATEGY_CHESS: cc_strategy_t = 0;
-/// Whole-image Radon detector. Deprecated: use `cc_config_thorough()`;
-/// <https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#213-replacing-the-radon-detector>
-/// says what to set for small squares.
-pub const CC_STRATEGY_RADON: cc_strategy_t = 1;
 
 /// Image-refiner tag stored in `cc_config::refiner`.
 ///
@@ -69,9 +65,7 @@ pub type cc_image_refiner_t = u32;
 pub const CC_IMAGE_REFINER_NONE: cc_image_refiner_t = 0;
 /// Saddle-point refiner. It replaces the center of mass, starts
 /// from the integer peak and drops a corner it rejects (unless
-/// `cc_config::on_refiner_reject` keeps it). Under the deprecated
-/// `CC_STRATEGY_RADON` it starts from the peak fit, and a corner whose refinement does not
-/// converge keeps its peak-fit position.
+/// `cc_config::on_refiner_reject` keeps it).
 pub const CC_IMAGE_REFINER_SADDLE_POINT: cc_image_refiner_t = 1;
 
 /// Orientation-fit tag stored in `cc_config::orientation_method`.
@@ -96,27 +90,15 @@ pub const CC_CHESS_RING_CANONICAL: cc_chess_ring_t = 0;
 /// the candidate centre. Deprecated, see `cc_chess_ring_t`.
 pub const CC_CHESS_RING_BROAD: cc_chess_ring_t = 1;
 
-/// What a ChESS detection does with a corner the image refiner rejects or
-/// does not converge on, stored in `cc_config::on_refiner_reject`.
-///
-/// Applies to the ChESS strategy with an image refiner only; ignored
-/// otherwise.
+/// What the detector does with a corner the image refiner rejects or does not
+/// converge on, stored in `cc_config::on_refiner_reject`. Ignored without an
+/// image refiner.
 pub type cc_on_refiner_reject_t = u32;
 /// Drop a rejected corner and keep a non-converged one at its integer-grid
 /// fit (the zero-initialised value).
 pub const CC_ON_REFINER_REJECT_DROP: cc_on_refiner_reject_t = 0;
-/// Give either corner the ChESS center-of-mass position.
+/// Give either corner the center-of-mass position.
 pub const CC_ON_REFINER_REJECT_KEEP_CENTER_OF_MASS: cc_on_refiner_reject_t = 1;
-
-/// Radon subpixel peak-fit tag stored in `cc_config::peak_fit`.
-///
-/// Applies to the Radon strategy only; ignored when `strategy` is
-/// `CC_STRATEGY_CHESS`. Deprecated with it, see `CC_STRATEGY_RADON`.
-pub type cc_peak_fit_t = u32;
-/// Parabolic fit on the raw response values.
-pub const CC_PEAK_FIT_PARABOLIC: cc_peak_fit_t = 0;
-/// Parabolic fit on `log(response)` (Gaussian peak). The Radon default.
-pub const CC_PEAK_FIT_GAUSSIAN: cc_peak_fit_t = 1;
 
 // ─── Result types (library writes, C reads) ─────────────────────────────
 
@@ -180,16 +162,14 @@ pub struct cc_result {
 /// pyramid's minimum level size and refinement radius. A zero-initialised
 /// `refiner` is `CC_IMAGE_REFINER_NONE`.
 ///
-/// Fields that do not apply to the active `strategy` are ignored. A field
-/// marked deprecated goes in 3.0; leave it at the value of the preset.
+/// A field marked deprecated goes in 3.0; leave it at the value of the preset.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct cc_config {
-    /// One of the `CC_STRATEGY_*` constants.
+    /// `CC_STRATEGY_CHESS`.
     pub strategy: cc_strategy_t,
-    /// Acceptance threshold, finite and `>= 0`. ChESS reads it as an
-    /// absolute response floor; Radon as a fraction (at most `1`) of the
-    /// per-frame maximum.
+    /// Acceptance threshold, finite and `>= 0`: an absolute floor on the
+    /// response.
     pub threshold: f32,
     /// Non-maximum-suppression half-radius in working-resolution pixels.
     /// Deprecated: 3.0 fixes it at 2.
@@ -217,39 +197,21 @@ pub struct cc_config {
     /// `CC_ERR_UPSCALE`. Output coordinates are rescaled back to the input
     /// pixel frame.
     pub upscale_factor: u32,
-    /// One of the `CC_CHESS_RING_*` constants. Applies to the ChESS
-    /// strategy only. Deprecated, see `cc_chess_ring_t`.
+    /// One of the `CC_CHESS_RING_*` constants. Deprecated, see `cc_chess_ring_t`.
     pub chess_ring: cc_chess_ring_t,
-    /// Radon ray half-length in working-resolution pixels (ray has
-    /// `2·ray_radius + 1` samples). Applies to the Radon strategy only;
-    /// ignored for ChESS. Clamped to at least `1` by the core detector.
-    /// Deprecated, see `CC_STRATEGY_RADON`.
-    pub ray_radius: u32,
-    /// Radon image-level supersampling factor applied before ray
-    /// integration (`1` or `2`). Applies to the Radon strategy only;
-    /// ignored for ChESS. Values `≥ 3` are clamped to `2`. Deprecated, see
-    /// `CC_STRATEGY_RADON`.
-    pub image_upsample: u32,
-    /// Half-size of the box blur applied to the Radon response map (`0`
-    /// disables it). Applies to the Radon strategy only; ignored for ChESS.
-    /// Deprecated, see `CC_STRATEGY_RADON`.
-    pub response_blur_radius: u32,
-    /// One of the `CC_PEAK_FIT_*` constants. Applies to the Radon strategy
-    /// only; ignored for ChESS. Deprecated, see `CC_STRATEGY_RADON`.
-    pub peak_fit: cc_peak_fit_t,
     /// One of the `CC_ON_REFINER_REJECT_*` constants (any other value is
-    /// `CC_ERR_INVALID_CONFIG`): what a ChESS detection does with a corner
-    /// the image refiner rejects or does not converge on. Applies to the
-    /// ChESS strategy with an image refiner only. Every preset but
+    /// `CC_ERR_INVALID_CONFIG`): what the detector does with a corner the
+    /// image refiner rejects or does not converge on. Ignored without an image
+    /// refiner. Every preset but
     /// `cc_config_thorough()` and a zero-initialised config select
     /// `CC_ON_REFINER_REJECT_DROP`.
     pub on_refiner_reject: cc_on_refiner_reject_t,
     /// Number of pyramid levels, the full-resolution image included. It has no
-    /// effect until `multiscale` is non-zero. Then it is `2` to `255`, or `0` for the strategy's
-    /// preset (three for ChESS, two for Radon). Each level halves the
-    /// resolution, and detection starts on the smallest; levels whose shorter
-    /// side would fall below 128 px are left out. `1` and values above `255`
-    /// are `CC_ERR_INVALID_CONFIG`. Deprecated: 3.0 fixes it at 2.
+    /// effect until `multiscale` is non-zero. Then it is `2` to `255`, or `0`
+    /// for three. Each level halves the resolution, and detection starts on the
+    /// smallest; levels whose shorter side would fall below 128 px are left
+    /// out. `1` and values above `255` are `CC_ERR_INVALID_CONFIG`.
+    /// Deprecated: 3.0 fixes it at 2.
     pub pyramid_levels: u32,
     /// Half-size of the saddle-point refiner's window in pixels. It has no
     /// effect while `refiner` is `CC_IMAGE_REFINER_NONE`. Otherwise it is `1`
@@ -278,8 +240,8 @@ pub enum cc_status {
     CC_ERR_DIMENSION_MISMATCH,
     /// The upscale configuration was invalid.
     CC_ERR_UPSCALE,
-    /// The configuration was invalid (e.g. an enum tag was out of range, a
-    /// Radon threshold was above `1`, or `refiner_radius` was above `255`).
+    /// The configuration was invalid (e.g. an enum tag was out of range, or
+    /// `refiner_radius` was above `255`).
     CC_ERR_INVALID_CONFIG,
     /// A panic was trapped at the FFI boundary.
     CC_ERR_PANIC,
@@ -325,39 +287,6 @@ pub extern "C" fn cc_config_thorough() -> cc_config {
 #[no_mangle]
 pub extern "C" fn cc_config_chess() -> cc_config {
     config_preset(DetectorConfig::chess)
-}
-
-/// Three-level coarse-to-fine ChESS preset without an image refiner.
-///
-/// Deprecated: use `cc_config_balanced()`, or `cc_config_fast()` for
-/// chessboards with squares of 14 px or more.
-#[no_mangle]
-pub extern "C" fn cc_config_chess_multiscale() -> cc_config {
-    config_preset(|| DetectorConfig::chess().with_multiscale(MultiscaleConfig::pyramid_default()))
-}
-
-/// Radon detector.
-///
-/// Deprecated: use `cc_config_thorough()`, see `CC_STRATEGY_RADON`.
-#[deprecated(
-    since = "2.4.0",
-    note = "use cc_config_thorough(); see CC_STRATEGY_RADON"
-)]
-#[no_mangle]
-pub extern "C" fn cc_config_radon() -> cc_config {
-    config_preset(DetectorConfig::radon)
-}
-
-/// Radon seeded at half resolution.
-///
-/// Deprecated: use `cc_config_thorough()`, see `CC_STRATEGY_RADON`.
-#[deprecated(
-    since = "2.4.0",
-    note = "use cc_config_thorough(); see CC_STRATEGY_RADON"
-)]
-#[no_mangle]
-pub extern "C" fn cc_config_radon_multiscale() -> cc_config {
-    config_preset(DetectorConfig::radon_multiscale)
 }
 
 /// Build a preset and flatten it, trapping the (in practice impossible)
@@ -571,8 +500,7 @@ pub unsafe extern "C" fn cc_detector_detect_u8(
 /// `cc_detector_detect_u8` inside a rectangle of the image only.
 ///
 /// Returns the corners with `x0 <= x < x1` and `y0 <= y < y1` that the whole
-/// image gives, in full-image coordinates. With Radon a few can differ; the
-/// section on regions of interest in the book lists the limits. The part of
+/// image gives, in full-image coordinates. The part of
 /// the rectangle outside the image is ignored. An empty one (`x0 >= x1` or
 /// `y0 >= y1`) is `CC_ERR_INVALID_ROI`.
 ///
@@ -737,25 +665,12 @@ mod tests {
     /// Every C preset, the default included, is the Rust config of its name.
     #[test]
     fn presets_are_the_rust_presets() {
-        let chess_pyramid =
-            || DetectorConfig::chess().with_multiscale(MultiscaleConfig::pyramid_default());
-        let presets: [(&str, cc_config, DetectorConfig); 8] = [
+        let presets: [(&str, cc_config, DetectorConfig); 5] = [
             ("default", cc_config_default(), DetectorConfig::default()),
             ("fast", cc_config_fast(), DetectorConfig::fast()),
             ("balanced", cc_config_balanced(), DetectorConfig::balanced()),
             ("thorough", cc_config_thorough(), DetectorConfig::thorough()),
             ("chess", cc_config_chess(), DetectorConfig::chess()),
-            (
-                "chess_multiscale",
-                cc_config_chess_multiscale(),
-                chess_pyramid(),
-            ),
-            ("radon", cc_config_radon(), DetectorConfig::radon()),
-            (
-                "radon_multiscale",
-                cc_config_radon_multiscale(),
-                DetectorConfig::radon_multiscale(),
-            ),
         ];
         for (name, flat, rust) in presets {
             assert_eq!(convert::to_detector_config(&flat), Ok(rust), "{name}");
@@ -771,9 +686,6 @@ mod tests {
             (cc_config_balanced(), 0, 3),
             (cc_config_thorough(), 0, 0),
             (cc_config_chess(), 0, 0),
-            (cc_config_chess_multiscale(), 0, 0),
-            (cc_config_radon(), 0, 0),
-            (cc_config_radon_multiscale(), 0, 0),
         ] {
             assert_eq!((cfg.pyramid_levels, cfg.refiner_radius), (levels, radius));
         }
@@ -782,38 +694,38 @@ mod tests {
     /// Every combination of the `multiscale` switch and `pyramid_levels`.
     #[test]
     fn pyramid_levels_apply_when_multiscale_is_on() {
+        use chess_corners::MultiscaleConfig;
+
         let pyramid = |levels| Ok(MultiscaleConfig::pyramid(levels, 128, 3));
         let invalid = Err(cc_status::CC_ERR_INVALID_CONFIG);
-        for (base, preset_levels) in [(cc_config_chess(), 3), (cc_config_radon(), 2)] {
-            for (multiscale, pyramid_levels, expected) in [
-                (0, 0, Ok(MultiscaleConfig::SingleScale)),
-                (0, 1, Ok(MultiscaleConfig::SingleScale)),
-                (0, 2, Ok(MultiscaleConfig::SingleScale)),
-                (0, u32::MAX, Ok(MultiscaleConfig::SingleScale)),
-                (1, 0, pyramid(preset_levels)),
-                (1, 1, invalid),
-                (1, 2, pyramid(2)),
-                (1, 3, pyramid(3)),
-                (7, 5, pyramid(5)),
-                (1, 255, pyramid(255)),
-                (1, 256, invalid),
-                (1, u32::MAX, invalid),
-            ] {
-                let cfg = cc_config {
-                    multiscale,
-                    pyramid_levels,
-                    ..base
-                };
-                let got = convert::to_detector_config(&cfg);
-                assert_eq!(
-                    got.map(|c| c.multiscale),
-                    expected,
-                    "multiscale {multiscale}, pyramid_levels {pyramid_levels}"
-                );
-                if let Ok(rust) = got {
-                    let flat = convert::flatten(&rust);
-                    assert_eq!(convert::to_detector_config(&flat), Ok(rust));
-                }
+        for (multiscale, pyramid_levels, expected) in [
+            (0, 0, Ok(MultiscaleConfig::SingleScale)),
+            (0, 1, Ok(MultiscaleConfig::SingleScale)),
+            (0, 2, Ok(MultiscaleConfig::SingleScale)),
+            (0, u32::MAX, Ok(MultiscaleConfig::SingleScale)),
+            (1, 0, pyramid(3)),
+            (1, 1, invalid),
+            (1, 2, pyramid(2)),
+            (1, 3, pyramid(3)),
+            (7, 5, pyramid(5)),
+            (1, 255, pyramid(255)),
+            (1, 256, invalid),
+            (1, u32::MAX, invalid),
+        ] {
+            let cfg = cc_config {
+                multiscale,
+                pyramid_levels,
+                ..cc_config_chess()
+            };
+            let got = convert::to_detector_config(&cfg);
+            assert_eq!(
+                got.map(|c| c.multiscale),
+                expected,
+                "multiscale {multiscale}, pyramid_levels {pyramid_levels}"
+            );
+            if let Ok(rust) = got {
+                let flat = convert::flatten(&rust);
+                assert_eq!(convert::to_detector_config(&flat), Ok(rust));
             }
         }
     }
@@ -829,37 +741,35 @@ mod tests {
             Ok(Some(ImageRefiner::SaddlePoint(config)))
         };
         let invalid = Err(cc_status::CC_ERR_INVALID_CONFIG);
-        for base in [cc_config_chess(), cc_config_radon()] {
-            for (refiner, refiner_radius, expected) in [
-                (CC_IMAGE_REFINER_NONE, 0, Ok(None)),
-                (CC_IMAGE_REFINER_NONE, 2, Ok(None)),
-                (CC_IMAGE_REFINER_NONE, u32::MAX, Ok(None)),
-                (CC_IMAGE_REFINER_SADDLE_POINT, 0, saddle_point(2)),
-                (CC_IMAGE_REFINER_SADDLE_POINT, 1, saddle_point(1)),
-                (CC_IMAGE_REFINER_SADDLE_POINT, 2, saddle_point(2)),
-                (CC_IMAGE_REFINER_SADDLE_POINT, 3, saddle_point(3)),
-                (CC_IMAGE_REFINER_SADDLE_POINT, 255, saddle_point(255)),
-                (CC_IMAGE_REFINER_SADDLE_POINT, 256, invalid),
-                (CC_IMAGE_REFINER_SADDLE_POINT, u32::MAX, invalid),
-                (99, 0, invalid),
-            ] {
-                let cfg = cc_config {
-                    refiner,
-                    refiner_radius,
-                    ..base
-                };
-                // The conversion plus the check `cc_detect_u8` makes.
-                let got = convert::to_detector_config(&cfg)
-                    .and_then(|c| c.validate().map(|()| c).map_err(|e| convert::map_error(&e)));
-                assert_eq!(
-                    got.map(|c| c.refiner),
-                    expected,
-                    "refiner {refiner}, refiner_radius {refiner_radius}"
-                );
-                if let Ok(rust) = got {
-                    let flat = convert::flatten(&rust);
-                    assert_eq!(convert::to_detector_config(&flat), Ok(rust));
-                }
+        for (refiner, refiner_radius, expected) in [
+            (CC_IMAGE_REFINER_NONE, 0, Ok(None)),
+            (CC_IMAGE_REFINER_NONE, 2, Ok(None)),
+            (CC_IMAGE_REFINER_NONE, u32::MAX, Ok(None)),
+            (CC_IMAGE_REFINER_SADDLE_POINT, 0, saddle_point(2)),
+            (CC_IMAGE_REFINER_SADDLE_POINT, 1, saddle_point(1)),
+            (CC_IMAGE_REFINER_SADDLE_POINT, 2, saddle_point(2)),
+            (CC_IMAGE_REFINER_SADDLE_POINT, 3, saddle_point(3)),
+            (CC_IMAGE_REFINER_SADDLE_POINT, 255, saddle_point(255)),
+            (CC_IMAGE_REFINER_SADDLE_POINT, 256, invalid),
+            (CC_IMAGE_REFINER_SADDLE_POINT, u32::MAX, invalid),
+            (99, 0, invalid),
+        ] {
+            let cfg = cc_config {
+                refiner,
+                refiner_radius,
+                ..cc_config_chess()
+            };
+            // The conversion plus the check `cc_detect_u8` makes.
+            let got = convert::to_detector_config(&cfg)
+                .and_then(|c| c.validate().map(|()| c).map_err(|e| convert::map_error(&e)));
+            assert_eq!(
+                got.map(|c| c.refiner),
+                expected,
+                "refiner {refiner}, refiner_radius {refiner_radius}"
+            );
+            if let Ok(rust) = got {
+                let flat = convert::flatten(&rust);
+                assert_eq!(convert::to_detector_config(&flat), Ok(rust));
             }
         }
     }
@@ -936,16 +846,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn out_of_range_peak_fit_is_rejected() {
-        let mut cfg = cc_config_radon();
-        cfg.peak_fit = 99;
-        assert_eq!(
-            convert::to_detector_config(&cfg),
-            Err(cc_status::CC_ERR_INVALID_CONFIG)
-        );
-    }
-
     /// Values no detector can run are `CC_ERR_INVALID_CONFIG` from the
     /// detect call; an invalid upscale factor keeps its own status.
     #[test]
@@ -964,7 +864,7 @@ mod tests {
             status
         };
         type Edit = fn(&mut cc_config);
-        let cases: [(cc_config, Edit, cc_status); 8] = [
+        let cases: [(cc_config, Edit, cc_status); 6] = [
             (cc_config_chess(), |_| {}, cc_status::CC_OK),
             (
                 cc_config_chess(),
@@ -973,17 +873,7 @@ mod tests {
             ),
             (
                 cc_config_chess(),
-                |c| c.strategy = CC_STRATEGY_RADON,
-                cc_status::CC_ERR_INVALID_CONFIG,
-            ),
-            (
-                cc_config_chess(),
                 |c| c.threshold = f32::NAN,
-                cc_status::CC_ERR_INVALID_CONFIG,
-            ),
-            (
-                cc_config_radon(),
-                |c| c.threshold = 1.5,
                 cc_status::CC_ERR_INVALID_CONFIG,
             ),
             (
@@ -1043,24 +933,23 @@ mod tests {
     }
 
     #[test]
-    fn image_refiner_tags_round_trip_for_both_strategies() {
-        for mut cfg in [cc_config_chess(), cc_config_radon()] {
-            cfg.refiner = CC_IMAGE_REFINER_NONE;
-            let rs = convert::to_detector_config(&cfg).expect("valid");
-            assert_eq!(rs.refiner, None);
-            cfg.refiner = CC_IMAGE_REFINER_SADDLE_POINT;
-            let rs = convert::to_detector_config(&cfg).expect("valid");
-            assert_eq!(
-                rs.refiner,
-                Some(chess_corners::ImageRefiner::saddle_point())
-            );
-            assert_eq!(convert::flatten(&rs).refiner, CC_IMAGE_REFINER_SADDLE_POINT);
-            cfg.refiner = 2;
-            assert_eq!(
-                convert::to_detector_config(&cfg),
-                Err(cc_status::CC_ERR_INVALID_CONFIG)
-            );
-        }
+    fn image_refiner_tags_round_trip() {
+        let mut cfg = cc_config_chess();
+        cfg.refiner = CC_IMAGE_REFINER_NONE;
+        let rs = convert::to_detector_config(&cfg).expect("valid");
+        assert_eq!(rs.refiner, None);
+        cfg.refiner = CC_IMAGE_REFINER_SADDLE_POINT;
+        let rs = convert::to_detector_config(&cfg).expect("valid");
+        assert_eq!(
+            rs.refiner,
+            Some(chess_corners::ImageRefiner::saddle_point())
+        );
+        assert_eq!(convert::flatten(&rs).refiner, CC_IMAGE_REFINER_SADDLE_POINT);
+        cfg.refiner = 2;
+        assert_eq!(
+            convert::to_detector_config(&cfg),
+            Err(cc_status::CC_ERR_INVALID_CONFIG)
+        );
     }
 
     #[test]
@@ -1095,11 +984,7 @@ mod tests {
     #[test]
     fn handle_matches_the_one_shot_call() {
         let board = board();
-        for cfg in [
-            cc_config_fast(),
-            cc_config_thorough(),
-            cc_config_radon_multiscale(),
-        ] {
+        for cfg in [cc_config_fast(), cc_config_thorough()] {
             let mut handle = ptr::null_mut();
             // SAFETY: both pointers are valid.
             assert_eq!(

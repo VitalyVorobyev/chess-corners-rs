@@ -164,7 +164,7 @@ fn load(folder: &Path, entry: &ImageEntry, scale: u32) -> Result<GrayImage> {
 
 /// `[x_mm, y_mm, x_px, y_px, index of the detected corner or -1]` per labelled
 /// corner, or why there are none. The strength floor of calib-targets is off:
-/// it is made for ChESS responses, and Radon's have another unit.
+/// the detector's own threshold is what is measured.
 fn labels(image: &GrayImage, corners: &[CornerDescriptor], target: &Target) -> Result<Value> {
     let input: Vec<ChessCorner> = corners
         .iter()
@@ -235,9 +235,8 @@ fn run_image(image: &GrayImage, entry: &ImageEntry, target: &Target, c: &Named) 
         json!({
             "scale": s.scale, "strongest_response": s.strongest_response, "threshold": s.threshold,
             "candidates": s.candidates, "removed_isolated": s.removed_isolated,
-            "removed_not_saddle": s.removed_not_saddle, "removed_by_refiner": s.removed_by_refiner,
-            "removed_below_frame_threshold": s.removed_below_frame_threshold,
-            "found": s.found, "at_fallback_position": s.at_fallback_position,
+            "removed_by_refiner": s.removed_by_refiner, "found": s.found,
+            "at_fallback_position": s.at_fallback_position,
         })
     };
     if report.corners != corners.len() {
@@ -458,9 +457,6 @@ fn presets() -> Vec<Named> {
         named("fast", DetectorConfig::fast()),
         named("balanced", DetectorConfig::balanced()),
         named("thorough", DetectorConfig::thorough()),
-        named("radon", DetectorConfig::radon()),
-        named("radon_multiscale", DetectorConfig::radon_multiscale()),
-        named("radon_peak", DetectorConfig::radon().without_refiner()),
         // The default of calib-targets, and the same with the refiner.
         named("chess15", chess15()),
         named(

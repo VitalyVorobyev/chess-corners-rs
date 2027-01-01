@@ -2,8 +2,8 @@
 
 The cameras come from another target, or, where a capture has no rig file, from
 its own corners. One pose per view is fitted to labelled corners. So that no
-compared config is favoured, an observation is the mean of the positions of three
-localizers (`LOCALIZERS`), each run without the others; two must agree on it.
+compared config is favoured, an observation is the mean of the positions of two
+localizers (`LOCALIZERS`), each run without the other; they must agree on it.
 A smooth correction per camera, common to all views of a capture, then takes up
 the disagreement between the cameras' own target and the board.
 """
@@ -22,7 +22,7 @@ import numpy as np
 
 import geometry as G
 
-LOCALIZERS = ("chess15", "chess15_saddle", "radon_peak")  # center of mass, saddle point, peak fit
+LOCALIZERS = ("chess15", "chess15_saddle")  # center of mass, saddle point
 AGREE = 1.0  # px between localizers of one observation
 ORDER = 2  # total degree of the correction per camera
 ENOUGH = 8  # corners for the pose of a view
@@ -74,16 +74,15 @@ def grid_ids(labels: np.ndarray, square: float) -> np.ndarray:
 
 
 def observations(raws: list[dict], square: float) -> dict[tuple, tuple]:
-    """`{(view, cam): (ids, pixels)}`: mean position of the localizers that labelled a corner.
-    All but one of them have to; only `sensitivity` runs with less than three."""
-    out, need = {}, max(1, len(raws) - 1)
+    """`{(view, cam): (ids, pixels)}`: mean position of the corners that all localizers labelled."""
+    out = {}
     for key in raws[0]:
         seen: dict[tuple, list] = {}
         for raw in raws:
             r = raw[key]["labels"]
             for i, xy in zip(grid_ids(r, square), r[:, 2:4]):
                 seen.setdefault(tuple(i), []).append(xy)
-        good = {i: np.mean(p, 0) for i, p in seen.items() if len(p) >= need and np.ptp(p, axis=0).max() <= AGREE}
+        good = {i: np.mean(p, 0) for i, p in seen.items() if len(p) == len(raws) and np.ptp(p, axis=0).max() <= AGREE}
         if len(good) >= 6:
             out[key] = (np.array(list(good)), np.array(list(good.values())))
     return out

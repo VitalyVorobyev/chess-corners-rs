@@ -1,4 +1,4 @@
-//! Per-stage timing matrix + detection overlays for the public
+//! Per-stage timing matrix and detection overlays for the public
 //! performance page.
 //!
 //! For each public `testimages/` sample this measures a **matrix** of
@@ -6,33 +6,23 @@
 //! [`DetectorConfig`] builders so the numbers match a real
 //! `Detector::detect` run:
 //!
-//! - **ChESS**: refiner ∈ {`center_of_mass`, `saddle_point`}
-//!   × orientation ∈ {`ring_fit`, `disk_fit`, `off`} = 6 configs.
-//! - **Radon**: no pluggable refiner (built-in Gaussian peak fit)
-//!   × orientation ∈ {`ring_fit`, `disk_fit`, `off`} = 3 configs.
+//! refiner ∈ {`center_of_mass`, `saddle_point`}
+//! × orientation ∈ {`ring_fit`, `disk_fit`, `off`} = 6 configs.
 //!
 //! Every config is decomposed into the same four stages, each timed in
 //! isolation so the orientation share is directly comparable:
 //!
-//! 1. **response**    — dense response map
-//!    ([`chess_response_u8`] / [`radon_response_u8`]).
+//! 1. **response**    — dense response map ([`chess_response_u8`]).
 //! 2. **detection**   — threshold + NMS + cluster filter peak extraction
-//!    ([`detect_peaks_from_response_with_refine_radius`] /
-//!    [`detect_peaks_from_radon`]). For Radon this stage also runs the
-//!    3-point Gaussian response-map peak fit — Radon's only subpixel step.
-//! 3. **refinement**  — image-domain subpixel refinement
-//!    ([`refine_corners_on_image`]). The ChESS strategy runs the
-//!    configured refiner here; the Radon strategy has no pluggable
-//!    image-domain refiner — its subpixel step is the 3-point Gaussian
-//!    peak fit inside detection — so the Radon refinement stage measures
-//!    as `0`.
+//!    ([`detect_peaks_from_response_with_refine_radius`]).
+//! 3. **refinement**  — subpixel refinement ([`refine_corners_on_image`]).
 //! 4. **orientation** — two-axis orientation fit / descriptor assembly
 //!    ([`describe_corners`]). `off` configs skip the per-corner fit, so
 //!    the orientation stage collapses to descriptor assembly (~0 ms).
 //!
 //! This is exactly the stage order the single-scale facade `Detector`
-//! runs (`Chess`/`Radon` strategy + a near-zero-cost duplicate merge
-//! between refinement and orientation), so the per-stage p50s and final
+//! runs (plus a near-zero-cost duplicate merge between refinement and
+//! orientation), so the per-stage p50s and final
 //! corner counts match a `DetectorConfig` detection on the same image.
 //!
 //! Each stage is timed with `--warmup` discarded iterations followed by
@@ -41,11 +31,11 @@
 //! refinement/orientation stages consume) happens outside the timed
 //! region.
 //!
-//! It also writes one detection-overlay PNG per (image × detector) at the
-//! detector's default refiner + `ring_fit` into `--overlay-dir` (the
-//! orientation method and refiner do not visibly move corners), as
-//! `<base>__chess.png` / `<base>__radon.png`. Previews wider than 1024 px
-//! are downscaled while detection always runs on the full image.
+//! It also writes one detection-overlay PNG per image, with the center of
+//! mass and `ring_fit`, into `--overlay-dir` as `<base>__chess.png` (the
+//! orientation method and refiner do not visibly move corners). Previews
+//! wider than 1024 px are downscaled while detection always runs on the
+//! full image.
 //!
 //! Output: one JSON document (to `--out`, else stdout) consumed by
 //! `scripts/gen_perf_data.py`.
@@ -59,7 +49,7 @@
 //!     --out raw.json
 //! ```
 
-// It measures the deprecated Radon detector too.
+// It reads the deprecated `merge_radius`.
 #![allow(deprecated)]
 
 use std::hint::black_box;
@@ -68,10 +58,9 @@ use std::time::Instant;
 
 use chess_corners::{DetectorConfig, ImageRefiner, OrientationMethod};
 use chess_corners_core::{
-    chess_response_u8, describe_corners, detect_peaks_from_radon,
-    detect_peaks_from_response_with_refine_radius, merge_corners_simple, radon_response_u8,
-    refine_corners_on_image, CenterOfMassRefiner, ChessParams, CornerDescriptor, CornerRefiner,
-    ImageView, RadonBuffers, Refiner, RefinerKind,
+    chess_response_u8, describe_corners, detect_peaks_from_response_with_refine_radius,
+    merge_corners_simple, refine_corners_on_image, CenterOfMassRefiner, CornerDescriptor,
+    CornerRefiner, ImageView, Refiner, RefinerKind,
 };
 use image::{imageops::FilterType, ImageReader, Rgb, RgbImage};
 use serde_json::json;
@@ -85,13 +74,11 @@ const IMAGES: &[(&str, &str)] = &[
     ("large", "testimages/large.png"),
 ];
 
-/// Orientation variants measured for every detector/refiner pair.
+/// Orientation variants measured for every refiner.
 const ORIENTATIONS: [&str; 3] = ["ring_fit", "disk_fit", "off"];
 
-/// Config ids whose descriptors are rendered as the representative
-/// per-detector overlays (detector default refiner + `ring_fit`).
-const CHESS_OVERLAY_ID: &str = "chess__center_of_mass__ring_fit";
-const RADON_OVERLAY_ID: &str = "radon__gaussian_peak__ring_fit";
+/// The config whose corners the overlay shows.
+const OVERLAY_ID: &str = "center_of_mass__ring_fit";
 
 /// Previews wider than this are downscaled for the committed PNG; the
 /// detector still runs on the full-resolution image.
@@ -145,7 +132,6 @@ struct StageTimes {
 /// One measured detector configuration.
 struct ConfigResult {
     id: String,
-    detector: &'static str,
     refiner: &'static str,
     orientation: &'static str,
     corner_count: usize,
@@ -159,15 +145,13 @@ struct ImageResult {
     file: String,
     width: usize,
     height: usize,
-    chess_overlay: String,
-    radon_overlay: String,
+    overlay: String,
     configs: Vec<ConfigResult>,
 }
 
-/// A detector config to measure, with its display labels and merge id.
+/// A config to measure, with its display labels and merge id.
 struct ConfigSpec {
     id: String,
-    detector: &'static str,
     refiner: &'static str,
     orientation: &'static str,
     cfg: DetectorConfig,
@@ -183,21 +167,19 @@ fn with_orientation(cfg: DetectorConfig, orientation: &str) -> DetectorConfig {
     }
 }
 
-/// Build the 6 ChESS + 3 Radon configs measured per image.
+/// The configs measured per image.
 fn build_specs() -> Vec<ConfigSpec> {
-    let mut specs = Vec::with_capacity(9);
-
-    let chess_refiners: [(&str, Option<ImageRefiner>); 2] = [
+    let mut specs = Vec::with_capacity(6);
+    let refiners: [(&str, Option<ImageRefiner>); 2] = [
         ("center_of_mass", None),
         ("saddle_point", Some(ImageRefiner::saddle_point())),
     ];
-    for (refiner, image_refiner) in chess_refiners {
+    for (refiner, image_refiner) in refiners {
         for orientation in ORIENTATIONS {
             let mut cfg = with_orientation(DetectorConfig::chess(), orientation);
             cfg.refiner = image_refiner;
             specs.push(ConfigSpec {
-                id: format!("chess__{refiner}__{orientation}"),
-                detector: "chess",
+                id: format!("{refiner}__{orientation}"),
                 refiner,
                 orientation,
                 cfg,
@@ -205,25 +187,11 @@ fn build_specs() -> Vec<ConfigSpec> {
         }
     }
 
-    // Radon is broken down with its built-in Gaussian peak fit only, so the
-    // refiner axis is fixed.
-    for orientation in ORIENTATIONS {
-        let cfg = with_orientation(DetectorConfig::radon().without_refiner(), orientation);
-        specs.push(ConfigSpec {
-            id: format!("radon__gaussian_peak__{orientation}"),
-            detector: "radon",
-            refiner: "gaussian_peak",
-            orientation,
-            cfg,
-        });
-    }
-
     specs
 }
 
-/// Faithful single-scale ChESS stage decomposition (matches the facade
-/// `Detector` for `DetectionStrategy::Chess`).
-fn measure_chess(
+/// Faithful single-scale stage decomposition (matches the facade `Detector`).
+fn measure(
     cfg: &DetectorConfig,
     data: &[u8],
     w: usize,
@@ -286,62 +254,6 @@ fn measure_chess(
     )
 }
 
-/// Faithful single-scale Radon stage decomposition (matches the facade
-/// `Detector` for `DetectionStrategy::Radon`).
-///
-/// The Radon strategy has no pluggable image-domain refiner, so the
-/// refinement stage is reported as `0`. Radon's subpixel step is the
-/// 3-point Gaussian fit inside `detect_peaks_from_radon`, already
-/// accounted for in `detection`.
-fn measure_radon(
-    cfg: &DetectorConfig,
-    data: &[u8],
-    w: usize,
-    h: usize,
-    warmup: usize,
-    reps: usize,
-) -> (Vec<CornerDescriptor>, StageTimes) {
-    let params = cfg.radon_detector_params();
-    let method = cfg.orientation_method;
-    // The facade samples descriptors at the canonical r=5 ring for the
-    // Radon strategy (it has no descriptor-ring knob of its own).
-    let desc_radius = ChessParams::default().ring_radius();
-    let merge_radius = cfg.merge_radius;
-
-    // Canonical artifacts. `resp` borrows `buffers` for the rest of the
-    // function; the response-timing loop below uses a separate buffer set.
-    let mut buffers = RadonBuffers::new();
-    let resp = radon_response_u8(data, w, h, &params, &mut buffers);
-    let peaks = detect_peaks_from_radon(&resp, &params);
-    // Facade no-op refinement: forward the detector peaks unchanged.
-    let mut corners = peaks.clone();
-    let merged = merge_corners_simple(&mut corners, merge_radius);
-    let descriptors = describe_corners(data, w, h, desc_radius, merged.clone(), method);
-
-    let mut timing_buffers = RadonBuffers::new();
-    let t_response = time_stage(warmup, reps, || {
-        black_box(radon_response_u8(data, w, h, &params, &mut timing_buffers));
-    });
-    let t_detection = time_stage(warmup, reps, || {
-        black_box(detect_peaks_from_radon(&resp, &params));
-    });
-    // Radon's facade refinement is a no-op (see fn doc) — no measurable cost.
-    let t_refinement = 0.0;
-    let t_orientation = time_stage_owned(warmup, reps, &merged, |m| {
-        black_box(describe_corners(data, w, h, desc_radius, m, method));
-    });
-
-    (
-        descriptors,
-        StageTimes {
-            response: t_response,
-            detection: t_detection,
-            refinement: t_refinement,
-            orientation: t_orientation,
-        },
-    )
-}
-
 fn measure_image(
     base: &str,
     file: &str,
@@ -356,20 +268,16 @@ fn measure_image(
 
     let specs = build_specs();
     let mut configs = Vec::with_capacity(specs.len());
-    let mut chess_overlay: Option<Vec<CornerDescriptor>> = None;
-    let mut radon_overlay: Option<Vec<CornerDescriptor>> = None;
 
     for spec in &specs {
-        let (descriptors, stages) = if spec.detector == "chess" {
-            measure_chess(&spec.cfg, data, w, h, view, warmup, reps)
-        } else {
-            measure_radon(&spec.cfg, data, w, h, warmup, reps)
-        };
+        let (descriptors, stages) = measure(&spec.cfg, data, w, h, view, warmup, reps);
         let corner_count = descriptors.len();
-        if spec.id == CHESS_OVERLAY_ID {
-            chess_overlay = Some(descriptors.clone());
-        } else if spec.id == RADON_OVERLAY_ID {
-            radon_overlay = Some(descriptors.clone());
+        if spec.id == OVERLAY_ID {
+            write_overlay(
+                &gray,
+                &descriptors,
+                &overlay_dir.join(format!("{base}__chess.png")),
+            )?;
         }
 
         let total_ms = stages.response + stages.detection + stages.refinement + stages.orientation;
@@ -384,7 +292,6 @@ fn measure_image(
         );
         configs.push(ConfigResult {
             id: spec.id.clone(),
-            detector: spec.detector,
             refiner: spec.refiner,
             orientation: spec.orientation,
             corner_count,
@@ -394,29 +301,12 @@ fn measure_image(
         });
     }
 
-    // Representative overlays: one per detector at its default refiner +
-    // ring_fit. The orientation method and refiner do not visibly move
-    // corners, so a single overlay per detector is faithful.
-    let chess_desc = chess_overlay.unwrap_or_default();
-    let radon_desc = radon_overlay.unwrap_or_default();
-    write_overlay(
-        &gray,
-        &chess_desc,
-        &overlay_dir.join(format!("{base}__chess.png")),
-    )?;
-    write_overlay(
-        &gray,
-        &radon_desc,
-        &overlay_dir.join(format!("{base}__radon.png")),
-    )?;
-
     Ok(ImageResult {
         label: base.to_string(),
         file: file.to_string(),
         width: w,
         height: h,
-        chess_overlay: format!("./img/{base}__chess.png"),
-        radon_overlay: format!("./img/{base}__radon.png"),
+        overlay: format!("./img/{base}__chess.png"),
         configs,
     })
 }
@@ -494,7 +384,6 @@ fn emit_json(results: &[ImageResult]) -> String {
                 .map(|c| {
                     json!({
                         "id": c.id,
-                        "detector": c.detector,
                         "refiner": c.refiner,
                         "orientation": c.orientation,
                         "corner_count": c.corner_count,
@@ -514,7 +403,7 @@ fn emit_json(results: &[ImageResult]) -> String {
                 "file": r.file,
                 "width": r.width,
                 "height": r.height,
-                "overlays": { "chess": r.chess_overlay, "radon": r.radon_overlay },
+                "overlay": r.overlay,
                 "configs": configs,
             })
         })

@@ -5,10 +5,9 @@ subset of the workspace's Criterion microbenches, plus a committed reference
 snapshot of those benches.
 
 > **Advisory on shared CI runners.** GitHub-hosted runners exhibit ±13%
-> run-to-run variance on identical code (observed: `radon_response/640x480_up1`
-> at −13.65%, `chess_response_kernel/256x256` at +2.37% on a same-runner no-change
-> run), which precludes a hard 2% block. The gate currently reports drift without
-> blocking the PR. To make it blocking, move the CI job to a dedicated or
+> run-to-run variance on identical code, and `chess_response_kernel/256x256` moved by
+> +2.37% in a same-runner no-change run, which precludes a hard 2% block. The gate
+> currently reports drift without blocking the PR. To make it blocking, move the CI job to a dedicated or
 > self-hosted runner and drop `continue-on-error` in
 > `.github/workflows/bench-gate.yml`.
 
@@ -50,11 +49,10 @@ The kernel subset was picked from measured same-runner *no-op* deltas (two
 back-to-back runs with no code change): every one of those ids moved < 1.5%, so
 a 2% gate does not false-fail on it.
 
-**Gated** (20 ids):
+**Gated** (18 ids):
 
-- kernels (11): `chess_response_kernel/{256x256,512x512,1024x1024}`,
+- kernels (9): `chess_response_kernel/{256x256,512x512,1024x1024}`,
   `nms_scaling/radius_{4,8}`, `descriptor_fit/corners_{64,256,1024}`,
-  `radon_response/{640x480,1280x720}_up1`,
   `pyramid_builders/box_image_pyramid/reuse_buffers/640x480`;
 - end to end on the real test images (9):
   `levels/{fast,balanced,thorough}/{small,mid,large}.png`.
@@ -64,13 +62,10 @@ scheduling jitter exceeds 2% even same-runner):
 
 - `nms_scaling/radius_{1,2}` — < 0.4 ms, +3..10% no-op jitter.
 - `pyramid .../fresh_buffers/*` — per-iteration allocation, +11% no-op jitter.
-- `radon_response/*_up2` — 2× internal upsample, ~8% sample dispersion.
 - `orientation_fit/*` — single-corner, ns…µs scale.
-- `chess_response/*` (the `radon_response` target's secondary group) —
-  duplicate of `chess_response_kernel` and noisy on small frames.
 
-**Excluded — too coarse/variable** (whole targets): `refiners`, `upscale`,
-`chess_pipeline` and `radon_pipeline` (end-to-end), and the third-party pyramid comparison builders
+**Excluded — too coarse/variable** (whole targets): `refiners`,
+`chess_pipeline` (end-to-end), and the third-party pyramid comparison builders
 (`fast_image_resize` / `resize` / `image`) which are not our code.
 The `levels` ids are end-to-end, so noisier than the kernels, and the gate has
 one global threshold: a lone failure there is advisory.

@@ -1,27 +1,23 @@
 // Deprecated settings keep working until 3.0.
 #![allow(deprecated)]
 
-use chess_corners_core::{
-    CenterOfMassConfig, OrientationMethod, PeakFitMode, RadonDetectorParams, SaddlePointConfig,
-};
+use chess_corners_core::{CenterOfMassConfig, OrientationMethod, SaddlePointConfig};
 
 use crate::upscale::UpscaleConfig;
 use crate::{ChessError, Detector};
 
 use super::{
     ChessConfig, ChessRing, DetectionStrategy, DetectorConfig, ImageRefiner, MultiscaleConfig,
-    OnRefinerReject, RadonConfig,
+    OnRefinerReject,
 };
 
 /// Every preset, under the name of its constructor.
-fn presets() -> [(&'static str, DetectorConfig); 6] {
+fn presets() -> [(&'static str, DetectorConfig); 4] {
     [
         ("fast", DetectorConfig::fast()),
         ("balanced", DetectorConfig::balanced()),
         ("thorough", DetectorConfig::thorough()),
         ("chess", DetectorConfig::chess()),
-        ("radon", DetectorConfig::radon()),
-        ("radon_multiscale", DetectorConfig::radon_multiscale()),
     ]
 }
 
@@ -31,18 +27,9 @@ fn saddle_point(radius: i32) -> Option<ImageRefiner> {
     Some(ImageRefiner::SaddlePoint(config))
 }
 
-fn assert_strategy_chess(cfg: &DetectorConfig) -> &ChessConfig {
-    match &cfg.strategy {
-        DetectionStrategy::Chess(c) => c,
-        other => panic!("expected ChESS strategy, got {other:?}"),
-    }
-}
-
-fn assert_strategy_radon(cfg: &DetectorConfig) -> &RadonConfig {
-    match &cfg.strategy {
-        DetectionStrategy::Radon(r) => r,
-        other => panic!("expected Radon strategy, got {other:?}"),
-    }
+fn chess_of(cfg: &DetectorConfig) -> &ChessConfig {
+    let DetectionStrategy::Chess(chess) = &cfg.strategy;
+    chess
 }
 
 /// Each level is the ChESS preset plus exactly these fields.
@@ -90,17 +77,9 @@ fn default_is_balanced() {
 }
 
 #[test]
-fn deprecated_chess_multiscale_is_chess_with_three_levels() {
-    assert_eq!(
-        DetectorConfig::chess_multiscale(),
-        DetectorConfig::chess().with_multiscale(MultiscaleConfig::pyramid_default())
-    );
-}
-
-#[test]
 fn chess_is_single_scale_without_an_image_refiner() {
     let cfg = DetectorConfig::chess();
-    let chess = assert_strategy_chess(&cfg);
+    let chess = chess_of(&cfg);
     assert_eq!(chess.ring, ChessRing::Canonical);
     assert_eq!(chess.center_of_mass, CenterOfMassConfig::default());
     assert_eq!(cfg.refiner, None);
@@ -131,16 +110,6 @@ fn chess_threshold_lowers_to_absolute_floor() {
 }
 
 #[test]
-fn radon_threshold_lowers_to_relative_fraction() {
-    let cfg = DetectorConfig {
-        threshold: 0.15,
-        ..DetectorConfig::radon()
-    };
-    let params = cfg.radon_detector_params();
-    assert!((params.threshold_rel - 0.15).abs() < f32::EPSILON);
-}
-
-#[test]
 fn pyramid_default_lowers_to_three_levels() {
     let cfg = DetectorConfig::chess().with_multiscale(MultiscaleConfig::pyramid_default());
     let MultiscaleConfig::Pyramid {
@@ -159,58 +128,6 @@ fn pyramid_default_lowers_to_three_levels() {
         .coarse_to_fine_params()
         .expect("a pyramid config must produce CoarseToFineParams");
     assert_eq!(cf.pyramid.num_levels, 3);
-    assert_eq!(cf.pyramid.min_size, 128);
-    assert_eq!(cf.refinement_radius, 3);
-}
-
-#[test]
-fn radon_preset_uses_radon_config_and_relative_threshold() {
-    let cfg = DetectorConfig::radon();
-    let radon = assert_strategy_radon(&cfg);
-    assert_eq!(radon.ray_radius, 4);
-    assert_eq!(radon.image_upsample, 2);
-    assert_eq!(radon.response_blur_radius, 1);
-    assert_eq!(radon.peak_fit, PeakFitMode::Gaussian);
-    assert_eq!(cfg.detection.nms_radius, 4);
-    assert_eq!(cfg.detection.min_cluster_size, 2);
-    assert_eq!(cfg.threshold, RadonDetectorParams::DEFAULT_THRESHOLD_REL);
-    assert_eq!(cfg.multiscale, MultiscaleConfig::SingleScale);
-    assert_eq!(cfg.refiner, Some(ImageRefiner::saddle_point()));
-    assert!(cfg.coarse_to_fine_params().is_none());
-
-    let radon_params = cfg.radon_detector_params();
-    assert_eq!(radon_params.ray_radius, 4);
-    assert_eq!(radon_params.image_upsample, 2);
-    assert_eq!(radon_params.nms_radius, 4);
-    assert_eq!(radon_params.min_cluster_size, 2);
-    assert!(
-        (radon_params.threshold_rel - RadonDetectorParams::DEFAULT_THRESHOLD_REL).abs()
-            < f32::EPSILON
-    );
-}
-
-#[test]
-fn radon_multiscale_preset_carries_pyramid_params() {
-    let cfg = DetectorConfig::radon_multiscale();
-    assert_strategy_radon(&cfg);
-    assert_eq!(cfg.refiner, Some(ImageRefiner::saddle_point()));
-    assert_eq!(cfg.threshold, RadonDetectorParams::DEFAULT_THRESHOLD_REL);
-    let MultiscaleConfig::Pyramid {
-        levels,
-        min_size,
-        refinement_radius,
-    } = cfg.multiscale
-    else {
-        panic!("radon_multiscale preset must carry Pyramid params");
-    };
-    assert_eq!(levels, 2);
-    assert_eq!(min_size, 128);
-    assert_eq!(refinement_radius, 3);
-
-    let cf = cfg
-        .coarse_to_fine_params()
-        .expect("radon_multiscale config must produce CoarseToFineParams");
-    assert_eq!(cf.pyramid.num_levels, 2);
     assert_eq!(cf.pyramid.min_size, 128);
     assert_eq!(cf.refinement_radius, 3);
 }
@@ -252,9 +169,6 @@ fn presets_round_trip_through_serde() {
 fn an_absent_refiner_key_is_the_default_refiner_and_null_is_none() {
     let absent: DetectorConfig = serde_json::from_str(r#"{"merge_radius": 3.0}"#).unwrap();
     assert_eq!(absent, DetectorConfig::balanced());
-    let radon: DetectorConfig =
-        serde_json::from_str(r#"{"strategy": {"radon": {}}, "threshold": 0.28}"#).unwrap();
-    assert_eq!(radon.refiner, saddle_point(3));
     let null: DetectorConfig = serde_json::from_str(r#"{"refiner": null}"#).unwrap();
     assert_eq!(null, DetectorConfig::balanced().without_refiner());
 
@@ -266,31 +180,18 @@ fn an_absent_refiner_key_is_the_default_refiner_and_null_is_none() {
 fn image_refiner_tuning_round_trips() {
     let mut saddle = SaddlePointConfig::default();
     saddle.max_offset = 0.75;
-    for base in [DetectorConfig::chess(), DetectorConfig::radon()] {
-        let cfg = base.with_refiner(ImageRefiner::SaddlePoint(saddle));
-        let json = serde_json::to_value(cfg).unwrap();
-        assert_eq!(json["refiner"]["saddle_point"]["max_offset"], 0.75);
-        let back: DetectorConfig = serde_json::from_value(json).unwrap();
-        assert_eq!(back, cfg);
-        assert_eq!(back.without_refiner().refiner, None);
-    }
-}
-
-#[test]
-fn refiner_survives_a_strategy_switch() {
-    let cfg = DetectorConfig::chess()
-        .with_refiner(ImageRefiner::saddle_point())
-        .with_radon(|r| r.ray_radius = 5);
-    assert_eq!(cfg.refiner, Some(ImageRefiner::saddle_point()));
-    let cfg = cfg.with_chess(|c| c.ring = ChessRing::Broad);
-    assert_eq!(cfg.refiner, Some(ImageRefiner::saddle_point()));
+    let cfg = DetectorConfig::chess().with_refiner(ImageRefiner::SaddlePoint(saddle));
+    let json = serde_json::to_value(cfg).unwrap();
+    assert_eq!(json["refiner"]["saddle_point"]["max_offset"], 0.75);
+    let back: DetectorConfig = serde_json::from_value(json).unwrap();
+    assert_eq!(back, cfg);
+    assert_eq!(back.without_refiner().refiner, None);
 }
 
 #[test]
 fn removed_refiner_shapes_are_rejected() {
     for json in [
         r#"{"strategy": {"chess": {"refiner": {"center_of_mass": {"radius": 2}}}}}"#,
-        r#"{"strategy": {"radon": {"refiner": "peak_fit"}}}"#,
         r#"{"refiner": "center_of_mass"}"#,
         r#"{"refiner": "peak_fit"}"#,
     ] {
@@ -309,7 +210,6 @@ fn unknown_keys_are_rejected_and_named_at_every_level() {
             r#"{"strategy": {"chess": {"refiner": "center_of_mass"}}}"#,
             "refiner",
         ),
-        (r#"{"strategy": {"radon": {"ray_radus": 5}}}"#, "ray_radus"),
         (
             r#"{"strategy": {"chess": {"center_of_mass": {"radius": 2, "r": 1}}}}"#,
             "r",
@@ -334,20 +234,43 @@ fn unknown_keys_are_rejected_and_named_at_every_level() {
     }
 }
 
-/// A removed key is reported as such, whatever its value.
+/// A removed key or enum value is reported as such, whatever its value or form.
 #[test]
-fn removed_keys_say_what_to_do_instead() {
-    for json in [
-        r#"{"uncertainty": "off"}"#,
-        r#"{"threshold": 30.0, "uncertainty": {"propagated": {"noise": "estimate"}}}"#,
+fn removed_settings_say_what_to_do_instead() {
+    for (json, path, instead) in [
+        (r#"{"uncertainty": "off"}"#, "uncertainty", "0.05 px"),
+        (
+            r#"{"threshold": 30.0, "uncertainty": {"propagated": {"noise": "estimate"}}}"#,
+            "uncertainty",
+            "0.05 px",
+        ),
+        (
+            r#"{"threshold": 0.28, "strategy": {"radon": {"ray_radius": 4}}}"#,
+            "strategy.radon",
+            "`thorough`",
+        ),
+        (r#"{"strategy": "radon"}"#, "strategy.radon", "`thorough`"),
     ] {
         let err = serde_json::from_str::<DetectorConfig>(json).expect_err(json);
         let message = err.to_string();
         assert!(
-            message.starts_with("`uncertainty` was removed in 3.0: "),
+            message.starts_with(&format!("`{path}` was removed in 3.0: ")),
             "{json}: {message}"
         );
-        assert!(message.contains("0.05 px"), "{json}: {message}");
+        assert!(message.contains(instead), "{json}: {message}");
+    }
+}
+
+/// The name of a removed setting in another place is an ordinary mistake.
+#[test]
+fn a_removed_name_elsewhere_is_an_unknown_key() {
+    for json in [
+        r#"{"radon": {}}"#,
+        r#"{"strategy": {"chess": {"uncertainty": "off"}}}"#,
+        r#"{"upscale": "radon"}"#,
+    ] {
+        let err = serde_json::from_str::<DetectorConfig>(json).expect_err(json);
+        assert!(err.to_string().starts_with("unknown "), "{json}: {err}");
     }
 }
 
@@ -405,49 +328,16 @@ fn unit_enum_variants_serialize_as_bare_strings() {
 }
 
 #[test]
-fn with_chess_mutates_in_place_when_strategy_is_chess() {
-    let cfg = DetectorConfig::chess().with_chess(|c| c.ring = ChessRing::Broad);
-    let chess = assert_strategy_chess(&cfg);
+fn with_chess_changes_only_what_it_names() {
+    let cfg = DetectorConfig::thorough().with_chess(|c| c.ring = ChessRing::Broad);
+    let chess = chess_of(&cfg);
     assert_eq!(chess.ring, ChessRing::Broad);
-    // Other chess fields untouched
+    assert_eq!(chess.on_refiner_reject, OnRefinerReject::KeepCenterOfMass);
     assert_eq!(chess.center_of_mass, CenterOfMassConfig::default());
 }
 
 #[test]
-fn with_chess_replaces_radon_preserves_threshold() {
-    let cfg = DetectorConfig::radon()
-        .with_threshold(5.0)
-        .with_chess(|c| c.ring = ChessRing::Broad);
-    // Strategy replaced with chess
-    let chess = assert_strategy_chess(&cfg);
-    assert_eq!(chess.ring, ChessRing::Broad);
-    // Top-level threshold preserved
-    assert_eq!(cfg.threshold, 5.0);
-}
-
-#[test]
-fn with_radon_mutates_in_place_when_strategy_is_radon() {
-    let cfg = DetectorConfig::radon().with_radon(|r| r.ray_radius = 9);
-    let radon = assert_strategy_radon(&cfg);
-    assert_eq!(radon.ray_radius, 9);
-    // Other radon fields untouched
-    assert_eq!(radon.image_upsample, 2);
-}
-
-#[test]
-fn with_radon_replaces_chess_preserves_threshold() {
-    let cfg = DetectorConfig::chess()
-        .with_threshold(0.5)
-        .with_radon(|r| r.ray_radius = 6);
-    let radon = assert_strategy_radon(&cfg);
-    assert_eq!(radon.ray_radius, 6);
-    // Threshold preserved
-    assert_eq!(cfg.threshold, 0.5);
-}
-
-#[test]
-fn with_detection_sets_shared_params_for_both_strategies() {
-    // ChESS strategy: shared detection params flow into ChessParams.
+fn with_detection_sets_the_params_and_lowers_them() {
     let cfg = DetectorConfig::chess().with_detection(|d| {
         d.nms_radius = 7;
         d.min_cluster_size = 4;
@@ -457,12 +347,6 @@ fn with_detection_sets_shared_params_for_both_strategies() {
     let params = cfg.chess_params();
     assert_eq!(params.nms_radius, 7);
     assert_eq!(params.min_cluster_size, 4);
-
-    // Radon strategy: same shared params flow into RadonDetectorParams.
-    let cfg = DetectorConfig::radon().with_detection(|d| d.nms_radius = 9);
-    assert_eq!(cfg.detection.nms_radius, 9);
-    let params = cfg.radon_detector_params();
-    assert_eq!(params.nms_radius, 9);
 }
 
 #[test]
@@ -573,43 +457,18 @@ fn presets_are_valid() {
 
 #[test]
 fn threshold_must_be_finite_and_non_negative() {
-    for base in [DetectorConfig::chess(), DetectorConfig::radon()] {
-        for bad in [-1.0, f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
-            let cfg = base.with_threshold(bad);
-            assert!(matches!(
-                cfg.validate(),
-                Err(ChessError::InvalidThreshold(_))
-            ));
-            assert!(error_of(cfg).contains("threshold must be finite and >= 0"));
-        }
-        for good in [0.0, 0.5, 1.0] {
-            base.with_threshold(good).validate().unwrap();
-        }
+    let base = DetectorConfig::chess();
+    for bad in [-1.0, f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        let cfg = base.with_threshold(bad);
+        assert!(matches!(
+            cfg.validate(),
+            Err(ChessError::InvalidThreshold(_))
+        ));
+        assert!(error_of(cfg).contains("threshold must be finite and >= 0"));
     }
-}
-
-/// The ChESS default threshold carried over to Radon is rejected with a
-/// message that names both readings of the field.
-#[test]
-fn radon_threshold_must_be_a_fraction() {
-    let cfg = DetectorConfig::chess().with_radon(|_| {});
-    assert_eq!(cfg.threshold, 30.0);
-    assert!(matches!(
-        cfg.validate(),
-        Err(ChessError::RadonThresholdAboveOne(t)) if t == 30.0
-    ));
-    let message = error_of(cfg);
-    for part in [
-        "threshold 30",
-        "fraction in [0, 1] of the frame's maximum",
-        "ChESS",
-        "absolute response floor",
-    ] {
-        assert!(message.contains(part), "{message}");
+    for good in [0.0, 0.5, 300.0] {
+        base.with_threshold(good).validate().unwrap();
     }
-    cfg.with_threshold(0.28).validate().unwrap();
-    // The same value is an ordinary ChESS floor.
-    cfg.with_chess(|_| {}).validate().unwrap();
 }
 
 #[test]
@@ -714,19 +573,5 @@ fn localizer_and_refiner_tuning_is_checked() {
             assert!(message.contains(name), "{message}");
         }
         with_saddle(|s| *field(s) = 0.0).validate().unwrap();
-    }
-}
-
-/// Values documented as clamped stay valid.
-#[test]
-fn clamped_radon_values_are_accepted() {
-    for (ray_radius, image_upsample) in [(0, 0), (0, 7), (4, 3)] {
-        DetectorConfig::radon()
-            .with_radon(|r| {
-                r.ray_radius = ray_radius;
-                r.image_upsample = image_upsample;
-            })
-            .validate()
-            .unwrap();
     }
 }

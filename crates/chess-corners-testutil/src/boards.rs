@@ -16,7 +16,7 @@
 //!
 //! [`aa_chessboard`] is a separate anti-aliased generator that exposes the
 //! cell size, a subpixel `offset`, and the `dark`/`bright` levels — used by
-//! the refiner-accuracy sweeps and the Radon-vs-ChESS hostile fixtures.
+//! the refiner-accuracy sweeps.
 
 /// Dark-cell intensity (gray levels) shared by the parameter-free boards.
 const DARK: u8 = 40;
@@ -152,8 +152,7 @@ where
     out
 }
 
-/// One 3×3 box blur pass with edge clamping. Mirrors the mild camera-PSF
-/// smoothing used by the Radon-peak refiner's synthetic fixtures.
+/// One 3×3 box blur pass with edge clamping. Stands for a mild camera PSF.
 fn box_blur_3x3(src: &[u8], w: usize, h: usize) -> Vec<u8> {
     let mut out = vec![0u8; w * h];
     for y in 0..h {
@@ -212,16 +211,6 @@ pub fn aa_chessboard(
     img
 }
 
-/// ChESS-hostile capture of an [`aa_chessboard`]: a 30-gray-level contrast
-/// band (108..138) blurred with σ = 2.5 px. The blur washes out the 5 px
-/// bimodal ring ChESS's response depends on, while the Radon integral
-/// stays well-defined — the fixture for the Radon-vs-ChESS tests.
-pub fn hostile_chessboard(size: usize, cell: usize, offset: (f32, f32)) -> Vec<u8> {
-    let mut img = aa_chessboard(size, cell, offset, 108, 138);
-    crate::gaussian_blur(&mut img, size, 2.5);
-    img
-}
-
 /// Supersampled `size × size` chessboard rotated by `angle` radians about
 /// `center`, with `cell`-pixel cells and `dark`/`bright` levels.
 ///
@@ -259,34 +248,6 @@ pub fn rotated_chessboard(
         }
     }
     img
-}
-
-/// Count the ground-truth corners visible in a `size × size` image given a
-/// chessboard with `cell`-pixel cells and `offset` origin. A "visible" corner
-/// sits on an `(offset.0 + k·cell, offset.1 + m·cell)` junction strictly
-/// inside a `border`-wide interior.
-pub fn expected_corner_count(size: usize, cell: usize, offset: (f32, f32), border: usize) -> usize {
-    let lo = border as f32;
-    let hi = (size - border) as f32;
-    let (ox, oy) = offset;
-    let c = cell as f32;
-    let mut n = 0;
-    let mut k = -((size as f32) / c).ceil() as i32;
-    while (k as f32) * c + ox < hi {
-        let kx = ox + (k as f32) * c;
-        if kx >= lo && kx <= hi {
-            let mut m = -((size as f32) / c).ceil() as i32;
-            while (m as f32) * c + oy < hi {
-                let my = oy + (m as f32) * c;
-                if my >= lo && my <= hi {
-                    n += 1;
-                }
-                m += 1;
-            }
-        }
-        k += 1;
-    }
-    n
 }
 
 #[cfg(test)]

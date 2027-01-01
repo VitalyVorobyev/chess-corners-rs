@@ -44,7 +44,7 @@ chess-corners-wasm     wasm-bindgen          npm: @vitavision/chess-corners
 chess-corners          public Rust API, CLI, multiscale pipeline
        │
        ▼
-chess-corners-core     low-level detectors, refiners, descriptors
+chess-corners-core     low-level detector, refiners, descriptors
 
 box-image-pyramid      standalone u8 2× pyramid builder
 ```
@@ -62,7 +62,8 @@ chess-corners = "3.0"
 image = "0.25"
 ```
 
-Upgrading from 1.x? See [Migrating from 1.x to 2.0](book/src/part-12-migrating-to-2.0.md).
+Upgrading? See [from 1.x to 2.0](book/src/part-12-migrating-to-2.0.md) and
+[from 2.x to 3.0](book/src/part-13-migrating-to-3.0.md).
 
 ```rust
 use chess_corners::{Detector, DetectorConfig};
@@ -82,9 +83,6 @@ for c in &corners {
 20 px and more, and ChArUco squares of 40 px and more. For smaller squares,
 video, a cluttered background, or missing corners see
 **[Which config do I need?](book/src/part-02-using-the-detector.md#21-which-config-do-i-need)**
-
-The Radon detector is deprecated and goes in 3.0:
-[what replaces it](book/src/part-02-using-the-detector.md#213-replacing-the-radon-detector).
 
 ## Output
 
@@ -220,7 +218,6 @@ names it.
 | `par_pyramid` | With `rayon`: parallel pyramid construction for images above about 4 megapixels |
 | `tracing` | Structured diagnostic spans |
 | `cli` | Builds the `chess-corners` binary |
-| `radon-sat-u32` | In `chess-corners-core`, deprecated with the Radon detector: `u32` summed-area tables, half the memory of the default `i64` |
 
 The `image` feature only wires up in-memory buffer types
 (`GrayImage`, `ImageBuffer`, `Luma`) — it does not enable any
@@ -252,12 +249,9 @@ book, and binding checks.
   Robust Detection of Chess-board Features*. Computer Vision and Image
   Understanding, 118:197–210.
   [arXiv:1301.5491](https://arxiv.org/abs/1301.5491).
-- Radon detector (deprecated) — Duda, A. & Frese, U. (2018). *Accurate Detection and
-  Localization of Checkerboard Corners for Calibration*. BMVC.
 
 Further reading on the vitavision.dev atlas:
-[chess-corners](https://vitavision.dev/atlas/chess-corners) ·
-[duda-radon-corners](https://vitavision.dev/atlas/duda-radon-corners).
+[chess-corners](https://vitavision.dev/atlas/chess-corners).
 
 ## Pre-PR Quality Gates
 

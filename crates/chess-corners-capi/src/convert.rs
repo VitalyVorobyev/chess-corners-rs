@@ -20,30 +20,27 @@
 //! map to [`crate::cc_status::CC_ERR_INVALID_CONFIG`] instead of panicking.
 //! Detection itself is wrapped in `catch_unwind` by the callers.
 
-// The C ABI offers the Radon detector and the deprecated settings until 3.0.
+// The C ABI offers the deprecated settings until 3.0.
 #![allow(deprecated)]
 
 use chess_corners::{
     ChessError, ChessRing, CornerDescriptor, DetectionStrategy, DetectorConfig, ImageRefiner,
-    MultiscaleConfig, OnRefinerReject, OrientationMethod, PeakFitMode, RadonConfig,
-    SaddlePointConfig, UpscaleConfig,
+    MultiscaleConfig, OnRefinerReject, OrientationMethod, SaddlePointConfig, UpscaleConfig,
 };
 
 use crate::{
     cc_axis, cc_chess_ring_t, cc_config, cc_corner, cc_image_refiner_t, cc_on_refiner_reject_t,
-    cc_peak_fit_t, cc_status, CC_CHESS_RING_BROAD, CC_CHESS_RING_CANONICAL, CC_IMAGE_REFINER_NONE,
+    cc_status, CC_CHESS_RING_BROAD, CC_CHESS_RING_CANONICAL, CC_IMAGE_REFINER_NONE,
     CC_IMAGE_REFINER_SADDLE_POINT, CC_ON_REFINER_REJECT_DROP,
     CC_ON_REFINER_REJECT_KEEP_CENTER_OF_MASS, CC_ORIENTATION_DISK_FIT, CC_ORIENTATION_NONE,
-    CC_ORIENTATION_RING_FIT, CC_PEAK_FIT_GAUSSIAN, CC_PEAK_FIT_PARABOLIC, CC_STRATEGY_CHESS,
-    CC_STRATEGY_RADON,
+    CC_ORIENTATION_RING_FIT, CC_STRATEGY_CHESS,
 };
 
 /// Convert a flat [`cc_config`] into a facade [`DetectorConfig`].
 ///
 /// The flat config carries every `DetectorConfig` knob except the ones
 /// [`cc_config`] documents as fixed. Fields that do not apply are ignored:
-/// those of the other strategy (`chess_ring` under Radon; the Radon geometry
-/// under ChESS), `pyramid_levels` without `multiscale`, and `refiner_radius`
+/// `pyramid_levels` without `multiscale`, and `refiner_radius`
 /// without a refiner.
 ///
 /// Returns [`cc_status::CC_ERR_INVALID_CONFIG`] on an unknown enum tag or
@@ -79,68 +76,34 @@ pub(crate) fn to_detector_config(cfg: &cc_config) -> Result<DetectorConfig, cc_s
     };
     upscale.validate().map_err(|_| cc_status::CC_ERR_UPSCALE)?;
 
-    // Build the active strategy and its strategy-specific knobs. The base
-    // preset supplies the correct `DetectionStrategy` variant; every field
-    // the flat config exposes is then set explicitly below.
-    let base = match cfg.strategy {
-        CC_STRATEGY_CHESS => {
-            let ring = match cfg.chess_ring {
-                CC_CHESS_RING_CANONICAL => ChessRing::Canonical,
-                CC_CHESS_RING_BROAD => ChessRing::Broad,
-                _ => return Err(cc_status::CC_ERR_INVALID_CONFIG),
-            };
-            let on_refiner_reject = match cfg.on_refiner_reject {
-                CC_ON_REFINER_REJECT_DROP => OnRefinerReject::Drop,
-                CC_ON_REFINER_REJECT_KEEP_CENTER_OF_MASS => OnRefinerReject::KeepCenterOfMass,
-                _ => return Err(cc_status::CC_ERR_INVALID_CONFIG),
-            };
-            DetectorConfig::chess().with_chess(|c| {
-                c.ring = ring;
-                c.on_refiner_reject = on_refiner_reject;
-            })
-        }
-        // Radon has no ring; the `chess_ring` tag is ignored here.
-        CC_STRATEGY_RADON => {
-            let peak_fit = match cfg.peak_fit {
-                CC_PEAK_FIT_PARABOLIC => PeakFitMode::Parabolic,
-                CC_PEAK_FIT_GAUSSIAN => PeakFitMode::Gaussian,
-                _ => return Err(cc_status::CC_ERR_INVALID_CONFIG),
-            };
-            DetectorConfig::radon().with_radon(|r| {
-                r.ray_radius = cfg.ray_radius;
-                r.image_upsample = cfg.image_upsample;
-                r.response_blur_radius = cfg.response_blur_radius;
-                r.peak_fit = peak_fit;
-            })
-        }
+    if cfg.strategy != CC_STRATEGY_CHESS {
+        return Err(cc_status::CC_ERR_INVALID_CONFIG);
+    }
+    let ring = match cfg.chess_ring {
+        CC_CHESS_RING_CANONICAL => ChessRing::Canonical,
+        CC_CHESS_RING_BROAD => ChessRing::Broad,
+        _ => return Err(cc_status::CC_ERR_INVALID_CONFIG),
+    };
+    let on_refiner_reject = match cfg.on_refiner_reject {
+        CC_ON_REFINER_REJECT_DROP => OnRefinerReject::Drop,
+        CC_ON_REFINER_REJECT_KEEP_CENTER_OF_MASS => OnRefinerReject::KeepCenterOfMass,
         _ => return Err(cc_status::CC_ERR_INVALID_CONFIG),
     };
 
-    // `multiscale` switches on the strategy's preset pyramid; `pyramid_levels`
-    // changes its number of levels.
-    let multiscale = match (
-        cfg.multiscale != 0,
-        cfg.pyramid_levels,
-        preset_pyramid(&base.strategy),
-    ) {
-        (false, _, _) => MultiscaleConfig::SingleScale,
-        (true, 0, preset) => preset,
-        (
-            true,
-            2..,
-            MultiscaleConfig::Pyramid {
-                min_size,
-                refinement_radius,
-                ..
-            },
-        ) => {
-            let levels =
-                u8::try_from(cfg.pyramid_levels).map_err(|_| cc_status::CC_ERR_INVALID_CONFIG)?;
-            MultiscaleConfig::pyramid(levels, min_size, refinement_radius)
+    let multiscale = match (cfg.multiscale != 0, cfg.pyramid_levels) {
+        (false, _) => MultiscaleConfig::SingleScale,
+        (true, 0) => MultiscaleConfig::pyramid_default(),
+        (true, 1) => return Err(cc_status::CC_ERR_INVALID_CONFIG),
+        (true, levels) => {
+            let levels = u8::try_from(levels).map_err(|_| cc_status::CC_ERR_INVALID_CONFIG)?;
+            pyramid(levels)
         }
-        _ => return Err(cc_status::CC_ERR_INVALID_CONFIG),
     };
-    let mut base = base
+    let mut base = DetectorConfig::chess()
+        .with_chess(|c| {
+            c.ring = ring;
+            c.on_refiner_reject = on_refiner_reject;
+        })
         .with_threshold(cfg.threshold)
         .with_multiscale(multiscale)
         .with_upscale(upscale)
@@ -156,13 +119,13 @@ pub(crate) fn to_detector_config(cfg: &cc_config) -> Result<DetectorConfig, cc_s
     })
 }
 
-/// The pyramid `cc_config::multiscale` selects for `strategy` when
-/// `cc_config::pyramid_levels` is `0`.
-fn preset_pyramid(strategy: &DetectionStrategy) -> MultiscaleConfig {
-    match strategy {
-        DetectionStrategy::Radon(_) => DetectorConfig::radon_multiscale().multiscale,
-        _ => MultiscaleConfig::pyramid_default(),
+/// The default pyramid with another number of levels.
+fn pyramid(levels: u8) -> MultiscaleConfig {
+    let mut pyramid = MultiscaleConfig::pyramid_default();
+    if let MultiscaleConfig::Pyramid { levels: l, .. } = &mut pyramid {
+        *l = levels;
     }
+    pyramid
 }
 
 /// Flatten a facade [`DetectorConfig`] into a [`cc_config`].
@@ -170,28 +133,12 @@ fn preset_pyramid(strategy: &DetectionStrategy) -> MultiscaleConfig {
 /// Every exposed knob is carried faithfully, so a preset round-trips back
 /// through [`to_detector_config`] to the original config. `pyramid_levels` and
 /// `refiner_radius` stay `0` where that already selects the config's value.
-/// Strategy-specific fields that do not apply to the active strategy are
-/// filled with their strategy defaults so the flat struct is always fully
-/// populated.
 pub(crate) fn flatten(config: &DetectorConfig) -> cc_config {
-    let (strategy, chess_ring, on_refiner_reject) = match config.strategy {
-        DetectionStrategy::Chess(c) => (
-            CC_STRATEGY_CHESS,
-            chess_ring_tag(c.ring),
-            on_refiner_reject_tag(c.on_refiner_reject),
-        ),
-        // Radon has no ring and never drops a corner; report the default
-        // tags (ignored for Radon on the round-trip back).
-        DetectionStrategy::Radon(_) => (
-            CC_STRATEGY_RADON,
-            CC_CHESS_RING_CANONICAL,
-            CC_ON_REFINER_REJECT_DROP,
-        ),
-        _ => (
-            CC_STRATEGY_CHESS,
-            CC_CHESS_RING_CANONICAL,
-            CC_ON_REFINER_REJECT_DROP,
-        ),
+    let chess = match config.strategy {
+        DetectionStrategy::Chess(chess) => chess,
+        // A variant without a C encoding is a bug, never mapped to another
+        // one (the presets trap the panic).
+        other => panic!("strategy {other:?} has no C encoding"),
     };
     let (refiner, refiner_radius): (cc_image_refiner_t, u32) = match config.refiner {
         None => (CC_IMAGE_REFINER_NONE, 0),
@@ -206,15 +153,9 @@ pub(crate) fn flatten(config: &DetectorConfig) -> cc_config {
         // (the presets trap the panic).
         Some(other) => panic!("image refiner {other:?} has no C encoding"),
     };
-    // Radon geometry: from the active `RadonConfig`, else its defaults so a
-    // ChESS config still flattens to a fully-populated struct.
-    let radon = match config.strategy {
-        DetectionStrategy::Radon(r) => r,
-        _ => RadonConfig::default(),
-    };
     let (multiscale, pyramid_levels) = match config.multiscale {
         MultiscaleConfig::SingleScale => (0, 0),
-        pyramid if pyramid == preset_pyramid(&config.strategy) => (1, 0),
+        pyramid if pyramid == MultiscaleConfig::pyramid_default() => (1, 0),
         MultiscaleConfig::Pyramid { levels, .. } => (1, u32::from(levels)),
         // A variant without a C encoding is a bug, never mapped to another
         // one (the presets trap the panic).
@@ -233,7 +174,7 @@ pub(crate) fn flatten(config: &DetectorConfig) -> cc_config {
         _ => 0,
     };
     cc_config {
-        strategy,
+        strategy: CC_STRATEGY_CHESS,
         threshold: config.threshold,
         nms_radius: config.detection.nms_radius,
         min_cluster_size: config.detection.min_cluster_size,
@@ -242,12 +183,8 @@ pub(crate) fn flatten(config: &DetectorConfig) -> cc_config {
         multiscale,
         merge_radius: config.merge_radius,
         upscale_factor,
-        chess_ring,
-        ray_radius: radon.ray_radius,
-        image_upsample: radon.image_upsample,
-        response_blur_radius: radon.response_blur_radius,
-        peak_fit: peak_fit_tag(radon.peak_fit),
-        on_refiner_reject,
+        chess_ring: chess_ring_tag(chess.ring),
+        on_refiner_reject: on_refiner_reject_tag(chess.on_refiner_reject),
         pyramid_levels,
         refiner_radius,
     }
@@ -269,15 +206,6 @@ fn chess_ring_tag(ring: ChessRing) -> cc_chess_ring_t {
         ChessRing::Broad => CC_CHESS_RING_BROAD,
         // Future variants have no flat tag; fall back to the canonical ring.
         _ => CC_CHESS_RING_CANONICAL,
-    }
-}
-
-fn peak_fit_tag(mode: PeakFitMode) -> cc_peak_fit_t {
-    match mode {
-        PeakFitMode::Parabolic => CC_PEAK_FIT_PARABOLIC,
-        PeakFitMode::Gaussian => CC_PEAK_FIT_GAUSSIAN,
-        // Future variants have no flat tag; fall back to the Radon default.
-        _ => CC_PEAK_FIT_GAUSSIAN,
     }
 }
 
@@ -327,10 +255,8 @@ pub(crate) fn map_error(err: &ChessError) -> cc_status {
 
 /// Fallback config returned only if a preset constructor were to panic (it
 /// cannot in practice). Zero tags select single-scale ChESS with no image
-/// refiner, the canonical ring, no upscaling, and a zero threshold. The Radon
-/// geometry fields carry harmless defaults (ignored under the ChESS strategy).
+/// refiner, the canonical ring, no upscaling, and a zero threshold.
 pub(crate) fn zeroed_config() -> cc_config {
-    let radon = RadonConfig::default();
     cc_config {
         strategy: CC_STRATEGY_CHESS,
         threshold: 0.0,
@@ -342,10 +268,6 @@ pub(crate) fn zeroed_config() -> cc_config {
         merge_radius: 0.0,
         upscale_factor: 0,
         chess_ring: CC_CHESS_RING_CANONICAL,
-        ray_radius: radon.ray_radius,
-        image_upsample: radon.image_upsample,
-        response_blur_radius: radon.response_blur_radius,
-        peak_fit: peak_fit_tag(radon.peak_fit),
         on_refiner_reject: CC_ON_REFINER_REJECT_DROP,
         pyramid_levels: 0,
         refiner_radius: 0,

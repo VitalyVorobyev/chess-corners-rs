@@ -108,7 +108,6 @@ jobs:
         run: cargo test --workspace
 
       - name: test (all features)
-        # Covers feature-gated code the other steps skip (e.g. `radon-sat-u32`);
         # `--all-features` enables nightly-only `simd`.
         if: matrix.os == 'ubuntu-latest' && matrix.toolchain == 'nightly'
         run: cargo test --workspace --all-features

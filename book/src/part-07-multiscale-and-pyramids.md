@@ -9,7 +9,6 @@ one.
 
 This part describes:
 
-- the `DenseDetector` trait that abstracts over the two detectors,
 - how the pyramid utilities work,
 - how the coarse-to-fine detector uses them,
 - what its parameters do.
@@ -21,61 +20,6 @@ smaller copy. `DetectorConfig::fast()` is the preset with a pyramid, and the way
 get one. The three numbers are deprecated as settings: on
 [real images](https://github.com/VitalyVorobyev/chess-corners-rs/blob/main/docs/reference/real-benchmark.md#pyramid)
 other values lose corners, or find fewer than `balanced()` does.
-
----
-
-## 7.0 The `DenseDetector` trait
-
-The multiscale orchestrator in `crates/chess-corners/src/multiscale.rs`
-is generic over a `DenseDetector` implementor. Two zero-sized marker
-types in `chess-corners-core` satisfy the trait:
-
-- `ChessDetector` — drives the ChESS ring-based response.
-- `RadonDetector` — drives the Radon response; deprecated
-  ([Part IV §4.7](part-04-radon-detector.md#47-coarse-to-fine-radon)).
-
-```rust
-// chess-corners-core public API (simplified)
-pub trait DenseDetector {
-    type Params;
-    type Buffers: Default;
-    type Response<'a> where Self: 'a, Self::Buffers: 'a;
-
-    fn compute_response<'a>(
-        &self,
-        view: ImageView<'_>,
-        params: &Self::Params,
-        buffers: &'a mut Self::Buffers,
-    ) -> Self::Response<'a>;
-
-    fn detect_corners(
-        &self,
-        response: &Self::Response<'_>,
-        params: &Self::Params,
-        refine_border: i32,
-    ) -> Vec<Corner>;
-
-    fn compute_response_patch<'a>(
-        &self,
-        base: ImageView<'_>,
-        roi: (usize, usize, usize, usize),
-        params: &Self::Params,
-        buffers: &'a mut Self::Buffers,
-    ) -> Self::Response<'a>;
-}
-```
-
-`DenseDetector` and its two implementors are public re-exports of
-`chess-corners-core`, for callers that drive the stages themselves. The trait
-is sealed: it cannot be implemented outside the crate.
-Subpixel image-domain refinement (saddle-point) is
-**not** part of the trait — it runs detector-agnostically via
-`chess_corners_core::refine_corners_on_image`.
-
-The `chess-corners` facade routes the active `DetectorConfig::strategy`
-variant to the corresponding `DenseDetector` implementor at the start of
-each `detect` call; neither the user nor the multiscale code needs to
-branch on the strategy explicitly.
 
 ---
 
@@ -250,7 +194,7 @@ The multiscale detector is implemented in
 `crates/chess-corners/src/multiscale.rs`. Its job is to:
 
 - optionally build a pyramid from the base image,
-- run the active `DenseDetector` on the **smallest** level to find
+- run the detector on the **smallest** level to find
   coarse corner candidates,
 - detect again around each coarse corner in the base image, using small
   ROIs,
@@ -301,7 +245,7 @@ path. The pipeline on each `detect` / `detect_u8` call is:
    detector's owned buffers.
 2. **Single‑scale special case** – if the pyramid has no level below the
    base image (`levels = 1`, or an image too small to halve):
-   - run the active detector on the base image to get `Corner` values,
+   - run the detector on the base image to get `Corner` values,
      exactly as `MultiscaleConfig::SingleScale` does,
    - merge and convert them with `describe_corners`,
    - return descriptors directly.
@@ -317,7 +261,7 @@ path. The pipeline on each `detect` / `detect_u8` call is:
      `k·(c + 0.5) − 0.5`,
    - carve an ROI around that point (§7.3.3) and clamp it to the image,
    - compute the response inside the ROI with
-     `DenseDetector::compute_response_patch`. Its rings read base-image
+     `ChessDetector::compute_response_patch`. Its rings read base-image
      pixels beyond the ROI, so only the suppression window and the refiner's
      patch need a margin inside the ROI's edge. Along the image border the
      margin is the same as for a full frame,

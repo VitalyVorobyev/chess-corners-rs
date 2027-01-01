@@ -436,4 +436,3 @@ for the API surface, the two available algorithms (`RingFit` and
 ---
 
 Next: [Part V](part-05-refiners.md) places the corners to a fraction of a pixel.
-([Part IV](part-04-radon-detector.md) covers the deprecated Radon detector.)

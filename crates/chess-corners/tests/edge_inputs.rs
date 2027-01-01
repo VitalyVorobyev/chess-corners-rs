@@ -1,7 +1,7 @@
 //! Inputs at the edge of the supported range: images too small for a
 //! pyramid or for one detector support, and ROIs far outside the image.
 
-// It covers the deprecated Radon detector and settings too.
+// It covers the deprecated settings too.
 #![allow(deprecated)]
 
 use std::path::PathBuf;
@@ -13,14 +13,12 @@ use chess_corners::{
 use chess_corners_testutil::aa_chessboard;
 use image::GrayImage;
 
-fn presets() -> [(&'static str, DetectorConfig); 6] {
+fn presets() -> [(&'static str, DetectorConfig); 4] {
     [
         ("fast", DetectorConfig::fast()),
         ("balanced", DetectorConfig::balanced()),
         ("thorough", DetectorConfig::thorough()),
         ("chess", DetectorConfig::chess()),
-        ("radon", DetectorConfig::radon()),
-        ("radon_multiscale", DetectorConfig::radon_multiscale()),
     ]
 }
 
@@ -50,7 +48,6 @@ fn multiscale_on_a_short_image_equals_single_scale() {
             DetectorConfig::chess(),
             DetectorConfig::chess().with_multiscale(MultiscaleConfig::pyramid_default()),
         ),
-        (DetectorConfig::radon(), DetectorConfig::radon_multiscale()),
     ] {
         let expected = Detector::new(single).unwrap().detect(&img).unwrap();
         assert!(!expected.is_empty());

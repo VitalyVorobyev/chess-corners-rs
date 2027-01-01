@@ -72,10 +72,8 @@ enum Commands {
         /// Output overlay PNG path override.
         #[arg(long)]
         output_png: Option<PathBuf>,
-        /// Acceptance threshold override. ChESS reads it as an absolute
-        /// floor on the raw response (non-negative, native score units);
-        /// the deprecated Radon detector as a fraction in `[0, 1]` of the
-        /// per-frame response maximum.
+        /// Acceptance threshold override: an absolute floor on the raw
+        /// response (non-negative, native score units).
         #[arg(long)]
         threshold: Option<f32>,
         /// Override the ChESS ring (`canonical` or `broad`). Deprecated: 3.0
@@ -90,13 +88,13 @@ enum Commands {
         #[arg(long)]
         min_cluster_size: Option<u32>,
         /// Override the image refiner (`none`, or `saddle_point` with its
-        /// default radius of 2); `none` keeps the detector's own subpixel
-        /// localizer.
+        /// default radius of 2); `none` keeps the center of mass of the
+        /// response.
         #[arg(long)]
         refiner: Option<String>,
-        /// What a ChESS detection does with a corner the image refiner
-        /// rejects or does not converge on (`drop` or `keep_center_of_mass`).
-        /// Has no effect without an image refiner.
+        /// What happens to a corner the image refiner rejects or does not
+        /// converge on (`drop` or `keep_center_of_mass`). Has no effect
+        /// without an image refiner.
         #[arg(long)]
         on_refiner_reject: Option<String>,
         /// Integer upscale factor (2, 3, or 4). If set, enables

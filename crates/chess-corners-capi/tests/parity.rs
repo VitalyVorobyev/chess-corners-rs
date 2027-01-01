@@ -10,11 +10,10 @@
 // The deprecated settings must reach the detector until 3.0.
 #![allow(deprecated)]
 
-use chess_corners::{ChessRing, Detector, DetectorConfig, PeakFitMode, UpscaleConfig};
+use chess_corners::{ChessRing, Detector, DetectorConfig, UpscaleConfig};
 use chess_corners_capi::{
-    cc_config, cc_config_balanced, cc_config_chess, cc_config_fast, cc_config_radon,
-    cc_config_thorough, cc_detect_u8, cc_result, cc_result_free, cc_status, CC_CHESS_RING_BROAD,
-    CC_PEAK_FIT_PARABOLIC,
+    cc_config, cc_config_balanced, cc_config_chess, cc_config_fast, cc_config_thorough,
+    cc_detect_u8, cc_result, cc_result_free, cc_status, CC_CHESS_RING_BROAD,
 };
 
 /// 128×128 black/white checkerboard of 16-pixel squares.
@@ -128,26 +127,4 @@ fn ffi_chess_new_fields_match_reference() {
         len > 0,
         "broad-ring upscaled detection should yield corners"
     );
-}
-
-/// Exercises the Radon-side new flat knobs: `ray_radius`, `image_upsample`,
-/// `response_blur_radius`, and `peak_fit` (Parabolic) — each compared
-/// corner-by-corner against the equivalent `DetectorConfig`.
-#[test]
-fn ffi_radon_new_fields_match_reference() {
-    let mut cfg = cc_config_radon();
-    cfg.ray_radius = 6;
-    cfg.image_upsample = 1;
-    cfg.response_blur_radius = 0;
-    cfg.peak_fit = CC_PEAK_FIT_PARABOLIC;
-
-    let reference = DetectorConfig::radon().with_radon(|r| {
-        r.ray_radius = 6;
-        r.image_upsample = 1;
-        r.response_blur_radius = 0;
-        r.peak_fit = PeakFitMode::Parabolic;
-    });
-
-    let len = assert_ffi_matches_facade(&cfg, reference);
-    assert!(len > 0, "radon detection should yield corners");
 }

@@ -12,12 +12,9 @@
     "allocator jitter exceeds 2% even with same-runner comparison:",
     "  - nms_scaling/radius_1, radius_2  (<0.4 ms, +3..10% no-op jitter)",
     "  - pyramid .../fresh_buffers/*      (per-iter alloc, +11% no-op jitter)",
-    "  - radon_response/*_up2             (2x internal upsample, ~8% dispersion)",
     "  - orientation_fit/*                (single-corner, ns..us scale)",
-    "  - chess_response/* (radon-target secondary group; duplicate of",
-    "                      chess_response_kernel and noisy on small frames)",
-    "Whole targets excluded as too coarse/variable for a 2% gate: refiners,",
-    "upscale, chess_pipeline and radon_pipeline (end-to-end), plus the third-party pyramid",
+    "Whole targets excluded as too coarse/variable for a 2% gate: refiners",
+    "and chess_pipeline (end-to-end), plus the third-party pyramid",
     "comparison builders (fast_image_resize / resize / image) which are not",
     "our code.",
     "The levels bench (each speed/accuracy level on the three real images) is",
@@ -85,16 +82,6 @@
         "descriptor_fit/corners_64",
         "descriptor_fit/corners_256",
         "descriptor_fit/corners_1024"
-      ]
-    },
-    {
-      "crate": "chess-corners-core",
-      "bench": "radon_response",
-      "features": ["simd"],
-      "filter": "radon_response/(640x480|1280x720)_up1",
-      "ids": [
-        "radon_response/640x480_up1",
-        "radon_response/1280x720_up1"
       ]
     },
     {

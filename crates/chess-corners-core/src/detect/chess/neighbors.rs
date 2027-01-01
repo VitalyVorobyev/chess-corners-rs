@@ -1,9 +1,7 @@
-//! NMS helper predicates shared by the ChESS and Radon detectors.
+//! NMS helper predicates.
 
 /// Local-max NMS check over a `(2r+1)²` window on a row-major
-/// response slice. Slice-based so borrowed views (e.g. the Radon
-/// detector's working-resolution buffer) can call it without cloning
-/// into a [`crate::ResponseMap`].
+/// response slice.
 pub(crate) fn is_local_max(
     data: &[f32],
     w: usize,
@@ -38,7 +36,7 @@ pub(crate) fn is_local_max(
 }
 
 /// Count strictly-positive neighbors in the same window as
-/// [`is_local_max`]. See that function for the slice contract.
+/// [`is_local_max`].
 pub(crate) fn count_positive_neighbors(
     data: &[f32],
     w: usize,

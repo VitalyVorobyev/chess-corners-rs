@@ -46,7 +46,7 @@ assert.equal(defaults.upscale, "disabled");
 assert.equal(defaults.orientation_method, "ring_fit");
 
 // Every preset round-trips and f32 numbers keep their short form.
-const presets = ["fast", "balanced", "thorough", "chess", "chessMultiscale", "radon", "radonMultiscale"];
+const presets = ["fast", "balanced", "thorough", "chess"];
 for (const name of presets) {
   // Also with the optional stages off: those are explicit nulls, because a
   // missing key reads back as the default.
@@ -78,7 +78,6 @@ assert.deepEqual(JSON.parse(DetectorConfig.thorough().toJson()), {
   upscale: { fixed: 2 },
   refiner: { saddle_point: { ...defaults.refiner.saddle_point, radius: 2 } },
 });
-assert.equal(JSON.parse(DetectorConfig.radon().toJson()).threshold, 0.28);
 assert.equal(
   JSON.parse(DetectorConfig.fromJson('{"refiner":{"saddle_point":{}}}').toJson()).refiner.saddle_point.min_abs_det,
   0.0001,
@@ -87,18 +86,11 @@ assert.equal(
 // Empty object = defaults; partial objects only override what they name.
 assert.equal(DetectorConfig.fromJson("{}").toJson(), default_detector_config_json());
 const partial = JSON.parse(
-  DetectorConfig.fromJson('{"threshold": 55, "strategy": {"radon": {"ray_radius": 6}}}').toJson(),
+  DetectorConfig.fromJson('{"threshold": 55, "strategy": {"chess": {"on_refiner_reject": "keep_center_of_mass"}}}').toJson(),
 );
 assert.equal(partial.threshold, 55);
-assert.equal(partial.strategy.radon.ray_radius, 6);
-assert.equal(partial.strategy.radon.image_upsample, 2);
-
-// The typed class API and the JSON path agree.
-assert.equal(
-  DetectorConfig.chessMultiscale().toJson(),
-  JSON.stringify({ ...chessJson, multiscale: { pyramid: { levels: 3, min_size: 128, refinement_radius: 3 } } }),
-);
-assert.equal(ChessDetector.multiscale().getConfig().toJson(), DetectorConfig.chessMultiscale().toJson());
+assert.equal(partial.strategy.chess.on_refiner_reject, "keep_center_of_mass");
+assert.equal(partial.strategy.chess.ring, "canonical");
 
 // A JSON-built config drives a detector.
 const detector = ChessDetector.withConfig(DetectorConfig.fromJson('{"upscale": {"fixed": 2}}'));
@@ -111,9 +103,12 @@ throwsWith(() => DetectorConfig.fromJson('{"strategy": {"sobel": {}}}'), "sobel"
 throwsWith(() => DetectorConfig.fromJson('{"upscale": {"fixed": 2.5}}'), "invalid type");
 assert.throws(() => DetectorConfig.fromJson("{not json"), SyntaxError);
 // Unknown keys are rejected at every level, and the message names the key; for
-// a removed one it says what to do instead.
+// a removed key or value it says what to do instead.
 throwsWith(() => DetectorConfig.fromJson('{"treshold": 1.5}'), "unknown field `treshold`");
 throwsWith(() => DetectorConfig.fromJson('{"uncertainty": "off"}'), "`uncertainty` was removed in 3.0");
+for (const json of ['{"strategy": {"radon": {"ray_radius": 4}}}', '{"strategy": "radon"}']) {
+  throwsWith(() => DetectorConfig.fromJson(json), "`strategy.radon` was removed in 3.0");
+}
 throwsWith(
   () => DetectorConfig.fromJson('{"strategy": {"chess": {"refiner": "center_of_mass"}}}'),
   "unknown field `refiner`",
@@ -141,14 +136,9 @@ for (let y = 0; y < size; y++) {
     board[y * size + x] = Math.round((bright ? 200 : 40) + noise);
   }
 }
-// The image refiner is a detector-independent value; Radon keeps its peak fit
-// without one.
-assert.equal(DetectorConfig.radon().refiner.saddlePointConfig.radius, 2);
-const radonCfg = DetectorConfig.radon().withoutRefiner();
-assert.equal(radonCfg.refiner, undefined);
-assert.equal(JSON.parse(radonCfg.toJson()).refiner, null);
-const peakFit = ChessDetector.withConfig(radonCfg);
-assert.ok(peakFit.detect(board, size, size).length > 0);
+// The image refiner is an immutable value, absent in the chess preset.
+const plainCfg = DetectorConfig.chess();
+assert.equal(plainCfg.refiner, undefined);
 const sp = new SaddlePointConfig();
 sp.maxOffset = 1.5;
 const refiner = ImageRefiner.saddlePointWith(sp);
@@ -156,16 +146,13 @@ sp.maxOffset = 0.5; // the refiner holds a copy
 assert.equal(refiner.kind, "saddle_point");
 assert.equal(refiner.saddlePointConfig.maxOffset, 1.5);
 assert.equal(ImageRefiner.saddlePoint().saddlePointConfig.maxOffset, new SaddlePointConfig().maxOffset);
-const saddleCfg = radonCfg.withRefiner(refiner);
-assert.equal(radonCfg.refiner, undefined, "withRefiner returns a copy");
+const saddleCfg = plainCfg.withRefiner(refiner);
+assert.equal(plainCfg.refiner, undefined, "withRefiner returns a copy");
 assert.equal(saddleCfg.refiner.kind, "saddle_point");
 assert.equal(JSON.parse(saddleCfg.toJson()).refiner.saddle_point.max_offset, 1.5);
 assert.equal(JSON.parse(saddleCfg.toJson()).refiner.saddle_point.radius, 2);
-const radon = ChessDetector.withConfig(saddleCfg);
-assert.ok(radon.detect(board, size, size).length > 0);
-// The refiner survives strategy switches and clears with withoutRefiner.
+assert.ok(ChessDetector.withConfig(saddleCfg).detect(board, size, size).length > 0);
 assert.equal(saddleCfg.withChess({}).refiner.kind, "saddle_point");
-assert.equal(DetectorConfig.chess().withRefiner(refiner).withRadon({}).refiner.kind, "saddle_point");
 assert.equal(saddleCfg.withoutRefiner().refiner, undefined);
 assert.equal(JSON.parse(saddleCfg.withoutRefiner().toJson()).refiner, null);
 // The center-of-mass radius is edited through the shared chess payload.
@@ -186,18 +173,11 @@ for (let i = 0; i < size * size; i++) {
   const det = ChessDetector.withConfig(DetectorConfig.chess());
   const wrap = 65536;
   const empty = new Uint8Array(0);
-  for (const name of ["detect", "diagnosticsResponse", "diagnosticsRadonHeatmap"]) {
-    assert.throws(() => det[name](board, size + 1, size), (e) => String(e).includes("length mismatch"), name);
-    assert.throws(() => det[name](empty, wrap, wrap), (e) => String(e).includes("length mismatch"), name);
-  }
-  for (const name of ["detectRgba", "diagnosticsResponseRgba", "diagnosticsRadonHeatmapRgba"]) {
-    assert.throws(() => det[name](board, size, size), (e) => String(e).includes("RGBA buffer holds"), name);
-    assert.throws(() => det[name](empty, wrap, wrap), (e) => String(e).includes("RGBA buffer holds"), name);
-  }
+  assert.throws(() => det.detect(board, size + 1, size), (e) => String(e).includes("length mismatch"));
+  assert.throws(() => det.detect(empty, wrap, wrap), (e) => String(e).includes("length mismatch"));
+  assert.throws(() => det.detectRgba(board, size, size), (e) => String(e).includes("RGBA buffer holds"));
+  assert.throws(() => det.detectRgba(empty, wrap, wrap), (e) => String(e).includes("RGBA buffer holds"));
   assert.ok(det.detectRgba(rgba, size, size).length > 0);
-  assert.throws(() => det.detectRgba(board, size, size));
-  assert.equal(det.diagnosticsResponse(board, size, size).length, size * size);
-  assert.ok(det.diagnosticsResponseRgba(rgba, size, size).some((v) => v > 0));
   for (const name of ["diagnosticsReport", "diagnosticsResponseMap"]) {
     assert.throws(() => det[name](board, size + 1, size), (e) => String(e).includes("length mismatch"), name);
     assert.throws(() => det[`${name}Rgba`](board, size, size), (e) => String(e).includes("RGBA buffer holds"), name);
@@ -216,8 +196,6 @@ for (let i = 0; i < size * size; i++) {
     ["fast", 0.5, 0.5],
     ["balanced", 1, 0],
     ["thorough", 2, -0.25],
-    ["radon", 2, 0],
-    ["radonMultiscale", 1, 0.5],
   ]) {
     const det = ChessDetector.withConfig(DetectorConfig[name]());
     const report = det.diagnosticsReport(large, side, side);
@@ -226,8 +204,7 @@ for (let i = 0; i < size * size; i++) {
     const { search, windowSearch } = report;
     const last = windowSearch ?? search;
     assert.equal(report.corners, last.found - report.mergedDuplicates, name);
-    const removed =
-      search.removedIsolated + search.removedNotSaddle + search.removedByRefiner + search.removedBelowFrameThreshold;
+    const removed = search.removedIsolated + search.removedByRefiner;
     assert.equal(search.found, search.candidates - removed, name);
     assert.ok(last.atFallbackPosition <= last.found && search.strongestResponse > search.threshold, name);
     assert.ok(report.toString().includes("  candidates "), name);
@@ -279,7 +256,6 @@ for (const name of ["fast", "balanced", "thorough"]) {
 // An invalid config throws at construction and by `applyConfig`, which then
 // keeps the current one.
 for (const [json, needle] of [
-  ['{"strategy": {"radon": {}}}', "fraction"],
   ['{"threshold": -1}', "threshold"],
   ['{"merge_radius": -1}', "merge_radius"],
   ['{"multiscale": {"pyramid": {"levels": 0, "min_size": 128, "refinement_radius": 3}}}', "levels"],

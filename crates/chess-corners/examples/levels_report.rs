@@ -57,7 +57,7 @@
 //! so compare its configurations with each other and prefer `min_ms` on a
 //! busy machine.
 
-// It measures the deprecated Radon detector and three-level pyramid too.
+// It measures the deprecated three-level pyramid too.
 #![allow(deprecated)]
 
 use std::process::ExitCode;
@@ -108,20 +108,14 @@ const MIN_ROUNDS: usize = 3;
 
 type NamedConfig = (&'static str, DetectorConfig);
 
-/// ChESS and Radon, single-scale and with a pyramid: without an image refiner,
-/// and for Radon also with the saddle-point one of its presets.
-fn references() -> [NamedConfig; 6] {
-    let (radon, radon_multiscale) = (DetectorConfig::radon(), DetectorConfig::radon_multiscale());
+/// Without an image refiner, single-scale and with a pyramid.
+fn references() -> [NamedConfig; 2] {
     [
         ("chess", DetectorConfig::chess()),
         (
             "chess_multiscale",
             DetectorConfig::chess().with_multiscale(MultiscaleConfig::pyramid_default()),
         ),
-        ("radon", radon.without_refiner()),
-        ("radon_multiscale", radon_multiscale.without_refiner()),
-        ("radon+saddle_point", radon),
-        ("radon_multiscale+saddle_point", radon_multiscale),
     ]
 }
 

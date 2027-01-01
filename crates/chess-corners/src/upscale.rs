@@ -130,11 +130,6 @@ impl UpscaledImage {
             self.buf.resize(needed, 0);
         }
     }
-
-    /// `(width, height)` of the last upscaled image; zero before first use.
-    pub(crate) fn dimensions(&self) -> (usize, usize) {
-        (self.w, self.h)
-    }
 }
 
 /// Bilinear upscaling by an integer factor into the provided buffer.
