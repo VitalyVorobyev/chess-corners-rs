@@ -44,7 +44,7 @@ The [benchmark on real images](reference/real-benchmark.md#verdicts) made the ch
 | `ring` | The broad ring brings more false corners than corners | Removed |
 | `nms_radius`, `min_cluster_size`, `merge_radius` | No other value wins | 2, 2, 3 px |
 | `multiscale`: `levels`, `min_size`, `refinement_radius` | No other value wins | 2, 128, 3 |
-| `refiner`: `max_offset`, `det_margin`, `min_abs_det` | No other value passes | 1.5 px, 0.001, 0.0001 |
+| `refiner`: `max_offset`, `det_margin`, `min_abs_det` | No other value passes | 1.5 px at the default radius, 0.001, 0.0001. Whether the 1.5 px grow with the radius is [open](BACKLOG.md#accuracy) [UQ-51] |
 | `center_of_mass.radius` | No other value passes | 2 |
 
 `threshold`, `upscale` 3 and 4, `on_refiner_reject` and both orientation methods stay by
