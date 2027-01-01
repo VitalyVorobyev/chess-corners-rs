@@ -1,8 +1,8 @@
 {
   "_comment": [
-    "Single source of truth for the benchmark-regression gate (PERF-08) and the",
-    "committed baseline snapshot (PERF-09). Consumed by tools/perf/gate.py and",
-    "the .github/workflows/bench-gate.yml workflow.",
+    "Single source of truth for the benchmark-regression gate (PERF-08).",
+    "Consumed by tools/perf/gate.py and the .github/workflows/bench-gate.yml",
+    "workflow. Every bench is built with the default features.",
     "",
     "Only a CURATED, deterministic, low-variance subset of the Criterion",
     "benches is gated. The subset was chosen from measured same-runner",
@@ -23,7 +23,6 @@
     "supports one global threshold only, so a levels id can trip the 2%",
     "budget on jitter alone. The gate is advisory (continue-on-error), so",
     "treat a lone levels failure as a prompt to re-run, not a proof.",
-    "The committed snapshot tracks the SAME gated ids.",
     "",
     "Threshold is enforced on Criterion's MEDIAN point estimate (the number",
     "critcmp reports). True p95 would require parsing target/criterion/*/new/",
@@ -31,14 +30,12 @@
     "budget per-run with REGRESSION_THRESHOLD_PCT."
   ],
   "threshold_pct": 2.0,
-  "toolchain": "nightly",
   "warm_up_time_s": 2,
   "measurement_time_s": 6,
   "targets": [
     {
       "crate": "chess-corners",
       "bench": "levels",
-      "features": [],
       "filter": "levels/",
       "ids": [
         "levels/fast/small.png",
@@ -55,7 +52,6 @@
     {
       "crate": "chess-corners-core",
       "bench": "chess_response",
-      "features": ["simd"],
       "filter": "chess_response_kernel",
       "ids": [
         "chess_response_kernel/256x256",
@@ -66,7 +62,6 @@
     {
       "crate": "chess-corners-core",
       "bench": "descriptor_fit",
-      "features": ["simd"],
       "filter": "descriptor_fit/corners_",
       "ids": [
         "descriptor_fit/corners_64",
@@ -77,7 +72,6 @@
     {
       "crate": "box-image-pyramid",
       "bench": "pyramid_perf",
-      "features": [],
       "filter": "box_image_pyramid/reuse_buffers/640x480",
       "ids": [
         "pyramid_builders/box_image_pyramid/reuse_buffers/640x480"

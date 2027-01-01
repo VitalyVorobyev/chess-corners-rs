@@ -28,7 +28,7 @@ What you expected to happen.
 - Rust toolchain (`rustc -V` / `cargo -V`):
 - OS:
 - Crate version (`chess-corners` / `chess-corners-core`):
-- Enabled features (e.g. `image`, `rayon`, `simd`, `tracing`):
+- Enabled features (e.g. `image`, `rayon`, `tracing`):
 
 **Additional context**
 Any extra information, logs, or screenshots that might help.

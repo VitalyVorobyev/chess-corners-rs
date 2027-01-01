@@ -232,11 +232,9 @@ has the stage times of each configuration.
 **Feature flags:**
 
 - The default build is the one to start from: the compiler vectorizes the
-  ChESS response on stable Rust.
+  ChESS response.
 - `rayon` pays off on large images. On small ones the threads can cost more
   than they save.
-- `simd` needs nightly Rust and is not a general speedup: on Apple Silicon a
-  frame takes about 10% longer with it. Measure it on your target first.
 
 The test `crates/chess-corners/tests/level_contract.rs` bounds recall,
 RMS subpixel error and false corners on boards with exactly known
@@ -334,9 +332,9 @@ cargo bench -p chess-corners        --bench levels
 cargo bench -p chess-corners-core   --bench refiners
 cargo bench -p chess-corners-core   --bench chess_response
 
-# Same benches under SIMD + rayon
-cargo bench -p chess-corners        --bench chess_pipeline --features rayon,simd
-cargo bench -p chess-corners-core   --bench chess_response --features rayon,simd
+# The same with threads
+cargo bench -p chess-corners        --bench chess_pipeline --features rayon
+cargo bench -p chess-corners-core   --bench chess_response --features rayon
 
 # Save a baseline before optimizing, then re-run with --baseline <name>
 cargo bench --workspace -- --save-baseline before

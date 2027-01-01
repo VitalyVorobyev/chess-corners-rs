@@ -20,7 +20,7 @@ refinement), and the corner descriptor.
 The core ChESS code lives under
 `crates/chess-corners-core/src/detect/chess/` and the descriptor code
 under `crates/chess-corners-core/src/orientation/`.
-Feature flags (`rayon`, `simd`, `tracing`) only affect
+Feature flags (`rayon`, `tracing`) only affect
 performance and observability, not the numerical output.
 
 ---
@@ -98,20 +98,16 @@ center one pixel to the right moves all 16 samples one pixel to the
 right. `chess_response_u8` therefore walks along 16 ring rows and 5
 cross rows at once instead of gathering a ring per pixel. It sums in
 16-bit integers, which hold every sum exactly, and converts to `f32`
-only for the final expression. The compiler vectorizes these loops on
-stable Rust.
+only for the final expression. The compiler vectorizes these loops for the
+target. With the `rayon` feature, images large enough to be worth it are
+split across threads by rows.
 
-- With the `rayon` feature, images large enough to be worth it are split
-  across threads by rows.
-- With the `simd` feature (nightly), the row loop uses explicit
-  `std::simd` vectors instead.
-
-Regardless of the path, the function:
+The function:
 
 - respects a border margin equal to the ring radius so that all ring
   accesses are in bounds,
 - writes responses into a `ResponseMap` in row‑major order,
-- returns the same values bit for bit with every feature combination.
+- returns the same values bit for bit with and without `rayon`.
 
 ### 3.2.3 ROI support with `Roi`
 

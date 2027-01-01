@@ -63,7 +63,7 @@ facade, tests and benches use is in `chess_corners_core::internal`, which is hid
 documentation and has no compatibility promise. The facade therefore depends on one exact
 version of core.
 
-Features that did nothing are deleted: `simd` in `box-image-pyramid`, `std` in core. `par_pyramid`,
+Features that did not help are deleted: `simd`, which made frames slower, and `std` in core, which did nothing. `par_pyramid`,
 which does nothing without `rayon`, is open (`PERF-25`).
 
 ## Order of work

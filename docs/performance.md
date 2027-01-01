@@ -17,7 +17,7 @@ Rules that prevented wrong conclusions here:
 
 - Use an idle machine and alternate the two builds. A kernel can move by a few percent
   from code layout alone.
-- Name the features. `profile.sh` turns on `simd,rayon,par_pyramid`; users and wheels do not.
+- Name the features. `profile.sh` turns on `rayon,par_pyramid`; users and wheels do not.
 - Measure soft and hard edges. Synthetic step edges force the slow path of both orientation
   fits: RingFit takes 2.6 µs there and 0.73 µs on a soft corner.
 - Report a kernel gain together with the whole frame.
@@ -30,12 +30,8 @@ tables, and `scripts/gen-perf-data.sh` the data of the performance page.
 - **Accuracy blocks.** `level_contract.rs` and `determinism.rs` run in `cargo test`.
 - **Speed is reported.** `bench-gate.yml` compares Criterion medians of the pull request and
   its merge base on one runner and lists changes above 2%. It never fails a pull request. It runs
-  on nightly x86-64 only, so nothing automatic guards vectorization on Rust 1.91 or on ARM.
-- **The default ChESS kernel is gated only through `levels`.** The kernel benches run with
-  `simd`, which is a different kernel (PERF-21).
+  on stable x86-64 only, so nothing automatic guards vectorization on Rust 1.91 or on ARM.
 - Nobody measures the tail (p95).
-
-`tools/perf/baseline-metrics.json` is a snapshot for reference; the gate does not read it.
 
 ## Findings that still hold
 
@@ -47,7 +43,7 @@ tables, and `scripts/gen-perf-data.sh` the data of the performance page.
 - Keep `f32` out of the integer loops. A fused loop is as fast on NEON, but has 4 lanes
   instead of 8 on SSE2.
 
-On Apple Silicon this kernel is 1.3–1.7× faster than the nightly `simd` one. In WebAssembly it
+In WebAssembly it
 is 4× faster with `simd128`, which the npm build does not enable.
 
 **Pyramid** (`downsample_row`). The plain loop over blocks of 16 outputs is vectorized on NEON,

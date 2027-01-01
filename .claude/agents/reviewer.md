@@ -13,7 +13,7 @@ the code around it, and look for:
 
 - **Wrong results**: coordinate frames and half-pixel shifts, units that differ by
   detector, borders, odd sizes, empty images, NaN, overflow, ties, results that
-  differ with `rayon` or `simd`.
+  differ with `rayon`.
 - **Claims without proof**: re-run the numbers that carry the argument. Ask whether
   the test fails without the change, whether a bound was loosened, whether the data
   could have shown the opposite.

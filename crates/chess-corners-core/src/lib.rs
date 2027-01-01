@@ -1,4 +1,3 @@
-#![cfg_attr(feature = "simd", feature(portable_simd))]
 #![warn(missing_docs)]
 #![doc = include_str!("../README.md")]
 

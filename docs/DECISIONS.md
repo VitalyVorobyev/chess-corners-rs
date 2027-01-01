@@ -208,11 +208,13 @@ Evidence: [rotated boards](reference/refiner-accuracy.md#rotated-boards-and-imag
 
 ## Performance
 
-### Stable Rust is the baseline; `std::simd` is the only explicit SIMD
-`wide` ran at half the speed of the nightly path on NEON. `pulp` cannot express the
-pyramid's rounding shift bit for bit. Since then the plain ChESS loops vectorize by
-themselves and beat the nightly kernel on Apple Silicon, so a SIMD crate would have to
-beat those. PERF-21 decides whether the nightly kernel stays. [PERF-11, PERF-20]
+### Stable Rust only; no explicit SIMD
+The compiler vectorizes the plain ChESS loops. The nightly `std::simd` kernel had to make a `balanced()`
+frame 10% faster on most x86-64 CPUs to stay. It made it 40–49% slower on all four measured (two Intel, two
+AMD), 27% on Neoverse-V3 and 32% on M4 Pro, and lost with `target-cpu=x86-64-v3` too. It summed in 32 bits,
+which halves the lanes; with 16-bit sums it still lost by 8–15% on x86-64. Of the SIMD crates, `wide` ran at half
+the speed of that kernel on NEON, and `pulp` cannot express the pyramid's rounding shift bit for bit.
+Reopens with a kernel that beats the plain loops in whole frames on stable Rust. [PERF-11, PERF-20, PERF-21]
 
 ### The pyramid has one kernel, the 2×2 box
 `L` levels are one 2^L × 2^L area average, apart from rounding. The box does alias: a pattern at

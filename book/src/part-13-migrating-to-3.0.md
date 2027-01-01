@@ -287,7 +287,7 @@ Cargo reports an error for a feature that no longer exists. Results never depend
 
 | 2.x | 3.0 |
 |---|---|
-| `box-image-pyramid`: `simd` | delete; it did nothing |
+| `simd` | delete, and use stable Rust. The default build is faster: in a `balanced()` frame, `simd` took 1.3 to 1.5 times as long on every CPU measured |
 | `chess-corners-core`: `std` | delete; it did nothing |
 
 ---

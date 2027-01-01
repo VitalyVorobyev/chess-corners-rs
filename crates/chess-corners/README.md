@@ -127,7 +127,6 @@ See:
 
 - `image` (default): `image::GrayImage` integration, no image-format codecs
 - `rayon`: splits large images and many corners over threads
-- `simd`: explicit `std::simd` response kernels (nightly only); the ChESS response is vectorized without it
 - `par_pyramid`: with `rayon`, parallel pyramid construction for images above about 4 megapixels
 - `tracing`: structured spans
 - `cli`: build the `chess-corners` binary
@@ -142,8 +141,4 @@ on your own `image` dependency:
 image = { version = "0.25", features = ["png", "jpeg"] }
 ```
 
-The stable scalar/autovectorized build is the supported, portable
-baseline — correct and fast enough for typical use. It requires Rust
-**1.91** or newer (`rust-version` in `Cargo.toml`). The `simd` feature
-uses `std::simd` and is the only feature that needs a nightly
-toolchain; every other feature builds on stable.
+Every feature builds on stable Rust **1.91** or newer.

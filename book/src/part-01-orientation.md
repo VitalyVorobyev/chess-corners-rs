@@ -164,7 +164,6 @@ Feature flags on the `chess-corners` facade:
 |---------------|------------------------------------------------------------------------|
 | `image`       | Default. `image::GrayImage` convenience entry points, no image-format codecs. |
 | `rayon`       | Split large images and many corners over threads.                      |
-| `simd`        | Explicit `std::simd` response kernels. Nightly only; the ChESS response is vectorized without it. |
 | `par_pyramid` | With `rayon`: parallel pyramid construction above about 4 megapixels.   |
 | `tracing`     | Structured `tracing` spans for the detector pipeline.                  |
 | `cli`         | Build the `chess-corners` binary.                                      |
@@ -176,11 +175,8 @@ calls `image::open` or `ImageReader::decode`, declare the formats you
 need on your own `image` dependency, as in the snippet above.
 
 All feature combinations produce the same numerical results;
-features only affect performance and observability. The stable
-scalar/autovectorized build is the supported, portable baseline —
-correct on every target and fast enough for typical use; it needs
-Rust 1.91 or newer. `simd` swaps in explicit `std::simd` kernels and is
-the only feature that requires a nightly toolchain.
+features only affect performance and observability. All of them build on
+stable Rust 1.91 or newer.
 
 ### Python
 

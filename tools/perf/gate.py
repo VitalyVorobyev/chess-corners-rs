@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Benchmark-regression gate for chess-corners-rs (PERF-08 / PERF-09).
+"""Benchmark-regression gate for chess-corners-rs (PERF-08).
 
 This tool drives a *same-runner* comparison of a curated, low-variance subset
 of the workspace's Criterion benches and fails CI when any gated bench's median
@@ -53,16 +53,13 @@ Subcommands
 -----------
     run <baseline> [--strict]   Run the gated benches, save Criterion baseline.
     check <base> <pr>           Compare medians; exit non-zero on regression.
-    snapshot <baseline> <out>   Write a committed metrics.json reference snapshot.
 """
 
 from __future__ import annotations
 
 import argparse
-import datetime
 import json
 import os
-import platform
 import subprocess
 import sys
 from pathlib import Path
@@ -95,10 +92,7 @@ def cmd_run(args: argparse.Namespace) -> int:
 
     failures: list[str] = []
     for target in cfg["targets"]:
-        cmd = ["cargo", "bench", "-p", target["crate"]]
-        if target.get("features"):
-            cmd += ["--features", ",".join(target["features"])]
-        cmd += ["--bench", target["bench"], "--"]
+        cmd = ["cargo", "bench", "-p", target["crate"], "--bench", target["bench"], "--"]
         if target.get("filter"):
             cmd.append(target["filter"])
         cmd += [
@@ -130,8 +124,8 @@ def cmd_run(args: argparse.Namespace) -> int:
 # --------------------------------------------------------------------------- #
 # shared: read critcmp --export JSON
 # --------------------------------------------------------------------------- #
-def critcmp_export(baseline: str) -> dict[str, dict]:
-    """Return {full_id: {median_ns, throughput}} for a saved Criterion baseline."""
+def critcmp_export(baseline: str) -> dict[str, float]:
+    """Return {full_id: median in ns} for a saved Criterion baseline."""
     proc = subprocess.run(
         ["critcmp", "--export", baseline],
         check=True,
@@ -139,15 +133,12 @@ def critcmp_export(baseline: str) -> dict[str, dict]:
         text=True,
     )
     data = json.loads(proc.stdout)
-    out: dict[str, dict] = {}
+    out: dict[str, float] = {}
     # `benchmarks` is a JSON object keyed by full name; iterate its values.
     for bench in data.get("benchmarks", {}).values():
         meta = bench["criterion_benchmark_v1"]
         est = bench["criterion_estimates_v1"]
-        out[meta["full_id"]] = {
-            "median_ns": est["median"]["point_estimate"],
-            "throughput": meta.get("throughput"),
-        }
+        out[meta["full_id"]] = est["median"]["point_estimate"]
     return out
 
 
@@ -193,12 +184,12 @@ def cmd_check(args: argparse.Namespace) -> int:
         if p is None:
             rows.append(f"  SKIP  {bid}: absent from PR (bench renamed/removed?)")
             continue
-        delta = p["median_ns"] / b["median_ns"] - 1.0
+        delta = p / b - 1.0
         compared += 1
         tag = "FAIL" if delta * 100.0 > threshold else "ok  "
         rows.append(
-            f"  {tag}  {bid}: base {b['median_ns'] / 1e3:9.2f} us  "
-            f"pr {p['median_ns'] / 1e3:9.2f} us  delta {delta * 100.0:+6.2f}%"
+            f"  {tag}  {bid}: base {b / 1e3:9.2f} us  "
+            f"pr {p / 1e3:9.2f} us  delta {delta * 100.0:+6.2f}%"
         )
         if delta * 100.0 > threshold:
             regressions.append((bid, delta * 100.0))
@@ -223,103 +214,6 @@ def cmd_check(args: argparse.Namespace) -> int:
 
 
 # --------------------------------------------------------------------------- #
-# snapshot
-# --------------------------------------------------------------------------- #
-def _throughput_summary(median_ns: float, throughput: dict | None) -> dict | None:
-    if not throughput:
-        return None
-    for kind in ("Elements", "Bytes"):
-        count = throughput.get(kind)
-        if count:
-            per_s = count / (median_ns * 1e-9)
-            unit = "elem/s" if kind == "Elements" else "bytes/s"
-            return {"kind": kind.lower(), "count": count, "per_second": round(per_s, 1), "unit": unit}
-    return None
-
-
-def cmd_snapshot(args: argparse.Namespace) -> int:
-    cfg = load_config(args.config)
-    data = critcmp_export(args.baseline)
-    ids = expected_ids(cfg)
-
-    benches = []
-    missing = []
-    for bid in ids:
-        rec = data.get(bid)
-        if rec is None:
-            missing.append(bid)
-            continue
-        benches.append(
-            {
-                "id": bid,
-                "median_ns": round(rec["median_ns"], 1),
-                "throughput": _throughput_summary(rec["median_ns"], rec["throughput"]),
-            }
-        )
-    if missing:
-        raise SystemExit(
-            "error: baseline '%s' is missing gated ids: %s\n"
-            "Run `gate.py run %s` first." % (args.baseline, ", ".join(missing), args.baseline)
-        )
-
-    def _git(*cmd: str) -> str:
-        try:
-            return subprocess.run(
-                ["git", *cmd], check=True, capture_output=True, text=True
-            ).stdout.strip()
-        except Exception:  # noqa: BLE001 - metadata only, never fatal
-            return "unknown"
-
-    snapshot = {
-        "note": (
-            "Machine-stamped reference snapshot of the gated bench medians. The "
-            "LIVE regression gate (bench-gate.yml) does NOT read this file -- it "
-            "compares the PR head against its own merge-base on one runner. This "
-            "file is for human tracking and may feed the perf page (SITE-04). It "
-            "is distinct from .github/pages/performance/data.json."
-        ),
-        "generated_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
-        "git_sha": _git("rev-parse", "--short", "HEAD"),
-        "toolchain": cfg.get("toolchain", "nightly"),
-        "features": sorted({f for t in cfg["targets"] for f in t.get("features", [])}),
-        "threshold_pct": cfg.get("threshold_pct", 2.0),
-        "host": {
-            "cpu": _host_cpu(),
-            "os": f"{platform.system()} {platform.release()}",
-            "rustc": _rustc_version(),
-        },
-        "benches": benches,
-    }
-    out = Path(args.out)
-    out.write_text(json.dumps(snapshot, indent=2) + "\n", encoding="utf-8")
-    print(f"wrote {len(benches)} bench medians to {out}")
-    return 0
-
-
-def _host_cpu() -> str:
-    try:
-        if sys.platform == "darwin":
-            return subprocess.run(
-                ["sysctl", "-n", "machdep.cpu.brand_string"],
-                check=True,
-                capture_output=True,
-                text=True,
-            ).stdout.strip()
-    except Exception:  # noqa: BLE001
-        pass
-    return platform.processor() or platform.machine() or "unknown"
-
-
-def _rustc_version() -> str:
-    try:
-        return subprocess.run(
-            ["rustc", "--version"], check=True, capture_output=True, text=True
-        ).stdout.strip()
-    except Exception:  # noqa: BLE001
-        return "unknown"
-
-
-# --------------------------------------------------------------------------- #
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG, help="path to gated-benches.json")
@@ -334,11 +228,6 @@ def main() -> int:
     p_check.add_argument("base")
     p_check.add_argument("pr")
     p_check.set_defaults(func=cmd_check)
-
-    p_snap = sub.add_parser("snapshot", help="write a committed metrics.json snapshot")
-    p_snap.add_argument("baseline")
-    p_snap.add_argument("out")
-    p_snap.set_defaults(func=cmd_snapshot)
 
     args = parser.parse_args()
     return args.func(args)

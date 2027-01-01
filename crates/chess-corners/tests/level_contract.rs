@@ -6,7 +6,7 @@
 //!
 //! The bounds are this test's own measured values plus the margin stated at
 //! each constant, wide enough for numerically different but equivalent code
-//! (SIMD, `rayon`) and too narrow for a loss of accuracy. To see the measured
+//! (another vector width, `rayon`) and too narrow for a loss of accuracy. To see the measured
 //! values, run with `-- --nocapture`. `examples/levels_report.rs` measures the
 //! same configurations on a finer matrix, with their run times.
 

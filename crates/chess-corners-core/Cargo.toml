@@ -19,7 +19,6 @@ path = "src/lib.rs"
 [features]
 default = []
 rayon = ["dep:rayon"]
-simd = []
 tracing = ["dep:tracing"]
 # Opt-in: derive `schemars::JsonSchema` for the serde-serializable config
 # types so a JSON Schema of the detector config can be generated.
