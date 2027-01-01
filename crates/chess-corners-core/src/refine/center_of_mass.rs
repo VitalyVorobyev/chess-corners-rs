@@ -4,7 +4,7 @@
 //! response map (not the image intensity patch); cheapest of the
 //! built-in refiners.
 
-use super::{CornerRefiner, RefineContext, RefineResult, RefineStatus};
+use super::{CornerRefiner, RefineContext, RefineResult, RefineStatus, Refiner};
 
 /// Half-width of the centroid window, in pixels of the response map.
 const RADIUS: i32 = 2;
@@ -67,6 +67,14 @@ impl CornerRefiner for CenterOfMassRefiner {
             // take a centroid of, so the seed cannot be refined.
             RefineResult::unmoved(seed_xy, 0.0, RefineStatus::IllConditioned)
         }
+    }
+
+    fn fork(&self) -> Refiner {
+        Refiner::CenterOfMass(Self)
+    }
+
+    fn cost_ns(&self) -> u32 {
+        20
     }
 }
 

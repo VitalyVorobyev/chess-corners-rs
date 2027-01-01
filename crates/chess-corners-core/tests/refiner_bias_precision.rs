@@ -26,10 +26,10 @@
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
-use chess_corners_core::{
-    chess_response_u8, CenterOfMassRefiner, CornerRefiner, ImageView, RefineContext, RefineResult,
-    RefineStatus, SaddlePointRefiner,
+use chess_corners_core::internal::{
+    CenterOfMassRefiner, CornerRefiner, RefineContext, RefineResult, RefineStatus,
 };
+use chess_corners_core::{chess_response_u8, ImageView, SaddlePointRefiner};
 use chess_corners_testutil::{
     aa_chessboard, add_gaussian_noise, add_signal_dependent_noise, area_chessboard, gaussian_blur,
     optical_chessboard, Lattice,

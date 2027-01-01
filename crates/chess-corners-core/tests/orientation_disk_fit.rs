@@ -1,9 +1,8 @@
 //! Accuracy of [`OrientationMethod::DiskFit`] on rendered boards with known
 //! axes, through the public API.
 
-use chess_corners_core::{
-    describe_corners, fit_axes_at_point, Corner, ImageView, OrientationMethod,
-};
+use chess_corners_core::internal::fit_axes_at_point;
+use chess_corners_core::{describe_corners, Corner, ImageView, OrientationMethod};
 use chess_corners_testutil::{add_gaussian_noise, line_delta, optical_chessboard, Lattice};
 
 const SIZE: usize = 121;
@@ -208,10 +207,11 @@ fn axes_do_not_depend_on_the_other_corners() {
         .map(|(i, (x, y))| Corner::new(x, y, 1000.0 - i as f32))
         .collect();
     assert!(corners.len() > 100);
+    let image = ImageView::from_u8_slice(SIZE, SIZE, &img).expect("view dims match buffer");
     for method in [OrientationMethod::RingFit, OrientationMethod::DiskFit] {
-        let all = describe_corners(&img, SIZE, SIZE, corners.clone(), Some(method));
+        let all = describe_corners(image, corners.clone(), Some(method));
         for (corner, together) in corners.iter().zip(&all) {
-            let alone = describe_corners(&img, SIZE, SIZE, vec![corner.clone()], Some(method));
+            let alone = describe_corners(image, vec![corner.clone()], Some(method));
             let angles = |d: &chess_corners_core::CornerDescriptor| {
                 d.axes.unwrap().map(|a| a.angle.to_bits())
             };

@@ -9,22 +9,27 @@ every call marshals straight through to the C ABI, so the two layers
 cannot drift.
 
 This crate is not published to crates.io — it ships to C/C++ consumers
-via CMake / vcpkg / pkg-config, not `cargo add`.
+via CMake or pkg-config, not `cargo add`.
 
 ## Install
 
-**CMake (`find_package`):**
+**CMake**, from a git tag; it needs `cargo` and CMake 3.20 or newer:
 
 ```cmake
-find_package(chess-corners CONFIG REQUIRED)
+include(FetchContent)
+FetchContent_Declare(chess-corners
+  GIT_REPOSITORY https://github.com/VitalyVorobyev/chess-corners-rs
+  GIT_TAG v3.0.0
+  SOURCE_SUBDIR crates/chess-corners-capi)
+FetchContent_MakeAvailable(chess-corners)
 
 add_executable(detect detect.cpp)
 target_compile_features(detect PRIVATE cxx_std_17)
 target_link_libraries(detect PRIVATE chess-corners::chess-corners)
 ```
 
-**vcpkg:** an overlay port under [`ports/`](../../ports) integrates the
-library into vcpkg-based projects (`--overlay-ports`).
+An installed copy is found with `find_package(chess-corners CONFIG REQUIRED)`;
+[book §10.2](../../book/src/part-10-cpp-bindings.md#102-installing) says how to install one.
 
 **pkg-config:** for non-CMake build systems, a `chess-corners` module is
 installed alongside the library:

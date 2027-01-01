@@ -1,8 +1,7 @@
 //! Seed generation for the ring fit: 2nd-harmonic estimate, and the
 //! deterministic seed grid with its models on the detector's ring.
 
-use super::TANH_BETA;
-use crate::detect::chess::ring::RING;
+use super::{RingTrig, RING_TRIG, TANH_BETA};
 use core::f32::consts::PI;
 use std::sync::OnceLock;
 
@@ -39,13 +38,13 @@ static SEED_MODELS: OnceLock<Vec<SeedModel>> = OnceLock::new();
 /// 2nd-harmonic estimate: returns `(theta_seed, magnitude)` where
 /// `theta_seed` is a sector-midpoint direction (mod π) and magnitude
 /// is a non-negative estimate of the A parameter amplitude.
-pub(super) fn second_harmonic(samples: &[f32; 16], ring_phi: &[f32; 16], mean: f32) -> (f32, f32) {
+pub(super) fn second_harmonic(samples: &[f32; 16], mean: f32) -> (f32, f32) {
     let mut c2 = 0.0f32;
     let mut s2 = 0.0f32;
     for i in 0..16 {
         let v = samples[i] - mean;
-        c2 += v * (2.0 * ring_phi[i]).cos();
-        s2 += v * (2.0 * ring_phi[i]).sin();
+        c2 += v * RING_TRIG.cos2[i];
+        s2 += v * RING_TRIG.sin2[i];
     }
     let mut theta = 0.5 * s2.atan2(c2);
     if !theta.is_finite() {
@@ -117,16 +116,10 @@ pub(super) fn seed_models() -> &'static [SeedModel] {
 }
 
 fn build_seed_models() -> Vec<SeedModel> {
-    // Not `ring_angles`: an optimized build rounds one of these otherwise, which
-    // would change the seeds and with them the fits.
-    let phi = RING.map(|(dx, dy)| (dy as f32).atan2(dx as f32));
-    let mut sphi = [0.0f32; 16];
-    let mut cphi = [0.0f32; 16];
-    for i in 0..16 {
-        let (s, c) = phi[i].sin_cos();
-        sphi[i] = s;
-        cphi[i] = c;
-    }
+    let RingTrig { mut sin, cos, .. } = RING_TRIG;
+    // The `f32` nearest to π as the angle of the sample `(−5, 0)`, where
+    // `RING_TRIG` has its neighbour.
+    sin[12] = -8.742278e-8;
 
     let mut h = [[0.0f32; 16]; ROBUST_GRID_STEPS];
     let step = ROBUST_GRID_STEP_DEG.to_radians();
@@ -134,7 +127,7 @@ fn build_seed_models() -> Vec<SeedModel> {
         let theta = ai as f32 * step;
         let (s_t, c_t) = theta.sin_cos();
         for i in 0..16 {
-            let s = sphi[i] * c_t - cphi[i] * s_t;
+            let s = sin[i] * c_t - cos[i] * s_t;
             row[i] = (TANH_BETA * s).tanh();
         }
     }

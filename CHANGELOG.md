@@ -19,8 +19,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   crate, the facade and every binding. Use `thorough()`; on evenly blurred ChArUco boards without white
   insets nothing equals it. [Migration](book/src/part-13-migrating-to-3.0.md#132-the-radon-detector).
 - What 2.2 and 2.3 deprecated: the `chess_multiscale` presets, the stand-alone upscaling functions and the
-  `chess_response` maps; and the core trait `DenseDetector`, whose methods are now on `ChessDetector`.
+  `chess_response` maps; and the core trait `DenseDetector`.
   [Migration](book/src/part-13-migrating-to-3.0.md#135-other-functions).
+
+- From `chess-corners-core`, everything but one function per stage (`chess_response_u8`, `find_corners`,
+  `describe_corners`) and its types; from `box-image-pyramid`, `ImageBuffer` and the fields of `ImageView`,
+  now methods. [Migration](book/src/part-13-migrating-to-3.0.md#137-chess-corners-core-and-box-image-pyramid).
+- The features `par_pyramid` (`rayon` now does what both did), `simd` of `box-image-pyramid` and `std` of
+  `chess-corners-core`. [Migration](book/src/part-13-migrating-to-3.0.md#138-cargo-features).
+- The vcpkg port. CMake can build the library from a git tag
+  ([book](book/src/part-10-cpp-bindings.md#102-installing)).
 
 ### Changed
 

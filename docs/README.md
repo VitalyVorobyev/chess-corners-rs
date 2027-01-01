@@ -11,7 +11,7 @@ the rustdoc, the README and the CHANGELOG. The rules for changes are in
 | Why is it like this? Has this idea been tried? | [`DECISIONS.md`](DECISIONS.md) |
 | Where does each stage live, and in which pixel frame does it work? | [`architecture.md`](architecture.md) |
 | How do I measure speed, and what is already known? | [`performance.md`](performance.md) |
-| How do I release, or change the site or the vcpkg port? | [`releasing.md`](releasing.md) |
+| How do I release, or change the site? | [`releasing.md`](releasing.md) |
 | What are the measurements behind a decision? | [`reference/`](reference/) |
 
 A closed task leaves `BACKLOG.md`. If its result binds future work, write it to

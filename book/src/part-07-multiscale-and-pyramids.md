@@ -27,40 +27,12 @@ pyramid of your own, add `box-image-pyramid` as a dependency.
 The builder is intentionally narrow: no color, no arbitrary scaling;
 just fixed 2x downsampling on `u8` grayscale images.
 
-### 7.1.1 Image views and buffers
+### 7.1.1 Image views
 
-Two basic types represent images:
-
-- `ImageView<'a>` – a borrowed view:
-
-  ```rust
-  pub struct ImageView<'a> {
-      pub data: &'a [u8],
-      pub width: usize,
-      pub height: usize,
-  }
-  ```
-
-  - `ImageView::new(width, height, data)` validates that
-    `width * height == data.len()` and returns a view on success.
-
-- `ImageBuffer` – an owned buffer:
-
-  ```rust
-  pub struct ImageBuffer {
-      pub width: usize,
-      pub height: usize,
-      pub data: Vec<u8>,
-  }
-  ```
-
-  It is used as backing storage for pyramid levels and exposes
-  `as_view()` to obtain an `ImageView<'_>`.
-
-These types keep the pyramid crate decoupled from any particular image
-crate. When you call `Detector::detect` on an `image::GrayImage`, the
-`chess-corners` facade converts from `image::GrayImage` to the
-raw-slice pyramid API internally.
+`ImageView::new(width, height, data)` borrows a row-major `&[u8]` and returns
+`None` unless `width * height == data.len()`. `width()`, `height()` and `data()`
+read it back. This keeps the pyramid crate decoupled from any particular image
+crate.
 
 ### 7.1.2 Pyramid structures and parameters
 
@@ -109,14 +81,8 @@ The default is `num_levels = 1`, `min_size = 128`: no downsampling.
 
 ### 7.1.3 Reusable buffers
 
-To avoid frequent allocations, `PyramidBuffers` holds the owned
-buffers for non‑base levels:
-
-```rust
-pub struct PyramidBuffers {
-    levels: Vec<ImageBuffer>,
-}
-```
+To avoid frequent allocations, `PyramidBuffers` holds the pixels of all
+levels except the base image.
 
 Typical usage:
 
@@ -161,10 +127,10 @@ The downsampling kernel is a simple 2×2 **box filter**:
 
 - for each output pixel, average the corresponding 2×2 block in the
   source image (with a small rounding tweak to keep values in 0–255),
-- write the result into the next level’s `ImageBuffer`.
+- write the result into the next level’s buffer.
 
 The kernel is one plain loop that the compiler vectorizes, on stable Rust
-too. With the features `par_pyramid` and `rayon` together, a level of a
+too. With the feature `rayon`, a level of a
 million pixels or more is split over threads. Below that, threads range from
 about 13% faster to several times slower, depending on the machine. The
 result is the same bit for bit.
@@ -199,7 +165,7 @@ On each `detect` / `detect_u8` call with `SearchScale::Half`
      away, with the margin that the suppression window and the refiner's patch need at
      its edge. A larger window costs more and may pick up a neighbouring corner; a
      smaller one misses the corner if the seed is off.
-   - `ChessDetector::compute_response_patch` computes the response inside the window.
+   - The response is computed inside the window only.
      Its rings read pixels beyond the window, so only the suppression and the refiner
      need the margin. Along the image border the margin is the same as for a full frame.
    - The peaks are detected and localized as in a full frame, with the image refiner

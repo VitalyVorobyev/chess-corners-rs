@@ -10,9 +10,8 @@ This crate is the public Rust API:
 - optional `image::GrayImage` helpers
 - optional CLI binary
 
-`chess-corners-core` and `box-image-pyramid` remain available as
-lower-level sharp tools, but `chess-corners` is the intended
-compatibility boundary.
+`chess-corners-core` has the same detector as one function per stage,
+without presets and multiscale search.
 
 ## Quick start
 
@@ -127,9 +126,8 @@ See:
 ## Feature flags
 
 - `image` (default): `image::GrayImage` integration, no image-format codecs
-- `rayon`: parallel response/refinement
+- `rayon`: splits large images and many corners over threads
 - `simd`: explicit `std::simd` response kernels (nightly only); the ChESS response is vectorized without it
-- `par_pyramid`: with `rayon`, parallel pyramid construction for images above about 4 megapixels
 - `tracing`: structured spans
 - `cli`: build the `chess-corners` binary
 

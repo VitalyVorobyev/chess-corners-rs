@@ -16,7 +16,6 @@ a standalone crate because the pyramid builder is generally useful on its own.
 ## What It Provides
 
 - `ImageView<'a>`: a borrowed grayscale image view over `&[u8]`
-- `ImageBuffer`: an owned grayscale buffer
 - `PyramidParams`: number of levels and minimum level size
 - `PyramidBuffers`: reusable storage for successive pyramid builds
 - `build_pyramid(...)`: build a top-down pyramid where each level is half the
@@ -74,10 +73,10 @@ let mut buffers = PyramidBuffers::with_capacity(params.num_levels);
 let pyramid = build_pyramid(base, &params, &mut buffers);
 
 assert_eq!(pyramid.levels.len(), 4);
-assert_eq!(pyramid.levels[0].img.width, 640);
-assert_eq!(pyramid.levels[1].img.width, 320);
-assert_eq!(pyramid.levels[2].img.width, 160);
-assert_eq!(pyramid.levels[3].img.width, 80);
+assert_eq!(pyramid.levels[0].img.width(), 640);
+assert_eq!(pyramid.levels[1].img.width(), 320);
+assert_eq!(pyramid.levels[2].img.width(), 160);
+assert_eq!(pyramid.levels[3].img.width(), 80);
 ```
 
 When processing a stream of frames, keep one `PyramidBuffers` around and reuse it.
@@ -86,10 +85,9 @@ sizes do not allocate either.
 
 ## Feature Flags
 
-- `rayon` and `par_pyramid` together: compute levels of a million pixels or more in
-  parallel. Only images above about 4 megapixels have such a level
+- `rayon`: computes levels of a million pixels or more in parallel. Only images
+  above about 4 megapixels have such a level
 - `tracing`: emits tracing spans around pyramid construction
-- `simd`: no effect; will be removed in 3.0
 
 The default build is one plain loop that the compiler vectorizes, on stable Rust.
 All features give the same result.

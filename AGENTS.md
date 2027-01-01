@@ -51,7 +51,7 @@ Invariants:
 - No heap allocation per corner. Buffers live in the detector and are reused.
 - Coordinates are pixels of the original input image, with integer values at pixel
   centres. Add 0.5 to draw on a canvas or in SVG.
-- `CornerRefiner` is sealed. A new refiner is a variant in core.
+- `CornerRefiner` is internal to core. A new refiner is a variant there.
 - Hot loops reject with `Option` or a status enum; they do not panic or allocate.
 - The default build works on stable Rust (`rust-version` in `Cargo.toml`). The
   `simd` feature needs nightly.

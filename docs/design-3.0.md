@@ -1,6 +1,6 @@
 # Design of 3.0
 
-The config and the corner are implemented; the cleanup of core is not. 3.0 adds no
+Everything here is implemented. 3.0 adds no
 features. It makes the library smaller and makes wrong configurations impossible to write.
 
 ## The config
@@ -57,13 +57,14 @@ to be as accurate as `DiskFit` within 5% of the time of a `balanced()` frame.
 
 ## Core
 
-`chess-corners-core` exports parts that only the facade needs. They become private or
-`#[doc(hidden)]`: `FrameMap`, `RefineContext`, the localizer
-`CenterOfMassRefiner`, the response-patch functions and the methods that count
-rejected candidates. What stays public is one way in: parameters, an image view, a
-detector, corners. Neither downstream project depends on core directly.
+`chess-corners-core` has one way in for a program that wants the detector without the facade:
+`chess_response_u8`, `find_corners`, `describe_corners` and their types. Everything else that the
+facade, tests and benches use is in `chess_corners_core::internal`, which is hidden from the
+documentation and has no compatibility promise. The facade therefore depends on one exact
+version of core.
 
-Features that do nothing are deleted: `simd` in `box-image-pyramid`, `std` in core.
+Features that did nothing are deleted: `simd` in `box-image-pyramid`, `std` in core, and
+`par_pyramid`, which needed `rayon` and is now part of it.
 
 ## Order of work
 
@@ -71,7 +72,7 @@ Features that do nothing are deleted: `simd` in `box-image-pyramid`, `std` in co
 2. The Radon detector, and everything deprecated before the config settings. Done.
 3. The config, in core, facade and bindings together, with the JSON schema and the C
    header. All of 3.0 shares `cc_abi_version` 11. Done.
-4. Core: the exports that only the facade needs, and the features that do nothing.
+4. Core: the exports that only the facade needs, and the features that do nothing. Done.
    [Part XIII](../book/src/part-13-migrating-to-3.0.md) of the book lists every removed item.
 5. calib-targets-rs and calibration-rs build against a release candidate before the
    release. Both offer the covariance as an option today and have to drop it first.

@@ -8,10 +8,11 @@
 //! resulting per-refiner numbers are directly comparable. Throughput
 //! is reported in seeds/second.
 
-use chess_corners_core::{
-    chess_response_u8, detect_corners_from_response, CenterOfMassRefiner, CornerRefiner, ImageView,
-    RefineContext, Refiner, ResponseMap, SaddlePointRefiner,
+use chess_corners_core::internal::{
+    localize_peaks, search_peaks, CenterOfMassRefiner, CornerRefiner, FrameMap, RefineContext,
+    Refiner,
 };
+use chess_corners_core::{chess_response_u8, ImageView, ResponseMap, SaddlePointRefiner};
 use chess_corners_testutil::aa_chessboard;
 use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion, Throughput};
 use std::hint::black_box;
@@ -33,8 +34,11 @@ fn build_scene(side: usize, cell: usize) -> Scene {
         230,
     );
     let resp = chess_response_u8(&img, side, side);
-    // Use the existing default detector to harvest a stable seed list.
-    let corners = detect_corners_from_response(&resp, 0.0);
+    let view = ImageView::from_u8_slice(side, side, &img).expect("view dims match buffer");
+    // Every peak, before near-duplicates are merged.
+    let com = &mut CenterOfMassRefiner;
+    let (peaks, _) = search_peaks(&resp, 0.0, com.radius());
+    let corners = localize_peaks(peaks, &resp, view, FrameMap::IDENTITY, com, None);
     let seeds: Vec<[f32; 2]> = corners.iter().map(|c| [c.x.round(), c.y.round()]).collect();
     Scene {
         img,

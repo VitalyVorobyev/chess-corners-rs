@@ -14,10 +14,10 @@
 
 use std::time::Instant;
 
-use chess_corners_core::{
-    CenterOfMassRefiner, CornerRefiner, ImageView, RefineContext, RefineStatus, ResponseMap,
-    SaddlePointRefiner,
+use chess_corners_core::internal::{
+    CenterOfMassRefiner, CornerRefiner, RefineContext, RefineStatus,
 };
+use chess_corners_core::{ImageView, ResponseMap, SaddlePointRefiner};
 
 /// Sink for the two per-refiner measurements a driver records: one accuracy
 /// sample per subpixel offset (`None` when the refiner rejected the seed) and

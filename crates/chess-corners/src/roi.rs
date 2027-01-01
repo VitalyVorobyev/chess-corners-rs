@@ -7,11 +7,12 @@
 
 use core::ops::Range;
 
-use chess_corners_core::{
-    CenterOfMassRefiner, ChessDetector, CornerRefiner, Roi, SaddlePointRefiner,
+use chess_corners_core::internal::{
+    CenterOfMassRefiner, CornerRefiner, MERGE_RADIUS, NMS_RADIUS, RING_RADIUS,
 };
+use chess_corners_core::{Roi, SaddlePointRefiner};
 
-use crate::multiscale::{has_half_level, MERGE_RADIUS, MIN_SEARCH, SEED_RADIUS};
+use crate::multiscale::{has_half_level, MIN_SEARCH, SEED_RADIUS};
 use crate::{DetectorConfig, ImageRefiner};
 
 /// Where detection inside an ROI runs and which corners it keeps, in pixels
@@ -73,7 +74,7 @@ impl RoiCrop {
 fn margin(cfg: &DetectorConfig, half_level: bool) -> usize {
     // The detector's reach around a peak and its own localizer's radius, in
     // working pixels.
-    let detector = f64::from(ChessDetector::ROI_BORDER + ChessDetector::RING_RADIUS);
+    let detector = (NMS_RADIUS + RING_RADIUS) as f64;
     let localizer = f64::from(CenterOfMassRefiner.radius());
     // The image refiner's patch and largest move, in input pixels.
     let (refiner, max_offset) = match cfg.refiner {

@@ -12,7 +12,7 @@
 //! saddle lands on the window centre, where the window is point-symmetric
 //! about the corner and the pull vanishes.
 
-use super::{CornerRefiner, RefineContext, RefineResult, RefineStatus};
+use super::{CornerRefiner, RefineContext, RefineResult, RefineStatus, Refiner};
 use crate::imageview::ImageView;
 
 /// Most re-centring steps per corner after the integer-grid fit.
@@ -33,12 +33,11 @@ const MIN_GAIN_DET: f32 = 0.05;
 /// negative of this.
 const DET_MARGIN: f32 = 1e-3;
 
-/// Saddle-point quadratic-surface subpixel refiner.
+/// Places corners at the saddle point of the image; an option of
+/// [`find_corners`](crate::find_corners).
 ///
-/// Fits a 2nd-order surface to the image patch and locates the saddle
-/// (the unique stationary point where the Hessian is indefinite). The
-/// refiner requires the image intensity patch (passed via
-/// [`RefineContext::image`]); it ignores the response map.
+/// It fits a 2nd-order surface to the image patch around a corner and locates
+/// the saddle, the unique stationary point where the Hessian is indefinite.
 ///
 /// The first fit samples the integer pixel grid around the rounded seed
 /// and decides acceptance: its Hessian must be that of a clear saddle, which
@@ -69,10 +68,10 @@ const DET_MARGIN: f32 = 1e-3;
 /// bilinear blend of the fits on the four surrounding integer-centred
 /// patches. Those fits use one operator that depends only on the radius and
 /// is built at construction; a corner needs four to six of them. Refining a
-/// corner allocates nothing.
+/// corner allocates nothing, so keep the refiner for the next image.
 ///
-/// A `radius < 1` patch cannot determine a quadratic; such a refiner
-/// reports [`RefineStatus::IllConditioned`] for every in-bounds seed.
+/// A `radius < 1` patch cannot determine a quadratic; such a refiner rejects
+/// every corner.
 #[derive(Debug)]
 pub struct SaddlePointRefiner {
     radius: i32,
@@ -105,16 +104,6 @@ impl SaddlePointRefiner {
             patch: patch_buffer(radius),
         }
     }
-
-    /// The same configuration with fresh scratch; shares nothing mutable,
-    /// and copies the fit operator rather than rebuilding it.
-    pub(crate) fn fork(&self) -> Self {
-        Self {
-            radius: self.radius,
-            fit_op: self.fit_op.clone(),
-            patch: patch_buffer(self.radius),
-        }
-    }
 }
 
 /// Room for one `(2·radius+1)²` patch.
@@ -123,6 +112,7 @@ fn patch_buffer(radius: i32) -> Vec<f32> {
     vec![0.0; side * side]
 }
 
+#[doc(hidden)]
 impl CornerRefiner for SaddlePointRefiner {
     #[inline]
     fn radius(&self) -> i32 {
@@ -150,6 +140,19 @@ impl CornerRefiner for SaddlePointRefiner {
             Err((score, status)) => unmoved(score, status),
         }
     }
+
+    /// Copies the fit operator rather than rebuilding it.
+    fn fork(&self) -> Refiner {
+        Refiner::SaddlePoint(Self {
+            radius: self.radius,
+            fit_op: self.fit_op.clone(),
+            patch: patch_buffer(self.radius),
+        })
+    }
+
+    fn cost_ns(&self) -> u32 {
+        210
+    }
 }
 
 /// Copy the square of half-size `radius` centred on pixel `(x, y)` into
@@ -157,8 +160,8 @@ impl CornerRefiner for SaddlePointRefiner {
 #[inline]
 fn read_patch(img: &ImageView<'_>, [x, y]: [i32; 2], radius: i32, out: &mut [f32]) {
     let side = (2 * radius + 1) as usize;
-    let x0 = (x + img.origin[0] - radius) as usize;
-    let y0 = (y + img.origin[1] - radius) as usize;
+    let x0 = (x - radius) as usize;
+    let y0 = (y - radius) as usize;
     for (row, dst) in out.chunks_exact_mut(side).enumerate() {
         let start = (y0 + row) * img.width + x0;
         for (d, &v) in dst.iter_mut().zip(&img.data[start..start + side]) {

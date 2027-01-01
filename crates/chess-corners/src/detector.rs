@@ -25,15 +25,14 @@
 //! ```
 
 use box_image_pyramid::PyramidBuffers;
-use chess_corners_core::ChessBuffers;
+use chess_corners_core::ImageView;
 
 use crate::diagnostics::{DetectionReport, SearchedResponse};
 use crate::error::image_dims;
-use crate::multiscale::{self, FrameImages};
+use crate::multiscale::{self, FrameImages, ResponseBuffers};
 use crate::roi::RoiCrop;
 use crate::upscale::upscale_bilinear;
 use crate::{ChessError, CornerDescriptor, DetectorConfig, Roi};
-use chess_corners_core::ImageView;
 
 /// High-level chessboard-corner detector.
 ///
@@ -42,7 +41,7 @@ use chess_corners_core::ImageView;
 pub struct Detector {
     cfg: DetectorConfig,
     pyramid: PyramidBuffers,
-    chess_buffers: ChessBuffers,
+    responses: ResponseBuffers,
     /// The enlarged copy of the input, when the config searches one.
     upscaled: Vec<u8>,
     /// The crop an ROI detection runs on.
@@ -61,7 +60,7 @@ impl Detector {
         Ok(Self {
             cfg,
             pyramid: PyramidBuffers::default(),
-            chess_buffers: ChessBuffers::default(),
+            responses: ResponseBuffers::default(),
             upscaled: Vec::new(),
             roi_pixels: Vec::new(),
         })
@@ -125,7 +124,7 @@ impl Detector {
             images.with_roi(roi),
             &self.cfg,
             &mut self.pyramid,
-            &mut self.chess_buffers,
+            &mut self.responses,
             report,
         ))
     }

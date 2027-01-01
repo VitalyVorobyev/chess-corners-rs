@@ -23,7 +23,8 @@ categories = ["science", "multimedia::images", "algorithms"]
 anyhow = "1"
 box-image-pyramid = { path = "crates/box-image-pyramid", version = "3.0.0" }
 chess-corners = { path = "crates/chess-corners", version = "3.0.0", default-features = false }
-chess-corners-core = { path = "crates/chess-corners-core", version = "3.0.0" }
+# Exact: the facade uses `chess_corners_core::internal`, which has no semver promise.
+chess-corners-core = { path = "crates/chess-corners-core", version = "=3.0.0" }
 clap = { version = "4.6", features = ["derive"] }
 criterion = "0.8"
 fast_image_resize = { version = "6", features = ["image"] }

@@ -1,11 +1,11 @@
-use chess_corners_core::{
-    chess_response_u8, chess_response_u8_patch, detect_corners_from_response,
-    detect_peaks_from_response_with_refine_radius, find_corners_u8, OrientationMethod, ResponseMap,
-    Roi,
-};
+use chess_corners_core::internal::{chess_response_u8_patch_into, search_peaks};
+use chess_corners_core::{chess_response_u8, ImageView, ResponseMap, Roi};
 
-fn idx(w: usize, x: usize, y: usize) -> usize {
-    y * w + x
+fn patch_response(img: &[u8], w: usize, h: usize, roi: Roi) -> ResponseMap {
+    let view = ImageView::from_u8_slice(w, h, img).unwrap();
+    let mut map = ResponseMap::default();
+    chess_response_u8_patch_into(view, roi, &mut map);
+    map
 }
 
 #[test]
@@ -21,47 +21,6 @@ fn response_on_uniform_image_is_zero() {
 }
 
 #[test]
-fn detect_corners_respects_threshold_and_cluster_size() {
-    let w = 21usize;
-    let h = 21usize;
-    let cx = 10usize;
-    let cy = 10usize;
-    let mut data = vec![0.0f32; w * h];
-    data[idx(w, cx, cy)] = 10.0;
-    for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
-        let x = (cx as i32 + dx) as usize;
-        let y = (cy as i32 + dy) as usize;
-        data[idx(w, x, y)] = 4.0;
-    }
-    let resp = ResponseMap::new(w, h, data);
-    let corners = detect_corners_from_response(&resp, 6.0);
-    assert_eq!(corners.len(), 1);
-
-    let c = &corners[0];
-    assert!((c.x - cx as f32).abs() < 0.2);
-    assert!((c.y - cy as f32).abs() < 0.2);
-    assert!((c.strength - 10.0).abs() < f32::EPSILON);
-}
-
-#[test]
-fn detect_corners_rejects_maps_without_margin() {
-    let resp = ResponseMap::new(8, 8, vec![1.0; 64]);
-
-    let corners = detect_corners_from_response(&resp, 0.0);
-    assert!(corners.is_empty());
-}
-
-#[test]
-fn tracing_path_reports_elapsed_times() {
-    let w = 24usize;
-    let h = 24usize;
-    let img = vec![0u8; w * h];
-
-    let corners = find_corners_u8(&img, w, h, 0.0, Some(OrientationMethod::RingFit));
-    assert!(corners.is_empty());
-}
-
-#[test]
 fn patch_response_matches_full_map_slice() {
     let img = image::GrayImage::from_fn(64, 48, |x, y| image::Luma([(x * 7 + y * 13) as u8]));
     let w = img.width() as usize;
@@ -70,7 +29,7 @@ fn patch_response_matches_full_map_slice() {
     let full = chess_response_u8(img.as_raw(), w, h);
 
     let roi = Roi::new(5, 7, 37, 29).unwrap();
-    let patch = chess_response_u8_patch(img.as_raw(), w, h, roi);
+    let patch = patch_response(img.as_raw(), w, h, roi);
 
     assert_eq!(patch.width(), roi.x1() - roi.x0());
     assert_eq!(patch.height(), roi.y1() - roi.y0());
@@ -102,7 +61,8 @@ fn patch_peaks_are_the_full_frame_peaks_inside_it() {
         let img = chess_corners_testutil::textured_image(w, h, seed);
         let margin = 2.0 + refine_radius as f32;
         let peaks = |resp: &ResponseMap, (x0, y0): (usize, usize)| -> Vec<[u32; 3]> {
-            detect_peaks_from_response_with_refine_radius(resp, 0.0, refine_radius)
+            let (peaks, _) = search_peaks(resp, 0.0, refine_radius);
+            peaks
                 .iter()
                 .map(|c| [c.x + x0 as f32, c.y + y0 as f32, c.strength].map(f32::to_bits))
                 .collect()
@@ -111,7 +71,7 @@ fn patch_peaks_are_the_full_frame_peaks_inside_it() {
         for (y0, y1) in [(0, 30), (17, 49), (50, h), (0, h)] {
             for (x0, x1) in [(0, 25), (13, 41), (30, 60), (70, w), (0, w)] {
                 let roi = Roi::new(x0, y0, x1, y1).unwrap();
-                let patch = chess_response_u8_patch(&img, w, h, roi);
+                let patch = patch_response(&img, w, h, roi);
                 // An ROI edge on the image border needs no margin of its own.
                 let inside = |v: f32, lo: usize, hi: usize, size: usize| {
                     (lo == 0 || v >= lo as f32 + margin) && (hi == size || v < hi as f32 - margin)

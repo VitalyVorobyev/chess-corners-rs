@@ -39,12 +39,40 @@ The library builds to a normal native library (shared or static) with
 a CMake package config and a pkg-config file, so you integrate it the
 same way you integrate any C/C++ dependency.
 
-**CMake (`find_package`).** Point `CMAKE_PREFIX_PATH` at the install
-prefix and link the imported target:
+Building it needs `cargo` ([rustup](https://rustup.rs)) and CMake 3.20 or newer.
+
+**From a git tag (`FetchContent`).** CMake downloads the release and builds
+it while it configures your project:
+
+```cmake
+include(FetchContent)
+FetchContent_Declare(chess-corners
+  GIT_REPOSITORY https://github.com/VitalyVorobyev/chess-corners-rs
+  GIT_TAG v3.0.0
+  SOURCE_SUBDIR crates/chess-corners-capi)
+FetchContent_MakeAvailable(chess-corners)
+```
+
+Add `set(BUILD_SHARED_LIBS ON)` before it for a shared library.
+
+**As an installed package (`find_package`).** Build and install it once:
+
+```sh
+git clone --branch v3.0.0 --depth 1 https://github.com/VitalyVorobyev/chess-corners-rs
+cmake -S chess-corners-rs/crates/chess-corners-capi -B build -DCMAKE_INSTALL_PREFIX=$HOME/chess-corners
+cmake --build build
+cmake --install build
+```
+
+Then give your project `-DCMAKE_PREFIX_PATH=$HOME/chess-corners` and write:
 
 ```cmake
 find_package(chess-corners CONFIG REQUIRED)
+```
 
+Both ways give the same target to link:
+
+```cmake
 add_executable(detect detect.cpp)
 target_compile_features(detect PRIVATE cxx_std_17)   # the C++ header is C++17
 target_link_libraries(detect PRIVATE chess-corners::chess-corners)
@@ -60,10 +88,6 @@ pkg-config module is installed alongside the library:
 ```sh
 cc detect.c $(pkg-config --cflags --libs chess-corners) -o detect
 ```
-
-**vcpkg.** An overlay port under `ports/` integrates the library into
-vcpkg-based projects. It is not in the vcpkg registry yet, so consume
-it as an overlay (`--overlay-ports`) from a vcpkg manifest.
 
 ## 10.3 Using the library from C++
 

@@ -17,7 +17,7 @@ Rules that prevented wrong conclusions here:
 
 - Use an idle machine and alternate the two builds. A kernel can move by a few percent
   from code layout alone.
-- Name the features. `profile.sh` turns on `simd,rayon,par_pyramid`; users and wheels do not.
+- Name the features. `profile.sh` turns on `simd,rayon`; users and wheels do not.
 - Measure soft and hard edges. Synthetic step edges force the slow path of both orientation
   fits: RingFit takes 2.6 µs there and 0.73 µs on a soft corner.
 - Report a kernel gain together with the whole frame.
@@ -60,7 +60,7 @@ x86-64 runner CPUs at the baseline target):
 | 1920×1080 | 33 | same | 60–124 | 1.00 |
 | 4032×3024 | 201 | 0.60 (noisy) | 388–749 | 0.69–0.82 |
 
-"With threads" is `rayon` plus `par_pyramid`, timed on three of the four x86-64 CPUs: only levels from 2²⁰ pixels are split, into jobs of
+"With threads" is `rayon`, timed on three of the four x86-64 CPUs: only levels from 2²⁰ pixels are split, into jobs of
 2¹⁶. Below that, threads range from about 13% faster to several times slower, depending on the
 machine: one job per row takes 0.86–5× the plain time at 1920×1080 and 3–20× at 640×480.
 

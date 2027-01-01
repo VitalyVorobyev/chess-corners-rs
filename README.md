@@ -49,10 +49,9 @@ chess-corners-core     low-level detector, refiners, descriptors
 box-image-pyramid      standalone u8 2× pyramid builder
 ```
 
-`chess-corners` is the compatibility boundary. `chess-corners-core`
-contains lower-level primitives for callers that need raw response maps
-or custom pipelines. `box-image-pyramid` has no chess-specific
-dependencies.
+`chess-corners` is the crate to use. `chess-corners-core` has one function per
+stage, for programs that need the detector without the facade.
+`box-image-pyramid` has no chess-specific dependencies.
 
 ## Rust Quick Start
 
@@ -213,9 +212,8 @@ names it.
 | Feature | Effect |
 |---------|--------|
 | `image` | `image::GrayImage` entry points, no image-format codecs |
-| `rayon` | Parallel response/refinement work |
+| `rayon` | Splits large images and many corners over threads |
 | `simd` | Explicit `std::simd` response kernels; nightly only. The ChESS response is vectorized without it |
-| `par_pyramid` | With `rayon`: parallel pyramid construction for images above about 4 megapixels |
 | `tracing` | Structured diagnostic spans |
 | `cli` | Builds the `chess-corners` binary |
 

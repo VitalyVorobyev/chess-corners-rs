@@ -15,7 +15,7 @@ contributing new datasets, is a good way to validate improvements.
 The benchmark fixture in [Part IX §9.1](part-09-benchmarks.md#91-the-benchmark-fixture)
 has its own knobs and regression gates.
 
-**Algorithms.** The refiner trait `CornerRefiner` is sealed, so a new refiner or
+**Algorithms.** A new refiner or
 orientation method is added inside `chess-corners-core`, as a pull request.
 Compare it with the shipped ones using
 `crates/chess-corners/examples/bench_sweep.rs` (refiners) or `levels_report.rs`

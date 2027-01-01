@@ -54,10 +54,12 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use chess_corners::{DetectorConfig, ImageRefiner, OrientationMethod, SaddlePoint};
+use chess_corners_core::internal::{
+    localize_peaks, merge_corners, search_peaks, CenterOfMassRefiner, CornerRefiner, FrameMap,
+    Refiner, MERGE_RADIUS,
+};
 use chess_corners_core::{
-    chess_response_u8, describe_corners, detect_peaks_from_response_with_refine_radius,
-    merge_corners_simple, refine_corners_on_image, CenterOfMassRefiner, CornerDescriptor,
-    CornerRefiner, ImageView, Refiner, SaddlePointRefiner,
+    chess_response_u8, describe_corners, CornerDescriptor, ImageView, SaddlePointRefiner,
 };
 use image::{imageops::FilterType, ImageReader, Rgb, RgbImage};
 use serde_json::json;
@@ -76,9 +78,6 @@ const ORIENTATIONS: [&str; 3] = ["ring_fit", "disk_fit", "off"];
 
 /// The config whose corners the overlay shows.
 const OVERLAY_ID: &str = "center_of_mass__ring_fit";
-
-/// Corners closer than this are merged, as the facade does, px.
-const MERGE_RADIUS: f32 = 3.0;
 
 /// Previews wider than this are downscaled for the committed PNG; the
 /// detector still runs on the full-resolution image.
@@ -215,32 +214,23 @@ fn measure(
     // Canonical artifacts threaded between stages and used for the final
     // descriptor count / overlay.
     let resp = chess_response_u8(data, w, h);
-    let peaks = detect_peaks_from_response_with_refine_radius(&resp, threshold, refine_border);
-    let refined = refine_corners_on_image(peaks.clone(), Some(view), Some(&resp), &mut refiner);
-    let mut refined_for_merge = refined.clone();
-    let merged = merge_corners_simple(&mut refined_for_merge, MERGE_RADIUS);
-    let descriptors = describe_corners(data, w, h, merged.clone(), method);
+    let (peaks, _) = search_peaks(&resp, threshold, refine_border);
+    let mut localize =
+        |peaks| localize_peaks(peaks, &resp, view, FrameMap::IDENTITY, &mut refiner, None);
+    let merged = merge_corners(&mut localize(peaks.clone()), MERGE_RADIUS);
+    let descriptors = describe_corners(view, merged.clone(), method);
 
     let t_response = time_stage(warmup, reps, || {
         black_box(chess_response_u8(data, w, h));
     });
     let t_detection = time_stage(warmup, reps, || {
-        black_box(detect_peaks_from_response_with_refine_radius(
-            &resp,
-            threshold,
-            refine_border,
-        ));
+        black_box(search_peaks(&resp, threshold, refine_border));
     });
     let t_refinement = time_stage_owned(warmup, reps, &peaks, |p| {
-        black_box(refine_corners_on_image(
-            p,
-            Some(view),
-            Some(&resp),
-            &mut refiner,
-        ));
+        black_box(localize(p));
     });
     let t_orientation = time_stage_owned(warmup, reps, &merged, |m| {
-        black_box(describe_corners(data, w, h, m, method));
+        black_box(describe_corners(view, m, method));
     });
 
     (

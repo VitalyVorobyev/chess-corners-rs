@@ -1,7 +1,6 @@
 //! Gauss-Newton solver body and small linear algebra for the ring fit.
 
-use super::TwoAxisFit;
-use super::TANH_BETA;
+use super::{RingTrig, TwoAxisFit, RING_TRIG, TANH_BETA};
 use core::f32::consts::{PI, TAU};
 
 /// Maximum Gauss-Newton iterations in the two-axis fit.
@@ -25,7 +24,6 @@ const GN_TOL: f32 = 1e-4;
 /// fallback `degenerate_fit` return when `amp_seed` is too small.
 pub(super) fn fit_with_seed(
     samples: &[f32; 16],
-    ring_phi: &[f32; 16],
     theta1_seed: f32,
     theta2_seed: f32,
     amp_seed: f32,
@@ -41,15 +39,11 @@ pub(super) fn fit_with_seed(
         return degenerate_fit(centered_var);
     }
 
-    // Trig hoist: ring-phi sin/cos depend only on the (fixed) ring
-    // geometry, not on the iterating GN parameters.
-    let mut sphi = [0.0f32; 16];
-    let mut cphi = [0.0f32; 16];
-    for i in 0..16 {
-        let (s, c) = ring_phi[i].sin_cos();
-        sphi[i] = s;
-        cphi[i] = c;
-    }
+    let RingTrig {
+        sin: sphi,
+        cos: cphi,
+        ..
+    } = &RING_TRIG;
 
     let mut jtj: [[f32; 4]; 4];
     let mut ssr: f32;
@@ -183,9 +177,8 @@ pub(crate) fn degenerate_fit(centered_var: f32) -> TwoAxisFit {
 ///
 /// Both [`super::fit_ring`] and the full-disk estimator
 /// (`crate::orientation::disk_fit::fit`) route their raw `(θ₁, θ₂, A)`
-/// through this function, so the public [`crate::AxisFitResult`]
-/// observes the same convention regardless of which
-/// [`crate::OrientationMethod`] produced it.
+/// through this function, so a [`TwoAxisFit`] observes the same convention
+/// regardless of which [`crate::OrientationMethod`] produced it.
 ///
 /// # Implementation notes
 ///
@@ -286,8 +279,8 @@ pub(crate) fn solve_linear<const N: usize>(a: &[[f32; N]; N], b: &[f32; N]) -> O
 
 #[cfg(test)]
 mod tests {
+    use super::super::tests::ring_angles;
     use super::*;
-    use crate::orientation::descriptor::ring_angles;
     use crate::orientation::reference_std_errors;
 
     /// When canonicalisation exchanges the two axes, each standard error
@@ -307,7 +300,7 @@ mod tests {
 
         // Seeded with the axes in the other order, the fit converges to the
         // same model with θ₁ and θ₂ exchanged, which canonicalisation swaps.
-        let fit = fit_with_seed(&samples, &phi, t2, t1, 70.0, mean, var);
+        let fit = fit_with_seed(&samples, t2, t1, 70.0, mean, var);
         assert!((fit.theta1 - t1).abs() < 0.05, "fit {fit:?}");
 
         let (a, b) = (fit.theta1 as f64, fit.theta2 as f64);

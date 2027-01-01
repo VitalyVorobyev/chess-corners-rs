@@ -16,9 +16,12 @@ use crate::diagnostics::{DetectionReport, SearchReport, SearchedResponse};
 use crate::roi::RoiCrop;
 use crate::{DetectorConfig, ImageRefiner, OnReject, SearchScale};
 use box_image_pyramid::{build_pyramid, PyramidBuffers, PyramidParams};
+use chess_corners_core::internal::{
+    chess_response_u8_into, chess_response_u8_patch_into, localize_peaks, merge_corners,
+    search_peaks, CenterOfMassRefiner, CornerRefiner, FrameMap, Refiner, MERGE_RADIUS, NMS_RADIUS,
+};
 use chess_corners_core::{
-    describe_corners, merge_corners_simple, CenterOfMassRefiner, ChessBuffers, ChessDetector,
-    Corner, CornerDescriptor, CornerRefiner, FrameMap, ImageView, Refiner, ResponseMap,
+    chess_response_u8, describe_corners, Corner, CornerDescriptor, ImageView, ResponseMap, Roi,
     SaddlePointRefiner,
 };
 
@@ -29,9 +32,6 @@ const MIN_HALF_SIDE: usize = 128;
 /// the half-resolution level; see [`RoiCarver`].
 pub(crate) const SEED_RADIUS: f32 = 3.0;
 
-/// Corners within this distance of each other are one, in input pixels.
-pub(crate) const MERGE_RADIUS: f32 = 3.0;
-
 /// Bridge from `chess_corners_core::ImageView` to `box_image_pyramid::ImageView`.
 fn to_pyramid_view(v: ImageView<'_>) -> box_image_pyramid::ImageView<'_> {
     // invariant: v was already validated as a coherent ImageView, so the pyramid view cannot fail.
@@ -39,6 +39,16 @@ fn to_pyramid_view(v: ImageView<'_>) -> box_image_pyramid::ImageView<'_> {
 }
 #[cfg(feature = "tracing")]
 use tracing::info_span;
+
+/// The response maps of a frame, kept for the next one.
+#[derive(Default)]
+pub(crate) struct ResponseBuffers {
+    /// The response of the image searched as a whole.
+    image: ResponseMap,
+    /// The response of the window around a seed; separate, so that windows do
+    /// not shrink the other map between two frames.
+    window: ResponseMap,
+}
 
 /// The images of one frame: the caller's `input`, and the `detection` image
 /// the detector and the orientation fit read — the input itself, or a
@@ -133,9 +143,6 @@ impl FinalRefiner {
 // Shared coarse-to-fine pipeline
 // ---------------------------------------------------------------------------
 
-/// An ROI `(x0, y0, x1, y1)` of the detection image, half-open, in pixels.
-type RoiBounds = (i32, i32, i32, i32);
-
 /// Least distance from a projected seed, in base-image pixels, at which an
 /// ROI still finds peaks: more than one pixel of a half-resolution level. On
 /// noisy, low-contrast boards a distance of 2 loses corners single-scale
@@ -146,15 +153,15 @@ pub(crate) const MIN_SEARCH: f32 = 2.5;
 struct RoiCarver {
     /// Half-width of the ROI, at most the longer image side.
     reach: f32,
-    width: i32,
-    height: i32,
+    width: usize,
+    height: usize,
 }
 
 impl RoiCarver {
     /// The seeds are in the frame of the half-resolution level of `base`.
     /// `border` is the margin inside the ROI where no peak is found.
     fn new(base: ImageView<'_>, border: i32) -> Self {
-        let (width, height) = (base.width() as i32, base.height() as i32);
+        let (width, height) = (base.width(), base.height());
         Self {
             reach: (2.0 * SEED_RADIUS)
                 .max(border as f32 + MIN_SEARCH)
@@ -166,16 +173,18 @@ impl RoiCarver {
 
     /// The pixels within `reach` of the seed, clamped to the image. The seed
     /// of a half-resolution level projects between base pixels, so the ROI is
-    /// centred on that position rather than on a pixel.
-    fn roi(&self, seed: &Corner) -> RoiBounds {
-        let range = |centre: f32, size: i32| {
-            let first = (centre - self.reach).ceil() as i32;
-            let last = (centre + self.reach).floor() as i32;
-            (first.max(0), (last + 1).min(size))
+    /// centred on that position rather than on a pixel. `None` when no pixel is
+    /// left.
+    fn roi(&self, seed: &Corner) -> Option<Roi> {
+        let range = |centre: f32, size: usize| {
+            // The casts turn a negative position into 0.
+            let first = (centre - self.reach).ceil() as usize;
+            let end = ((centre + self.reach).floor() + 1.0) as usize;
+            (first, end.min(size))
         };
         let [x, y] = FrameMap::new(2.0).to_fine([seed.x, seed.y]);
         let ((x0, x1), (y0, y1)) = (range(x, self.width), range(y, self.height));
-        (x0, y0, x1, y1)
+        Roi::new(x0, y0, x1, y1)
     }
 }
 
@@ -189,7 +198,7 @@ impl RoiCarver {
 /// the ROIs run in parallel jobs, each with buffers and a refiner of its own.
 struct FrameStages<'a> {
     pass: DetectionPass<'a>,
-    buffers: &'a mut ChessBuffers,
+    buffers: &'a mut ResponseBuffers,
     refiner: FinalRefiner,
     /// Where the stages count what they drop, when someone asked.
     report: Option<&'a mut DetectionReport>,
@@ -213,12 +222,10 @@ impl DetectionPass<'_> {
     /// The peaks of `response`.
     fn peaks(&self, response: &ResponseMap, refine_border: i32) -> Found {
         let threshold = self.cfg.threshold;
+        let (peaks, isolated) = search_peaks(response, threshold, refine_border);
         if !self.counts {
-            let peaks = ChessDetector.detect_corners(response, threshold, refine_border);
             return (peaks, None);
         }
-        let (peaks, isolated) =
-            ChessDetector.detect_corners_counting_isolated(response, threshold, refine_border);
         let report = SearchReport {
             strongest_response: response.data().iter().copied().fold(0.0, f32::max),
             threshold,
@@ -240,7 +247,7 @@ impl DetectionPass<'_> {
     ) -> Vec<Corner> {
         let frame = self.images.map().with_origin(origin);
         let fallback = refiner.fallback.as_mut();
-        ChessDetector.localize_peaks(
+        localize_peaks(
             peaks,
             response,
             self.images.input,
@@ -252,26 +259,21 @@ impl DetectionPass<'_> {
 
     /// Corners of the whole detection image: response → peaks →
     /// localization. Positions are in the input frame.
-    fn full(&self, buffers: &mut ChessBuffers, refiner: &mut FinalRefiner) -> Found {
-        let response = ChessDetector.compute_response(self.images.detection, buffers);
+    fn full(&self, buffers: &mut ResponseBuffers, refiner: &mut FinalRefiner) -> Found {
+        let response = &mut buffers.image;
+        chess_response_u8_into(self.images.detection, response);
         let (peaks, report) = self.peaks(response, self.refine_border);
         (self.localize(peaks, response, [0, 0], refiner), report)
     }
 
     /// Corners of the tile `roi` of the detection image: response → peaks →
     /// localization. Positions are in the input frame.
-    fn tile(
-        &self,
-        buffers: &mut ChessBuffers,
-        refiner: &mut FinalRefiner,
-        roi: RoiBounds,
-    ) -> Found {
-        let response = ChessDetector.compute_response_patch(self.images.detection, roi, buffers);
+    fn tile(&self, buffers: &mut ResponseBuffers, refiner: &mut FinalRefiner, roi: Roi) -> Found {
+        let response = &mut buffers.window;
+        chess_response_u8_patch_into(self.images.detection, roi, response);
         let (peaks, report) = self.peaks(response, self.refine_border);
-        (
-            self.localize(peaks, response, [roi.0, roi.1], refiner),
-            report,
-        )
+        let origin = [roi.x0() as i32, roi.y0() as i32];
+        (self.localize(peaks, response, origin, refiner), report)
     }
 }
 
@@ -279,7 +281,7 @@ impl<'a> FrameStages<'a> {
     fn new(
         images: FrameImages<'a>,
         cfg: &'a DetectorConfig,
-        buffers: &'a mut ChessBuffers,
+        buffers: &'a mut ResponseBuffers,
         report: Option<&'a mut DetectionReport>,
     ) -> Self {
         let refiner = FinalRefiner::new(cfg);
@@ -298,7 +300,7 @@ impl<'a> FrameStages<'a> {
 
     /// Margin inside an ROI's border where no peak is found.
     fn roi_border(&self) -> i32 {
-        ChessDetector::ROI_BORDER + self.pass.refine_border
+        NMS_RADIUS as i32 + self.pass.refine_border
     }
 
     /// Corners of the whole detection image.
@@ -328,9 +330,10 @@ impl<'a> FrameStages<'a> {
     /// localize the corners themselves, so the image refiner does not run: a
     /// peak it rejected here would lose the corner.
     fn seeds(&mut self, level: ImageView<'_>) -> Vec<Corner> {
-        let response = ChessDetector.compute_response(level, self.buffers);
+        let response = &mut self.buffers.image;
+        chess_response_u8_into(level, response);
         let (peaks, search) = self.pass.peaks(response, 0);
-        let seeds = ChessDetector.localize_peaks(
+        let seeds = localize_peaks(
             peaks,
             response,
             level,
@@ -343,7 +346,7 @@ impl<'a> FrameStages<'a> {
     }
 
     /// Corners of every tile of `rois`, in ROI order.
-    fn detect_rois(&mut self, rois: &[RoiBounds]) -> Vec<Corner> {
+    fn detect_rois(&mut self, rois: &[Roi]) -> Vec<Corner> {
         let pass = &self.pass;
         // Each ROI's corners depend only on its pixels, so a parallel job
         // with fresh buffers and refiner returns what the frame's own would;
@@ -353,7 +356,7 @@ impl<'a> FrameStages<'a> {
             use rayon::prelude::*;
             rois.par_iter()
                 .map_init(
-                    || (ChessBuffers::default(), FinalRefiner::new(pass.cfg)),
+                    || (ResponseBuffers::default(), FinalRefiner::new(pass.cfg)),
                     |(buffers, refiner), &roi| pass.tile(buffers, refiner, roi),
                 )
                 .collect()
@@ -383,7 +386,7 @@ impl<'a> FrameStages<'a> {
     fn finish(self, mut corners: Vec<Corner>) -> Vec<CornerDescriptor> {
         let DetectionPass { cfg, images, .. } = self.pass;
         let found = corners.len();
-        let mut merged = merge_corners_simple(&mut corners, MERGE_RADIUS);
+        let mut merged = merge_corners(&mut corners, MERGE_RADIUS);
         if let Some(report) = self.report {
             report.merged_duplicates = found - merged.len();
             report.corners = merged.len();
@@ -419,14 +422,7 @@ fn describe(
     for c in &mut on_detection {
         [c.x, c.y] = map.to_fine([c.x, c.y]);
     }
-    let detection = images.detection;
-    let mut descriptors = describe_corners(
-        detection.data(),
-        detection.width(),
-        detection.height(),
-        on_detection,
-        cfg.orientation,
-    );
+    let mut descriptors = describe_corners(images.detection, on_detection, cfg.orientation);
     for (d, xy) in descriptors.iter_mut().zip(positions) {
         [d.x, d.y] = xy;
     }
@@ -457,7 +453,7 @@ fn half_level<'a>(
     let pyramid = build_pyramid(to_pyramid_view(base), &params, buffers);
     let level = pyramid.levels.into_iter().nth(1)?.img;
     // invariant: the pyramid has validated its level's dimensions.
-    Some(ImageView::from_u8_slice(level.width, level.height, level.data).unwrap())
+    Some(ImageView::from_u8_slice(level.width(), level.height(), level.data()).unwrap())
 }
 
 /// Detect the corners of `images` with `cfg`. `report` receives what each
@@ -470,10 +466,10 @@ pub(crate) fn detect_with_buffers(
     images: FrameImages<'_>,
     cfg: &DetectorConfig,
     pyramid_buffers: &mut PyramidBuffers,
-    chess_buffers: &mut ChessBuffers,
+    response_buffers: &mut ResponseBuffers,
     report: Option<&mut DetectionReport>,
 ) -> Vec<CornerDescriptor> {
-    let mut stages = FrameStages::new(images, cfg, chess_buffers, report);
+    let mut stages = FrameStages::new(images, cfg, response_buffers, report);
 
     let Some(coarse_view) = half_level(&images, cfg, pyramid_buffers) else {
         let corners = stages.detect();
@@ -502,7 +498,7 @@ pub(crate) fn detect_with_buffers(
     #[cfg(feature = "tracing")]
     let refine_span = info_span!("refine", seeds = seeds.len(), roi_r = carver.reach).entered();
 
-    let rois: Vec<RoiBounds> = seeds.iter().map(|c| carver.roi(c)).collect();
+    let rois: Vec<Roi> = seeds.iter().filter_map(|c| carver.roi(c)).collect();
     let corners = stages.detect_rois(&rois);
 
     #[cfg(feature = "tracing")]
@@ -519,9 +515,8 @@ pub(crate) fn searched_response(images: FrameImages<'_>, cfg: &DetectorConfig) -
     let mut pyramid = PyramidBuffers::default();
     let level = half_level(&images, cfg, &mut pyramid).map(|level| (level, 0.5));
     let (image, scale) = level.unwrap_or((images.detection, 1.0));
-    let mut buffers = ChessBuffers::default();
-    ChessDetector.compute_response(image, &mut buffers);
-    SearchedResponse::new(buffers.response, &images.response_frame(image, scale))
+    let response = chess_response_u8(image.data(), image.width(), image.height());
+    SearchedResponse::new(response, &images.response_frame(image, scale))
 }
 
 #[cfg(test)]
@@ -535,16 +530,20 @@ mod tests {
     fn roi_is_centred_on_the_projected_seed() {
         let pixels = vec![0u8; 400 * 300];
         let base = ImageView::from_u8_slice(400, 300, &pixels).unwrap();
-        let (x0, y0, x1, y1) = RoiCarver::new(base, 4).roi(&Corner::new(12.0, 15.0, 1.0));
-        assert_eq!((x0 + x1, y0 + y1), (2 * 25, 2 * 31));
-        assert!((x1 - x0) as f32 / 2.0 - 4.0 >= MIN_SEARCH);
+        let roi = RoiCarver::new(base, 4).roi(&Corner::new(12.0, 15.0, 1.0));
+        let roi = roi.unwrap();
+        assert_eq!((roi.x0() + roi.x1(), roi.y0() + roi.y1()), (2 * 25, 2 * 31));
+        assert!((roi.x1() - roi.x0()) as f32 / 2.0 - 4.0 >= MIN_SEARCH);
     }
 
     #[test]
     fn roi_is_clamped_to_the_image() {
         let pixels = vec![0u8; 40 * 30];
         let base = ImageView::from_u8_slice(40, 30, &pixels).unwrap();
-        let roi = |border, x, y| RoiCarver::new(base, border).roi(&Corner::new(x, y, 1.0));
+        let roi = |border, x, y| {
+            let roi = RoiCarver::new(base, border).roi(&Corner::new(x, y, 1.0));
+            roi.map(|r| (r.x0(), r.y0(), r.x1(), r.y1())).unwrap()
+        };
         // The seeds project to (0.5, 28.5) and (38.5, 0.5).
         assert_eq!(roi(4, 0.0, 14.0), (0, 22, 8, 30));
         assert_eq!(roi(255, 19.0, 0.0), (0, 0, 40, 30));

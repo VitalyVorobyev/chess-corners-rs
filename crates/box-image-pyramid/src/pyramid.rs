@@ -76,9 +76,9 @@ pub struct PyramidLevel<'a> {
     /// let pyramid = build_pyramid(base, &params, &mut buffers);
     ///
     /// for level in &pyramid.levels {
-    ///     for x in 0..level.img.width {
+    ///     for x in 0..level.img.width() {
     ///         let x_base = (x as f32 + 0.5) / level.scale - 0.5;
-    ///         assert_eq!(f32::from(level.img.data[x]), 4.0 * x_base);
+    ///         assert_eq!(f32::from(level.img.data()[x]), 4.0 * x_base);
     ///     }
     /// }
     /// ```
@@ -194,7 +194,7 @@ fn downsample_2x_box(src: ImageView<'_>, dst: &mut ImageBuffer) {
 
     // On smaller levels, threads range from about 13% faster to several times
     // slower, depending on the machine.
-    #[cfg(all(feature = "par_pyramid", feature = "rayon"))]
+    #[cfg(feature = "rayon")]
     if dst.data.len() >= 1 << 20 {
         use rayon::prelude::*;
 
@@ -303,7 +303,7 @@ mod tests {
         }
     }
 
-    /// Large enough for the parallel path, when the features enable it.
+    /// Large enough for the parallel path, when the feature enables it.
     #[test]
     fn large_level_matches_reference() {
         let base = noise(2051, 2049);
