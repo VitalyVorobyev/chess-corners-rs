@@ -116,13 +116,14 @@ pub fn detect_peaks_from_response_with_refine_radius(
     search_peaks(resp, threshold, refine_radius).0
 }
 
-/// The responses in the suppression window around `(x, y)`, `(x, y)` included.
-/// The window must lie inside the map.
+/// The rows of the suppression window around `(x, y)`, which must lie inside
+/// the map.
+// An inclusive range costs 3% of a frame.
 #[inline]
-fn window(resp: &ResponseMap, x: usize, y: usize) -> impl Iterator<Item = f32> + '_ {
-    (y - NMS_RADIUS..=y + NMS_RADIUS).flat_map(move |row| {
+fn window(resp: &ResponseMap, x: usize, y: usize) -> impl Iterator<Item = &[f32]> {
+    (y - NMS_RADIUS..y + NMS_RADIUS + 1).map(move |row| {
         let start = row * resp.w + x - NMS_RADIUS;
-        resp.data[start..][..2 * NMS_RADIUS + 1].iter().copied()
+        &resp.data[start..start + 2 * NMS_RADIUS + 1]
     })
 }
 
@@ -175,10 +176,13 @@ pub(crate) fn search_peaks(
                 }
                 let x = xs.start + block * SCAN_BLOCK + i;
 
-                if window(resp, x, y).any(|other| other > v) {
+                if window(resp, x, y).any(|row| row.iter().any(|&other| other > v)) {
                     continue;
                 }
-                let positive = window(resp, x, y).filter(|&other| other > 0.0).count();
+                let positive = window(resp, x, y)
+                    .flatten()
+                    .filter(|&&other| other > 0.0)
+                    .count();
                 // `v` itself is not a neighbour.
                 if positive - usize::from(v > 0.0) < MIN_CLUSTER_SIZE {
                     isolated += 1;
