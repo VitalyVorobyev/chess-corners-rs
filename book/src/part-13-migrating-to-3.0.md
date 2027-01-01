@@ -62,13 +62,14 @@ remedy is better focus or more pixels per square.
 | 2.x | 3.0 |
 |---|---|
 | **Rust**: `DetectorConfig::radon`, `radon_multiscale` | `DetectorConfig::thorough`, see above |
-| `with_radon`, `DetectionStrategy::Radon`, `RadonConfig`, `PeakFitMode` | delete the call |
+| `with_radon`, `radon_detector_params`, `DetectionStrategy::Radon`, `RadonConfig`, `PeakFitMode` | delete the call |
 | `ChessError::RadonThresholdAboveOne` | delete the match arm |
 | `diagnostics`: `radon_heatmap_u8`, `radon_heatmap_image`, and the methods `radon_heatmap` and `radon_heatmap_u8` | `response_map_u8`, `response_map` |
 | `SearchReport::removed_not_saddle`, `removed_below_frame_threshold` | nothing; they were 0 for ChESS |
 | `chess-corners-core`: `RadonDetector`, `RadonDetectorParams`, `RadonBuffers`, `RadonResponseView`, `radon_response_u8`, `detect_peaks_from_radon`, the feature `radon-sat-u32` | `ChessDetector` with `ChessParams` |
 | `chess-corners-core`: the trait `DenseDetector` † | the same methods on `ChessDetector` itself: delete the import |
 | `DenseDetector::refine_peaks_on_image`, `refine_peaks_on_image_with_fallback` † | the functions `refine_corners_on_image`, `refine_corners_on_image_with_fallback` |
+| `DenseDetector::retain_frame_peaks` † | delete the call; it changed nothing for ChESS |
 | **Python**: `DetectorConfig.radon`, `radon_multiscale` | `DetectorConfig.thorough`, see above |
 | `with_radon`, `RadonConfig`, `PeakFitMode`, `DetectionStrategy.from_radon` and `.radon` | delete the call |
 | `Detector.radon_heatmap` | `Detector.response_map` |
