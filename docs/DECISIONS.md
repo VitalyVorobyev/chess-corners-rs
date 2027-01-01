@@ -79,8 +79,9 @@ it. On real images a limit of 2.5 px brings back 1.1–1.6 points of recall on b
 corners on blurred ring grids. Every other rule fails in the same way, with 15–35% more: 2 px, 0.75 × radius,
 radius + 0.5, and testing only the converged position. On `small.png`, 2.5 px returns 114 corners inside markers
 instead of 32. With `KeepCenterOfMass` a wider limit gives the better position, but it changes fewer than 1% of the
-corners, and on squares of 11 px it adds 1–2 false corners per 100. The limit is in pixels of the image the refiner reads, so a caller that enlarges the image
-itself doubles the seed's error but not the limit, and keeps more unrefined corners. Use `upscale` instead.
+corners, and on squares of 11 px it adds 1–2 false corners per 100.
+The limit is in pixels of the image the refiner reads. A caller that enlarges the image itself doubles the seed's
+error but not the limit, and keeps more unrefined corners; `upscale` does not have this problem.
 Reopens with a test that tells a noisy first fit from a wrong corner.
 Evidence: [refiner and radius](reference/real-benchmark.md#refiner-and-radius). [UQ-51]
 
@@ -104,7 +105,8 @@ Fitting the input's own pixels lowered the error at 2× and blur σ 1.5 from 0.0
 correlated noise. [ALGO-03]
 On real images, `upscale` 2 with radius 2 was compared with a fit of radius 4 on a 2× copy. Its error is 8–38%
 higher on sharp squares of 11–40 px, by at most 0.009 px, and 6% lower on blurred ChArUco and on squares of 87 px.
-Both decode the same public PuzzleBoard images and label about the same number of corners.
+Both decode the same public PuzzleBoard images and label about the same number of corners. On rendered ChArUco boards
+without blur, `upscale` gave 12 wrong ids, all on squares of 11 px, and the copy none.
 Factors 3 and 4 stay by judgement, against the rule of the benchmark: they add 18.5 points of recall
 on ChArUco squares of 11 px, but lose 1.5 on the tuning images, which have no small squares.
 Evidence: [upscaling](reference/real-benchmark.md#upscaling).
