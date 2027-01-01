@@ -4,24 +4,20 @@
 //! [`Refiner`] enum dispatches over them.
 //!
 //! - [`center_of_mass`] — weighted centroid on the ChESS response map:
-//!   the ChESS detector's own subpixel localizer
-//!   ([`ChessParams::center_of_mass`](crate::ChessParams::center_of_mass)).
+//!   the ChESS detector's own subpixel localizer.
 //! - [`saddle_point`] — quadratic surface fit on the image patch: an
-//!   *image refiner*, selected through [`RefinerKind`]. It reads only the
-//!   image
+//!   *image refiner*. It reads only the image
 //!   ([`refine_corners_on_image`](crate::refine_corners_on_image)).
-#![allow(deprecated)]
 
 use crate::frame::FrameMap;
 use crate::imageview::ImageView;
 use crate::ResponseMap;
-use serde::{Deserialize, Serialize};
 
 pub mod center_of_mass;
 pub mod saddle_point;
 
-pub use center_of_mass::{CenterOfMassConfig, CenterOfMassRefiner};
-pub use saddle_point::{SaddlePointConfig, SaddlePointRefiner};
+pub use center_of_mass::CenterOfMassRefiner;
+pub use saddle_point::SaddlePointRefiner;
 
 /// Sealing supertrait for [`CornerRefiner`]. Implemented only for the
 /// in-crate refiners, so downstream crates cannot add their own
@@ -76,7 +72,7 @@ pub(crate) fn refine_each(
 ///   `RefineResult::x` and `y`.
 /// - [`Rejected`](RefineStatus::Rejected) — the refiner ran but the
 ///   result did not pass an acceptance criterion (e.g. the saddle-point
-///   fit moved farther than [`SaddlePointConfig::max_offset`]). Fall back
+///   fit moved farther than [`SaddlePointRefiner::MAX_OFFSET`]). Fall back
 ///   to the original seed or skip this candidate.
 /// - [`OutOfBounds`](RefineStatus::OutOfBounds) — the seed is too close
 ///   to the image border for the refiner's patch window. The seed
@@ -232,24 +228,8 @@ pub trait CornerRefiner: private::Sealed {
     fn refine(&mut self, seed_xy: [f32; 2], ctx: RefineContext<'_>) -> RefineResult;
 }
 
-/// Selects an image refiner: a refiner that reads only the image.
-///
-/// Each variant carries the configuration of its refiner;
-/// [`Refiner::from_kind`] builds the refiner. The center-of-mass
-/// refiner is not an image refiner: it is the ChESS detector's own
-/// localizer on its response map
-/// ([`ChessParams::center_of_mass`](crate::ChessParams::center_of_mass)).
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub enum RefinerKind {
-    /// Quadratic surface fit on the image patch.
-    SaddlePoint(SaddlePointConfig),
-}
-
 /// Runtime refiner with reusable scratch buffers.
 ///
-/// Built from a [`RefinerKind`] via [`Refiner::from_kind`], or from the
-/// ChESS localizer as `Refiner::CenterOfMass(CenterOfMassRefiner::new(cfg))`.
 /// Implements [`CornerRefiner`] by dispatching to the selected refiner.
 /// Reuse across many candidates on the same frame to amortize
 /// allocation; scratch buffers are sized at construction and are not
@@ -261,16 +241,6 @@ pub enum Refiner {
     CenterOfMass(CenterOfMassRefiner),
     /// Quadratic surface fit on the image patch.
     SaddlePoint(SaddlePointRefiner),
-}
-
-impl Refiner {
-    /// Construct the image refiner `kind` selects, allocating scratch
-    /// buffers at the configured size.
-    pub fn from_kind(kind: RefinerKind) -> Self {
-        match kind {
-            RefinerKind::SaddlePoint(cfg) => Refiner::SaddlePoint(SaddlePointRefiner::new(cfg)),
-        }
-    }
 }
 
 impl CornerRefiner for Refiner {
@@ -293,7 +263,7 @@ impl CornerRefiner for Refiner {
 
 impl private::Sealed for CenterOfMassRefiner {
     fn fork(&self) -> Refiner {
-        Refiner::CenterOfMass(Self::fork(self))
+        Refiner::CenterOfMass(Self)
     }
     fn cost_ns(&self) -> u32 {
         20

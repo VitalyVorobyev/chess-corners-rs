@@ -4,7 +4,7 @@ Python-first bindings for the `chess-corners` detector.
 
 The installed package is a mixed Rust/Python package:
 
-- `chess_corners` is a pure-Python public API with type hints, docstrings, JSON helpers, and readable config objects.
+- `chess_corners` is the public API, with type hints and docstrings.
 - `chess_corners._native` is the private PyO3 extension module that runs the detector.
 
 ## Quick start
@@ -64,121 +64,66 @@ full-image coordinates.
 
 The rows are sorted deterministically by `response` descending, then `x`, then `y`.
 
-## Public config API
+## Configuration
 
-Start from a preset:
+A `DetectorConfig` has four fields. Start from a preset:
 
-| Preset | Searches | Chessboard squares | ChArUco squares |
-|--------|----------|-------------------:|----------------:|
-| `fast()` | half resolution first | 14 px and more | 80 px and more |
+| Preset | Searches at | Chessboard squares | ChArUco squares |
+|--------|-------------|-------------------:|----------------:|
+| `fast()` | half resolution | 14 px and more | 80 px and more |
 | `balanced()` (the default) | full resolution | 7 px and more | 40 px and more |
 | `thorough()` | double resolution | 5 px and more | 20 px and more |
 
-`chess()` has the detector's own subpixel localizer and no image refiner.
 `fast()` saves time on large images; on small ones with many corners it
 can be slower than `balanced()`. PuzzleBoard squares below 20 px need
-`thorough()`. For smaller squares see
-[Which config do I need?](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-which-config-do-i-need)
-
-Assign to a field, or use a `with_*` method, which returns a changed copy:
+`thorough()`.
 
 ```python
-cfg = chess_corners.DetectorConfig.balanced()
-cfg.threshold = 100.0  # cluttered background
+from chess_corners import DetectorConfig, OnReject, OrientationMethod, SaddlePoint, SearchScale
 
-cfg = chess_corners.DetectorConfig.fast().without_orientation()  # video
+# Assign to a field, or use a `with_*` method, which returns a changed copy.
+cfg = DetectorConfig.balanced()
+cfg.threshold = 100.0  # cluttered background
+cfg = DetectorConfig.fast().without_orientation()  # video
+
+# Or give the fields by name. This is thorough():
+cfg = DetectorConfig(
+    threshold=30.0,
+    scale=SearchScale.DOUBLE,
+    refiner=SaddlePoint(radius=2, on_reject=OnReject.KEEP_CENTER_OF_MASS),
+    orientation=OrientationMethod.RING_FIT,
+)
 ```
+
+| Field | Values |
+|-------|--------|
+| `threshold` | The absolute response a corner must exceed. Higher gives fewer corners. |
+| `scale` | `SearchScale.HALF`, `FULL`, `DOUBLE`, `TRIPLE` or `QUADRUPLE`. Positions are in input pixels at every scale. |
+| `refiner` | `SaddlePoint(radius, on_reject=OnReject.DROP)`, or `None` to leave corners at the center of mass of the detector's response |
+| `orientation` | `OrientationMethod.RING_FIT` or `DISK_FIT`, or `None` to skip the fit |
 
 The [configuration reference](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#22-configuration-reference)
-gives the unit of every field and says which ones to leave alone.
+says what each field does and when to change it.
 
-Every preset but `chess()` places the corners with an image refiner,
-`ImageRefiner.saddle_point(cfg=None)`. Set it with `with_refiner(...)` or
-`cfg.refiner = ...`, and clear it with `without_refiner()` or `cfg.refiner = None`:
-the corners then stay at the center of mass of the detector response. The refiner
-drops corners it rejects, unless
-`with_chess(on_refiner_reject=OnRefinerReject.KEEP_CENTER_OF_MASS)` gives the
-corners it rejects or does not converge on their center-of-mass position.
+## JSON
 
-`cfg.refiner.payload` is a copy of its settings; rebuild the refiner to change
-them. The default radius of `SaddlePointConfig` is 2, while `fast()` and
-`balanced()` use 3:
-
-```python
-scfg = chess_corners.SaddlePointConfig()
-scfg.radius = 5  # for defocused images
-cfg.refiner = chess_corners.ImageRefiner.saddle_point(scfg)
-
-assert cfg.refiner.kind == "saddle_point"
-assert cfg.refiner.payload.radius == 5
-```
-
-Tagged classes:
-
-- `MultiscaleConfig`: `MultiscaleConfig.single_scale()`, or the pyramid of
-  `DetectorConfig.fast()`; read `cfg.multiscale.kind`.
-- `UpscaleConfig`: `UpscaleConfig.disabled()` /
-  `UpscaleConfig.fixed(factor)`; read `cfg.upscale.kind` and (when
-  `fixed`) `factor`.
-- `ImageRefiner`: `saddle_point()`; read `cfg.refiner.kind` and
-  `cfg.refiner.payload`.
-
-Enums:
-
-- `OnRefinerReject`: `DROP`, `KEEP_CENTER_OF_MASS`
-- `OrientationMethod`: `RING_FIT`, `DISK_FIT`; disable the fit entirely
-  with `cfg.without_orientation()` (then `det.angles` and
-  `det.fit_std_errors` are `None`)
-
-## Deprecated
-
-Using one of these raises a `DeprecationWarning`. They work until they become
-constants: `merge_radius`, `detection`, the numbers of the pyramid,
-`strategy.chess.ring` and `strategy.chess.center_of_mass`, and `det_margin`,
-`max_offset` and `min_abs_det` of `SaddlePointConfig`.
-
-## JSON helpers and printing
-
-Every public config object supports:
-
-- `to_dict()`
-- `from_dict(...)`
-- `to_json()`
-- `from_json(...)`
-- `pretty()`
-- `print()`
-
-Example:
-
-```python
-cfg = chess_corners.DetectorConfig.fast()
-text = cfg.to_json(indent=2)
-restored = chess_corners.DetectorConfig.from_json(text)
-
-print(restored)
-restored.print()
-```
-
-If `rich` is installed, `.print()` uses it automatically and the config objects
-also expose a Rich render hook.
-
-## JSON schema
-
-Rust, Python, JavaScript and the CLI read the same JSON. A config needs only the
-keys that differ from `DetectorConfig.balanced()`:
+`to_dict()`, `from_dict()`, `to_json()`, `from_json()` and `from_json_file()` convert a config.
+Rust, Python, JavaScript and the CLI read the same JSON:
 
 ```json
-{ "threshold": 100.0, "orientation_method": null }
+{
+  "threshold": 100.0,
+  "scale": "double",
+  "refiner": { "saddle_point": { "radius": 2, "on_reject": "keep_center_of_mass" } },
+  "orientation": null
+}
 ```
 
-Every key is optional, and an absent key takes the value of
-`DetectorConfig.balanced()`. So an absent `refiner` is the saddle-point refiner
-with radius 3; `null` is none.
+An absent key takes the value of `balanced()`, and `null` is none.
 
-Unknown keys, and integers outside a field's range, are rejected with a
-`ConfigError` that names the key. `Detector(cfg)` and `apply_config(cfg)`
-raise `ConfigError` for values that make no sense, such as a negative
-threshold.
+An unknown key, or an integer outside a field's range, is a `ConfigError` that names the
+key. `Detector(cfg)` and `apply_config(cfg)` raise `ConfigError` for values that make no
+sense, such as a negative threshold.
 
 ## Example runners
 

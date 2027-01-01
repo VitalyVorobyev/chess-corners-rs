@@ -158,21 +158,13 @@ def board_jacobian(R, t, X, intr, h: float = 1e-3) -> np.ndarray:
 _DET: dict = {}
 
 
-def _saddle_point():
-    import chess_corners as cc
-
-    cfg = cc.SaddlePointConfig()
-    cfg.radius = int(os.environ.get("RV_SADDLE_RADIUS", 2))
-    return cc.ImageRefiner.saddle_point(cfg)
-
-
 def _detector(name: str):
     import chess_corners as cc
 
     if name not in _DET:
-        cfg = cc.DetectorConfig.chess().without_orientation()
-        cfg.refiner = {"CoM": None, "SaddlePoint": _saddle_point()}[name]
-        _DET[name] = cc.Detector(cfg)
+        radius = int(os.environ.get("RV_SADDLE_RADIUS", 2))
+        refiner = {"CoM": None, "SaddlePoint": cc.SaddlePoint(radius)}[name]
+        _DET[name] = cc.Detector(cc.DetectorConfig(threshold=30.0, refiner=refiner, orientation=None))
     return _DET[name]
 
 

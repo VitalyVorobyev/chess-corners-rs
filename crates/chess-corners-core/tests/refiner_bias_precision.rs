@@ -27,8 +27,8 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use chess_corners_core::{
-    chess_response_u8, CenterOfMassRefiner, ChessParams, CornerRefiner, ImageView, RefineContext,
-    RefineResult, RefineStatus, SaddlePointConfig, SaddlePointRefiner,
+    chess_response_u8, CenterOfMassRefiner, CornerRefiner, ImageView, RefineContext, RefineResult,
+    RefineStatus, SaddlePointRefiner,
 };
 use chess_corners_testutil::{
     aa_chessboard, add_gaussian_noise, add_signal_dependent_noise, area_chessboard, gaussian_blur,
@@ -177,15 +177,15 @@ struct Refiners {
 impl Refiners {
     fn new() -> Self {
         Self {
-            center: CenterOfMassRefiner::new(Default::default()),
-            saddle: SaddlePointRefiner::new(SaddlePointConfig::default()),
+            center: CenterOfMassRefiner,
+            saddle: SaddlePointRefiner::new(2),
         }
     }
 
     /// Accepted results of each refiner on `img`, seeded at `seed`.
     fn run(&mut self, img: &[u8], seed: [f32; 2]) -> [Option<RefineResult>; 2] {
         let view = ImageView::from_u8_slice(SIZE, SIZE, img).unwrap();
-        let response = chess_response_u8(img, SIZE, SIZE, &ChessParams::default());
+        let response = chess_response_u8(img, SIZE, SIZE);
         let image_ctx = RefineContext::new(Some(view), None);
         let resp_ctx = RefineContext::new(None, Some(&response));
         [

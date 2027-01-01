@@ -278,7 +278,7 @@ step. Named spans:
 
 - `coarse_detect` — response computation + candidate extraction.
 - `refine` — per-seed refinement (carries `seeds` count).
-- `merge` — cross-level duplicate suppression.
+- `merge` — duplicate suppression.
 - `build_pyramid` — pyramid construction.
 
 Capture traces via the CLI's `--json-trace` flag: one JSON object per
@@ -290,7 +290,7 @@ When a frame returns fewer corners than expected:
    or very low, the detector failed to seed and no refinement ran:
    see [Part II §2.1.5](part-02-using-the-detector.md#215-it-found-nothing).
 2. If seeds are present but most `refine` results are rejected,
-   the image refiner drops them. `OnRefinerReject::KeepCenterOfMass`
+   the image refiner drops them. `OnReject::KeepCenterOfMass`
    keeps such corners at their center of mass, as `thorough()` does.
 3. If accuracy is fine but the frame takes too long, skip the orientation fit
    when you do not use the axes, or take a faster level (§9.8).

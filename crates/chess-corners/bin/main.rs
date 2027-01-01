@@ -1,10 +1,7 @@
-// The CLI offers the deprecated ring until 3.0.
-#![allow(deprecated)]
-
 use anyhow::Result;
-use chess_corners::{ChessRing, OnRefinerReject};
+use chess_corners::{OnReject, SearchScale};
 use clap::{Parser, Subcommand};
-use serde::de::DeserializeOwned;
+use serde::de::{value::Error as NameError, DeserializeOwned, IntoDeserializer};
 use std::path::PathBuf;
 
 mod commands;
@@ -16,9 +13,7 @@ use log::LevelFilter;
 #[cfg(not(feature = "tracing"))]
 use std::str::FromStr;
 
-use commands::{
-    apply_overrides, load_config, run_detection, DetectionOverrides, Level, RefinerSel,
-};
+use commands::{apply_overrides, load_config, run_detection, DetectionOverrides, Level};
 
 #[cfg(feature = "tracing")]
 use tracing_subscriber::fmt::format::FmtSpan;
@@ -36,7 +31,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
-    /// Run detection from a config JSON (single or multiscale).
+    /// Run detection from a config JSON.
     ///
     /// The detector configuration is the file's "detector" block, or the
     /// --level preset, or the library default. The other flags then override
@@ -51,21 +46,6 @@ enum Commands {
         /// "detector" block.
         #[arg(long, value_enum)]
         level: Option<Level>,
-        /// Override pyramid levels (1 => single scale, >=2 => multiscale).
-        /// Deprecated: for a pyramid use --level fast, which has 2 levels; for a
-        /// single scale leave this out.
-        #[arg(long)]
-        pyramid_levels: Option<u8>,
-        /// Override pyramid min size. Deprecated: 3.0 fixes it at 128.
-        #[arg(long)]
-        pyramid_min_size: Option<u32>,
-        /// Override refinement radius (coarse pixels). Deprecated: 3.0 fixes it
-        /// at 3.
-        #[arg(long)]
-        refinement_radius: Option<u32>,
-        /// Override merge radius. Deprecated: 3.0 fixes it at 3 px.
-        #[arg(long)]
-        merge_radius: Option<f32>,
         /// Output JSON path override.
         #[arg(long)]
         output_json: Option<PathBuf>,
@@ -76,32 +56,21 @@ enum Commands {
         /// response (non-negative, native score units).
         #[arg(long)]
         threshold: Option<f32>,
-        /// Override the ChESS ring (`canonical` or `broad`). Deprecated: 3.0
-        /// keeps the canonical ring only; for blurred boards lower the
-        /// threshold instead.
+        /// Resolution at which corners are searched, relative to the image:
+        /// `half`, `full`, `double`, `triple` or `quadruple`.
+        #[arg(long, value_parser = parse_name::<SearchScale>)]
+        scale: Option<SearchScale>,
+        /// Half-size in pixels of the image refiner's patch (1..=255).
         #[arg(long)]
-        chess_ring: Option<String>,
-        /// NMS radius override. Deprecated: 3.0 fixes it at 2.
-        #[arg(long)]
-        nms_radius: Option<u32>,
-        /// Min cluster size override. Deprecated: 3.0 fixes it at 2.
-        #[arg(long)]
-        min_cluster_size: Option<u32>,
-        /// Override the image refiner (`none`, or `saddle_point` with its
-        /// default radius of 2); `none` keeps the center of mass of the
-        /// response.
-        #[arg(long)]
-        refiner: Option<String>,
+        refiner_radius: Option<i32>,
         /// What happens to a corner the image refiner rejects or does not
-        /// converge on (`drop` or `keep_center_of_mass`). Has no effect
-        /// without an image refiner.
-        #[arg(long)]
-        on_refiner_reject: Option<String>,
-        /// Integer upscale factor (2, 3, or 4). If set, enables
-        /// pre-pipeline bilinear upscaling. Pass `0` or omit to leave
-        /// the JSON config value unchanged.
-        #[arg(long)]
-        upscale_factor: Option<u32>,
+        /// converge on: `drop` or `keep_center_of_mass`.
+        #[arg(long, value_parser = parse_name::<OnReject>)]
+        on_reject: Option<OnReject>,
+        /// Keep every corner at the center of mass of the response instead of
+        /// refining it on the image.
+        #[arg(long, conflicts_with_all = ["refiner_radius", "on_reject"])]
+        no_refiner: bool,
         /// Print how many corner candidates there were, and how many each
         /// stage of the detection dropped.
         #[arg(long)]
@@ -120,19 +89,13 @@ fn main() -> Result<()> {
         Commands::Run {
             config,
             level,
-            pyramid_levels,
-            pyramid_min_size,
-            refinement_radius,
-            merge_radius,
             output_json,
             output_png,
             threshold,
-            chess_ring,
-            nms_radius,
-            min_cluster_size,
-            refiner,
-            on_refiner_reject,
-            upscale_factor,
+            scale,
+            refiner_radius,
+            on_reject,
+            no_refiner,
             report,
             #[cfg(feature = "tracing")]
             json_trace,
@@ -141,23 +104,15 @@ fn main() -> Result<()> {
             init_tracing(json_trace);
             let mut cfg = load_config(&config, level)?;
             let overrides = DetectionOverrides {
-                pyramid_levels,
-                pyramid_min_size,
-                refinement_radius,
-                merge_radius,
                 output_json,
                 output_png,
                 threshold,
-                chess_ring: parse_flag_enum::<ChessRing>(chess_ring.as_deref())?,
-                nms_radius,
-                min_cluster_size,
-                refiner: parse_flag_enum::<RefinerSel>(refiner.as_deref())?,
-                on_refiner_reject: parse_flag_enum::<OnRefinerReject>(
-                    on_refiner_reject.as_deref(),
-                )?,
-                upscale_factor,
+                scale,
+                refiner_radius,
+                on_reject,
+                no_refiner,
             };
-            apply_overrides(&mut cfg, overrides);
+            apply_overrides(&mut cfg, overrides)?;
 
             #[cfg(not(feature = "tracing"))]
             {
@@ -174,18 +129,9 @@ fn main() -> Result<()> {
     }
 }
 
-fn parse_flag_enum<T>(value: Option<&str>) -> Result<Option<T>>
-where
-    T: DeserializeOwned,
-{
-    match value {
-        Some(raw) => {
-            let json = format!("\"{raw}\"");
-            let parsed = serde_json::from_str(&json)?;
-            Ok(Some(parsed))
-        }
-        None => Ok(None),
-    }
+/// Read a flag's value as the config file names it.
+fn parse_name<T: DeserializeOwned>(name: &str) -> Result<T, NameError> {
+    T::deserialize(name.into_deserializer())
 }
 
 #[cfg(feature = "tracing")]
@@ -228,5 +174,22 @@ mod tests {
         assert!(
             Cli::try_parse_from(["chess-corners", "run", "c.json", "--level", "best"]).is_err()
         );
+    }
+
+    #[test]
+    fn no_refiner_conflicts_with_the_settings_of_one() {
+        let parse = |flags: &[&str]| {
+            Cli::try_parse_from(["chess-corners", "run", "c.json"].iter().chain(flags)).is_ok()
+        };
+        assert!(parse(&["--no-refiner", "--scale", "quadruple"]));
+        assert!(parse(&[
+            "--refiner-radius",
+            "1",
+            "--on-reject",
+            "keep_center_of_mass"
+        ]));
+        assert!(!parse(&["--scale", "huge"]));
+        assert!(!parse(&["--no-refiner", "--refiner-radius", "1"]));
+        assert!(!parse(&["--no-refiner", "--on-reject", "drop"]));
     }
 }

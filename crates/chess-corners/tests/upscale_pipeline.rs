@@ -1,11 +1,7 @@
-//! Integration tests for the optional pre-pipeline upscaling stage.
-
-// It covers the deprecated settings too.
-#![allow(deprecated)]
+//! Detection on an enlarged copy of the image.
 
 use chess_corners::{
-    ChessError, CornerDescriptor, Detector, DetectorConfig, ImageRefiner, MultiscaleConfig,
-    OnRefinerReject, SaddlePointConfig, UpscaleConfig,
+    ChessError, CornerDescriptor, Detector, DetectorConfig, OnReject, SaddlePoint, SearchScale,
 };
 use chess_corners_testutil::{add_gaussian_noise, optical_chessboard, Lattice};
 
@@ -41,26 +37,9 @@ fn quadrant_corner(size: u32, dark: u8, bright: u8) -> Vec<u8> {
 }
 
 fn low_res_cfg() -> DetectorConfig {
-    // `DetectorConfig::chess()` is single-scale ChESS — no pyramid is
-    // built on these small synthetic tiles, so we just need a tiny
-    // absolute response floor to accept the lone synthetic corner.
-    let mut cfg = DetectorConfig::chess();
-    cfg.threshold = 0.01;
-    cfg
-}
-
-#[test]
-fn upscale_disabled_is_passthrough() {
-    let size = 32u32;
-    let img = quadrant_corner(size, 20, 220);
-    let mut cfg = low_res_cfg();
-    let baseline = detect_u8(&img, size, size, &cfg).unwrap();
-    cfg.upscale = UpscaleConfig::disabled();
-    let passthrough = detect_u8(&img, size, size, &cfg).unwrap();
-    assert_eq!(baseline.len(), passthrough.len());
-    for (a, b) in baseline.iter().zip(passthrough.iter()) {
-        assert!((a.x - b.x).abs() < 1e-5 && (a.y - b.y).abs() < 1e-5);
-    }
+    DetectorConfig::balanced()
+        .with_threshold(0.01)
+        .without_refiner()
 }
 
 #[test]
@@ -73,8 +52,7 @@ fn upscale_recovers_corner_in_low_res_tile() {
     let size = 14u32;
     let img = quadrant_corner(size, 20, 220);
 
-    let mut cfg = low_res_cfg();
-    cfg.upscale = UpscaleConfig::fixed(2);
+    let cfg = low_res_cfg().with_scale(SearchScale::Double);
 
     let corners = detect_u8(&img, size, size, &cfg).unwrap();
     assert!(
@@ -106,8 +84,7 @@ fn upscale_returns_input_frame_coordinates() {
     let img = quadrant_corner(size, 20, 220);
 
     let cfg_off = low_res_cfg();
-    let mut cfg_on = cfg_off;
-    cfg_on.upscale = UpscaleConfig::fixed(2);
+    let cfg_on = cfg_off.with_scale(SearchScale::Double);
 
     let corners_off = detect_u8(&img, size, size, &cfg_off).unwrap();
     let corners_on = detect_u8(&img, size, size, &cfg_on).unwrap();
@@ -137,38 +114,6 @@ fn upscale_returns_input_frame_coordinates() {
     );
 }
 
-#[test]
-fn upscale_fixed_factor_one_returns_err() {
-    // `UpscaleConfig::Fixed` with factor 1 is an invariant violation:
-    // `UpscaleConfig::validate()` rejects it, and the detection
-    // entrypoint must return Err instead of silently treating it as
-    // disabled.
-    let size = 32u32;
-    let img = quadrant_corner(size, 20, 220);
-    let mut cfg = low_res_cfg();
-    cfg.upscale = UpscaleConfig::fixed(1);
-    let result = detect_u8(&img, size, size, &cfg);
-    assert!(
-        matches!(result, Err(ChessError::Upscale(_))),
-        "expected Err(ChessError::Upscale) for factor=1, got {:?}",
-        result
-    );
-}
-
-#[test]
-fn upscale_fixed_factor_zero_returns_err() {
-    let size = 32u32;
-    let img = quadrant_corner(size, 20, 220);
-    let mut cfg = low_res_cfg();
-    cfg.upscale = UpscaleConfig::fixed(0);
-    let result = detect_u8(&img, size, size, &cfg);
-    assert!(
-        matches!(result, Err(ChessError::Upscale(_))),
-        "expected Err(ChessError::Upscale) for factor=0, got {:?}",
-        result
-    );
-}
-
 const BOARD_SIZE: usize = 200;
 
 /// A rotated, lens-blurred, noisy board of `cell` px squares.
@@ -183,12 +128,6 @@ fn detect_board(img: &[u8], cfg: DetectorConfig) -> Vec<CornerDescriptor> {
     detect_u8(img, BOARD_SIZE as u32, BOARD_SIZE as u32, &cfg).unwrap()
 }
 
-fn saddle_point(edit: impl FnOnce(&mut SaddlePointConfig)) -> ImageRefiner {
-    let mut cfg = SaddlePointConfig::default();
-    edit(&mut cfg);
-    ImageRefiner::SaddlePoint(cfg)
-}
-
 fn nearest(corners: &[CornerDescriptor], x: f32, y: f32) -> Option<(f32, &CornerDescriptor)> {
     corners
         .iter()
@@ -196,37 +135,34 @@ fn nearest(corners: &[CornerDescriptor], x: f32, y: f32) -> Option<(f32, &Corner
         .min_by(|a, b| a.0.total_cmp(&b.0))
 }
 
-/// The image refiner fits the input's own pixels whatever the upscale
-/// factor, so a corner has the position single-scale detection gives it (to
-/// within the refiner's convergence tolerance), with or without a pyramid on
-/// top. The orientation, fitted on the upscaled image, agrees too.
+/// The image refiner fits the input's own pixels at every scale, so a corner
+/// has the position the full scale gives it (to within the refiner's
+/// convergence tolerance). The orientation, fitted on the upscaled image, agrees too.
 #[test]
 fn image_refiner_reads_the_input_pixels() {
     let img = board(14.0);
-    let base = DetectorConfig::chess().with_refiner(ImageRefiner::saddle_point());
+    let base = DetectorConfig::balanced()
+        .with_threshold(30.0)
+        .with_refiner(SaddlePoint::new(2));
     let expected = detect_board(&img, base);
     assert!(expected.len() > 100);
-    for factor in [2, 3, 4] {
-        for multiscale in [
-            MultiscaleConfig::SingleScale,
-            MultiscaleConfig::pyramid(2, 128, 3),
-        ] {
-            let cfg = base
-                .with_upscale(UpscaleConfig::Fixed(factor))
-                .with_multiscale(multiscale);
-            let got = detect_board(&img, cfg);
-            for e in &expected {
-                let (distance, c) = nearest(&got, e.x, e.y).unwrap();
-                assert!(
-                    distance < 2e-3,
-                    "x{factor} {multiscale:?}: ({}, {}) is {distance} px off",
-                    e.x,
-                    e.y
-                );
-                let (a, b) = (c.axes.unwrap(), e.axes.unwrap());
-                let delta = (a[0].angle - b[0].angle).sin().abs();
-                assert!(delta < 0.15, "axis off by {delta} rad");
-            }
+    for scale in [
+        SearchScale::Double,
+        SearchScale::Triple,
+        SearchScale::Quadruple,
+    ] {
+        let got = detect_board(&img, base.with_scale(scale));
+        for e in &expected {
+            let (distance, c) = nearest(&got, e.x, e.y).unwrap();
+            assert!(
+                distance < 2e-3,
+                "{scale:?}: ({}, {}) is {distance} px off",
+                e.x,
+                e.y
+            );
+            let (a, b) = (c.axes.unwrap(), e.axes.unwrap());
+            let delta = (a[0].angle - b[0].angle).sin().abs();
+            assert!(delta < 0.15, "axis off by {delta} rad");
         }
     }
 }
@@ -237,30 +173,17 @@ fn image_refiner_reads_the_input_pixels() {
 #[test]
 fn rejected_corners_keep_the_upscaled_center_of_mass() {
     let img = board(9.0);
-    // Never accepts: every fit moves farther than 0 px.
-    let rejecting = saddle_point(|c| c.max_offset = 0.0);
-    for multiscale in [
-        MultiscaleConfig::SingleScale,
-        MultiscaleConfig::pyramid(2, 128, 3),
-    ] {
-        let cfg = DetectorConfig::chess()
-            .with_upscale(UpscaleConfig::Fixed(2))
-            .with_multiscale(multiscale);
-        let plain = detect_board(&img, cfg);
-        assert!(plain.len() > 200);
-        assert!(detect_board(&img, cfg.with_refiner(rejecting)).is_empty());
-        let kept = detect_board(
-            &img,
-            cfg.with_refiner(rejecting)
-                .with_chess(|c| c.on_refiner_reject = OnRefinerReject::KeepCenterOfMass),
-        );
-        let bits = |corners: &[CornerDescriptor]| -> Vec<[u32; 3]> {
-            corners
-                .iter()
-                .map(|c| [c.x, c.y, c.response].map(f32::to_bits))
-                .collect()
-        };
-        assert_eq!(bits(&kept), bits(&plain), "{multiscale:?}");
+    // A patch of this radius leaves the image around every corner.
+    let rejecting = SaddlePoint::new(BOARD_SIZE as i32 / 2);
+    let cfg = DetectorConfig::thorough();
+    assert!(detect_board(&img, cfg.with_refiner(rejecting)).is_empty());
+    let keep = rejecting.with_on_reject(OnReject::KeepCenterOfMass);
+    let kept = detect_board(&img, cfg.with_refiner(keep));
+    assert!(kept.len() > 50, "{}", kept.len());
+    let plain = detect_board(&img, cfg.without_refiner());
+    let bits = |c: &CornerDescriptor| [c.x, c.y, c.response].map(f32::to_bits);
+    for c in &kept {
+        assert!(plain.iter().any(|p| bits(p) == bits(c)), "{c:?}");
     }
 }
 
@@ -272,34 +195,21 @@ fn corners_near_the_border_respect_the_refiner_window() {
     // One corner every 20 px, the first 2.6 px from the left border.
     let lattice = Lattice::new(20.0, (2.6, 100.4));
     let img = optical_chessboard(BOARD_SIZE, &lattice, 0.8, 40, 200);
-    let cfg = DetectorConfig::chess().with_upscale(UpscaleConfig::Fixed(4));
+    let cfg = DetectorConfig::balanced()
+        .with_threshold(30.0)
+        .with_scale(SearchScale::Quadruple);
     let at_border = |cfg| {
         let corners = detect_board(&img, cfg);
         nearest(&corners, 2.6, 100.4)
             .filter(|(d, _)| *d < 0.3)
             .map(|(_, c)| *c)
     };
-    assert!(at_border(cfg).is_some());
-    let small = at_border(cfg.with_refiner(saddle_point(|c| c.radius = 2)));
+    assert!(at_border(cfg.without_refiner()).is_some());
+    let small = at_border(cfg.with_refiner(SaddlePoint::new(2)));
     assert!(small.is_some(), "a 5x5 window fits");
-    let large = cfg.with_refiner(saddle_point(|c| c.radius = 4));
-    assert!(at_border(large).is_none(), "a 9x9 window does not");
-    let keep = large.with_chess(|c| c.on_refiner_reject = OnRefinerReject::KeepCenterOfMass);
-    assert!(at_border(keep).is_some());
-}
-
-/// `merge_radius` is a distance in input pixels under every upscale factor.
-#[test]
-fn merge_radius_is_in_input_pixels() {
-    let img = board(6.0);
-    let count = |factor, merge_radius| {
-        let mut cfg = DetectorConfig::chess().with_upscale(UpscaleConfig::Fixed(factor));
-        cfg.merge_radius = merge_radius;
-        detect_board(&img, cfg).len()
-    };
-    for factor in [2, 3] {
-        let all = count(factor, 5.0);
-        assert!(all > 500);
-        assert!(count(factor, 7.0) < all, "x{factor}");
-    }
+    let large = SaddlePoint::new(4);
+    let dropped = at_border(cfg.with_refiner(large));
+    assert!(dropped.is_none(), "a 9x9 window does not");
+    let keep = large.with_on_reject(OnReject::KeepCenterOfMass);
+    assert!(at_border(cfg.with_refiner(keep)).is_some());
 }

@@ -6,13 +6,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-import pytest
-
 import chess_corners
-
-# The deprecated settings keep working until 3.0.
-pytestmark = pytest.mark.filterwarnings("ignore:.* (is|are) deprecated:DeprecationWarning")
-
 
 EXAMPLE_PATH = (
     Path(__file__).resolve().parents[1] / "examples" / "run_with_full_config.py"
@@ -22,32 +16,11 @@ CODE_EXAMPLE_PATH = (
 )
 
 
-# A pure detector-config JSON (no CLI runtime keys) exercising every
-# top-level branch of the 0.10.0 shape.
 SAMPLE_CONFIG = {
-    "strategy": {
-        "chess": {"ring": "broad"},
-    },
-    "refiner": {
-        "saddle_point": {
-            "radius": 2,
-            "det_margin": 0.001,
-            "max_offset": 2.0,
-            "min_abs_det": 0.0001,
-        },
-    },
-    "threshold": 0.5,
-    "detection": {"nms_radius": 3, "min_cluster_size": 1},
-    "multiscale": {
-        "pyramid": {
-            "levels": 3,
-            "min_size": 96,
-            "refinement_radius": 4,
-        },
-    },
-    "upscale": {"disabled": None},
-    "orientation_method": "ring_fit",
-    "merge_radius": 2.5,
+    "threshold": 45.0,
+    "scale": "triple",
+    "refiner": {"saddle_point": {"radius": 1, "on_reject": "keep_center_of_mass"}},
+    "orientation": "disk_fit",
 }
 
 
@@ -75,19 +48,7 @@ def test_full_config_example_parser_is_lazy_about_pillow():
     finally:
         tmp_path.unlink(missing_ok=True)
 
-    assert cfg.strategy.kind == "chess"
-    assert cfg.strategy.chess.ring is chess_corners.ChessRing.BROAD
-    assert abs(cfg.threshold - 0.5) < 1e-6
-    assert cfg.detection.nms_radius == 3
-    assert cfg.detection.min_cluster_size == 1
-    assert cfg.refiner.kind == "saddle_point"
-    assert cfg.refiner.payload.max_offset == 2.0
-    ms = cfg.multiscale
-    assert ms.kind == "pyramid"
-    assert ms.levels == 3
-    assert ms.min_size == 96
-    assert ms.refinement_radius == 4
-    assert cfg.merge_radius == 2.5
+    assert cfg.to_dict() == SAMPLE_CONFIG
 
 
 def test_full_config_example_rejects_unknown_keys():
@@ -96,7 +57,7 @@ def test_full_config_example_rejects_unknown_keys():
     try:
         module.build_chess_config({"params": {"unexpected": 1}})
     except module.ConfigError as exc:
-        assert "unknown keys" in str(exc)
+        assert "unknown field `params`" in str(exc)
     else:
         raise AssertionError("expected ConfigError for unknown config keys")
 
@@ -110,7 +71,7 @@ def test_code_config_example_is_lazy_about_pillow_and_builds_a_valid_config():
 
     expected = chess_corners.DetectorConfig.balanced().with_threshold(100.0)
     cfg = module.build_chess_config()
-    assert cfg.to_dict() == expected.to_dict()
+    assert cfg == expected
     chess_corners.Detector(cfg)
 
 

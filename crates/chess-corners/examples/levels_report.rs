@@ -2,7 +2,7 @@
 //!
 //! Speed and accuracy of the same named detector configurations, as one JSON
 //! document: the three levels (`fast`, `balanced`, `thorough`) and the
-//! configurations they are compared with.
+//! configuration they are compared with.
 //!
 //! ```sh
 //! cargo run --release -p chess-corners --example levels_report -- --out levels.json
@@ -57,13 +57,10 @@
 //! so compare its configurations with each other and prefer `min_ms` on a
 //! busy machine.
 
-// It measures the deprecated three-level pyramid too.
-#![allow(deprecated)]
-
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-use chess_corners::{Detector, DetectorConfig, MultiscaleConfig};
+use chess_corners::{Detector, DetectorConfig};
 use rayon::prelude::*;
 use serde_json::{json, Map, Value};
 
@@ -99,7 +96,7 @@ const CONDITIONS: [Condition; 6] = [
         ..LOW_CONTRAST
     },
 ];
-/// Board image side, px: the presets' three-level pyramid stops at 128 px.
+/// Board image side, px.
 const BOARD_SIZE: usize = 512;
 /// Texture image side, px.
 const TEXTURE_SIZE: usize = 1024;
@@ -108,15 +105,12 @@ const MIN_ROUNDS: usize = 3;
 
 type NamedConfig = (&'static str, DetectorConfig);
 
-/// Without an image refiner, single-scale and with a pyramid.
-fn references() -> [NamedConfig; 2] {
-    [
-        ("chess", DetectorConfig::chess()),
-        (
-            "chess_multiscale",
-            DetectorConfig::chess().with_multiscale(MultiscaleConfig::pyramid_default()),
-        ),
-    ]
+/// The detector alone, without an image refiner.
+fn reference() -> NamedConfig {
+    let config = DetectorConfig::balanced()
+        .with_threshold(30.0)
+        .without_refiner();
+    ("chess", config)
 }
 
 struct Options {
@@ -164,7 +158,7 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let configs: Vec<NamedConfig> = levels::levels().into_iter().chain(references()).collect();
+    let configs: Vec<NamedConfig> = levels::levels().into_iter().chain([reference()]).collect();
     let mut report = json!({ "schema": 1, "environment": environment() });
     if options.accuracy {
         report["accuracy"] = accuracy_report(&configs);

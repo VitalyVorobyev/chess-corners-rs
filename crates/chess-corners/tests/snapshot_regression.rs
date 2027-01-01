@@ -1,7 +1,7 @@
 //! Numerical-regression snapshot for the public detector API.
 //!
-//! Goal: pin the **corner count** of the ChESS detector without an image
-//! refiner (`single_scale`, and `multiscale` with a three-level pyramid) on the three public test images.
+//! Goal: pin the **corner count** of the detector at threshold 30 without an
+//! image refiner, at full scale (`single_scale`) and at half scale (`half`), on the three public test images.
 //! A multi-step refactor of the detection pipeline that accidentally
 //! changes the set of corners produced will move the count; an
 //! invariance-preserving refactor will not. This is the cheapest
@@ -39,13 +39,10 @@
 //!     --test snapshot_regression --all-features
 //! ```
 
-// It pins the deprecated three-level pyramid too.
-#![allow(deprecated)]
-
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use chess_corners::{CornerDescriptor, Detector, DetectorConfig, MultiscaleConfig};
+use chess_corners::{CornerDescriptor, Detector, DetectorConfig, SearchScale};
 use image::ImageReader;
 use serde::Serialize;
 
@@ -69,13 +66,19 @@ struct Preset {
 const PRESETS: &[Preset] = &[
     Preset {
         name: "single_scale",
-        build: DetectorConfig::chess,
+        build: single_scale,
     },
     Preset {
-        name: "multiscale",
-        build: || DetectorConfig::chess().with_multiscale(MultiscaleConfig::pyramid_default()),
+        name: "half",
+        build: || single_scale().with_scale(SearchScale::Half),
     },
 ];
+
+fn single_scale() -> DetectorConfig {
+    DetectorConfig::balanced()
+        .with_threshold(30.0)
+        .without_refiner()
+}
 
 /// One corner record. Carried only for the failure-inspection dump
 /// (the manifest itself stores only counts).

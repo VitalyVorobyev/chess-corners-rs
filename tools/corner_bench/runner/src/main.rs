@@ -31,7 +31,7 @@ use calib_targets::printable::{
 };
 use calib_targets::puzzleboard::PuzzleBoardParams;
 use calib_targets::{chessboard::ChessCorner, core::AxisEstimate};
-use chess_corners::{CornerDescriptor, Detector, DetectorConfig, ImageRefiner, OnRefinerReject};
+use chess_corners::{CornerDescriptor, Detector, DetectorConfig, OnReject, SaddlePoint};
 use image::GrayImage;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -461,15 +461,15 @@ fn presets() -> Vec<Named> {
         named("chess15", chess15()),
         named(
             "chess15_saddle",
-            chess15().with_refiner(ImageRefiner::saddle_point()),
+            chess15().with_refiner(SaddlePoint::new(2).with_on_reject(OnReject::KeepCenterOfMass)),
         ),
     ]
 }
 
 fn chess15() -> DetectorConfig {
-    DetectorConfig::chess()
+    DetectorConfig::balanced()
         .with_threshold(15.0)
-        .with_chess(|c| c.on_refiner_reject = OnRefinerReject::KeepCenterOfMass)
+        .without_refiner()
 }
 
 fn read<T: for<'a> Deserialize<'a>>(path: &str) -> Result<T> {

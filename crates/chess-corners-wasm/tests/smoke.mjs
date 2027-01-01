@@ -1,10 +1,9 @@
-// Node smoke test for the JSON config path of the built wasm package.
+// Node smoke test of the built wasm package.
 //
 // Usage (after `wasm-pack build crates/chess-corners-wasm --target web`):
 //   node crates/chess-corners-wasm/tests/smoke.mjs [pkg-dir]
 //
-// Exercises the real wasm module (the Rust unit tests cannot call
-// `JSON.parse` / `JSON.stringify`, which the JSON glue delegates to).
+// It calls the real module: the Rust unit tests have no JavaScript host.
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -17,8 +16,10 @@ const {
   default: init,
   DetectorConfig,
   ChessDetector,
-  ImageRefiner,
-  SaddlePointConfig,
+  OnReject,
+  OrientationMethod,
+  SaddlePoint,
+  SearchScale,
   default_detector_config_json,
   defaultDetectorConfigJson,
 } = mod;
@@ -32,23 +33,30 @@ const throwsWith = (fn, needle) => {
   });
 };
 
-// Default JSON: parseable, snake_case, f32 values print shortest.
+// The JSON form, which every binding shares.
 const defaults = JSON.parse(default_detector_config_json());
 assert.equal(default_detector_config_json(), defaultDetectorConfigJson());
-assert.equal(defaults.threshold, 60);
-assert.equal(defaults.merge_radius, 3);
-assert.deepEqual(defaults.strategy, { chess: { ring: "canonical", center_of_mass: { radius: 2 } } });
-assert.deepEqual(defaults.refiner, {
-  saddle_point: { radius: 3, det_margin: 0.001, max_offset: 1.5, min_abs_det: 0.0001 },
+assert.deepEqual(defaults, {
+  threshold: 60,
+  scale: "full",
+  refiner: { saddle_point: { radius: 3, on_reject: "drop" } },
+  orientation: "ring_fit",
 });
-assert.equal(defaults.multiscale, "single_scale");
-assert.equal(defaults.upscale, "disabled");
-assert.equal(defaults.orientation_method, "ring_fit");
-
-// Every preset round-trips and f32 numbers keep their short form.
-const presets = ["fast", "balanced", "thorough", "chess"];
+assert.deepEqual(JSON.parse(DetectorConfig.fast().toJson()), { ...defaults, scale: "half" });
+assert.deepEqual(JSON.parse(DetectorConfig.thorough().toJson()), {
+  ...defaults,
+  threshold: 30,
+  scale: "double",
+  refiner: { saddle_point: { radius: 2, on_reject: "keep_center_of_mass" } },
+});
+// A 32-bit float prints as it was written.
+assert.equal(JSON.parse(DetectorConfig.fromJson('{"threshold": 0.28}').toJson()).threshold, 0.28);
+for (const cfg of [new DetectorConfig(), DetectorConfig.balanced(), new ChessDetector().getConfig()]) {
+  assert.equal(cfg.toJson(), default_detector_config_json());
+}
+const presets = ["fast", "balanced", "thorough"];
 for (const name of presets) {
-  // Also with the optional stages off: those are explicit nulls, because a
+  // Also without the optional stages: those are explicit nulls, because a
   // missing key reads back as the default.
   const cfg = DetectorConfig[name]();
   for (const c of [cfg, cfg.withoutRefiner().withoutOrientation()]) {
@@ -56,72 +64,59 @@ for (const name of presets) {
     assert.equal(DetectorConfig.fromJson(json).toJson(), json, name);
   }
 }
-const bare = JSON.parse(DetectorConfig.chess().withoutOrientation().toJson());
-assert.equal(bare.refiner, null);
-assert.equal(bare.orientation_method, null);
-
-// The constructors use the balanced level; the levels are the ChESS preset
-// plus the fields they name.
-for (const cfg of [new DetectorConfig(), DetectorConfig.balanced(), new ChessDetector().getConfig()]) {
-  assert.equal(cfg.toJson(), default_detector_config_json());
-}
-const chessJson = JSON.parse(DetectorConfig.chess().toJson());
-assert.deepEqual(chessJson, { ...defaults, threshold: 30, refiner: null });
-assert.deepEqual(JSON.parse(DetectorConfig.fast().toJson()), {
-  ...defaults,
-  multiscale: { pyramid: { levels: 2, min_size: 128, refinement_radius: 3 } },
-});
-assert.deepEqual(JSON.parse(DetectorConfig.thorough().toJson()), {
-  ...defaults,
-  threshold: 30,
-  strategy: { chess: { ...defaults.strategy.chess, on_refiner_reject: "keep_center_of_mass" } },
-  upscale: { fixed: 2 },
-  refiner: { saddle_point: { ...defaults.refiner.saddle_point, radius: 2 } },
-});
-assert.equal(
-  JSON.parse(DetectorConfig.fromJson('{"refiner":{"saddle_point":{}}}').toJson()).refiner.saddle_point.min_abs_det,
-  0.0001,
-);
-
-// Empty object = defaults; partial objects only override what they name.
+const bare = JSON.parse(new DetectorConfig().withoutRefiner().withoutOrientation().toJson());
+assert.deepEqual([bare.refiner, bare.orientation], [null, null]);
 assert.equal(DetectorConfig.fromJson("{}").toJson(), default_detector_config_json());
-const partial = JSON.parse(
-  DetectorConfig.fromJson('{"threshold": 55, "strategy": {"chess": {"on_refiner_reject": "keep_center_of_mass"}}}').toJson(),
-);
-assert.equal(partial.threshold, 55);
-assert.equal(partial.strategy.chess.on_refiner_reject, "keep_center_of_mass");
-assert.equal(partial.strategy.chess.ring, "canonical");
 
-// A JSON-built config drives a detector.
-const detector = ChessDetector.withConfig(DetectorConfig.fromJson('{"upscale": {"fixed": 2}}'));
-assert.equal(JSON.parse(detector.getConfig().toJson()).upscale.fixed, 2);
+// Fields and builders, over every enum value.
+{
+  const cfg = new DetectorConfig();
+  cfg.threshold = 30;
+  cfg.scale = SearchScale.Double;
+  const refiner = new SaddlePoint(2, OnReject.KeepCenterOfMass);
+  cfg.refiner = refiner;
+  assert.equal(cfg.toJson(), DetectorConfig.thorough().toJson());
+  // The assignment left the refiner usable, and the field returns a copy.
+  assert.equal(refiner.radius, 2);
+  assert.deepEqual([cfg.refiner.radius, cfg.refiner.onReject], [2, OnReject.KeepCenterOfMass]);
+  const built = new DetectorConfig().withThreshold(30).withScale(SearchScale.Double).withRefiner(refiner);
+  assert.equal(built.toJson(), cfg.toJson());
+  assert.equal(refiner.radius, 2);
+  assert.equal(new SaddlePoint(1).onReject, OnReject.Drop);
+
+  cfg.refiner = undefined;
+  cfg.orientation = undefined;
+  assert.deepEqual([cfg.refiner, cfg.orientation], [undefined, undefined]);
+  for (const [member, name] of [
+    ["Half", "half"],
+    ["Full", "full"],
+    ["Double", "double"],
+    ["Triple", "triple"],
+    ["Quadruple", "quadruple"],
+  ]) {
+    cfg.scale = SearchScale[member];
+    assert.equal(cfg.scale, SearchScale[member]);
+    assert.equal(JSON.parse(cfg.toJson()).scale, name);
+  }
+  for (const [member, name] of [["RingFit", "ring_fit"], ["DiskFit", "disk_fit"]]) {
+    cfg.orientation = OrientationMethod[member];
+    assert.equal(cfg.orientation, OrientationMethod[member]);
+    assert.equal(JSON.parse(cfg.withOrientation(OrientationMethod[member]).toJson()).orientation, name);
+  }
+  // A misspelt enum member is `undefined`.
+  assert.throws(() => (cfg.scale = SearchScale.Quintuple));
+  assert.throws(() => cfg.withScale(undefined));
+}
 
 // Errors are real JS errors with a useful message.
-throwsWith(() => DetectorConfig.fromJson("{not json"), "JSON");
-throwsWith(() => DetectorConfig.fromJson('{"threshold": "high"}'), "expected f32");
-throwsWith(() => DetectorConfig.fromJson('{"strategy": {"sobel": {}}}'), "sobel");
-throwsWith(() => DetectorConfig.fromJson('{"upscale": {"fixed": 2.5}}'), "invalid type");
 assert.throws(() => DetectorConfig.fromJson("{not json"), SyntaxError);
-// Unknown keys are rejected at every level, and the message names the key; for
-// a removed key or value it says what to do instead.
+throwsWith(() => DetectorConfig.fromJson('{"threshold": "high"}'), "expected f32");
+throwsWith(() => DetectorConfig.fromJson('{"scale": "quintuple"}'), "unknown variant `quintuple`");
 throwsWith(() => DetectorConfig.fromJson('{"treshold": 1.5}'), "unknown field `treshold`");
-throwsWith(() => DetectorConfig.fromJson('{"uncertainty": "off"}'), "`uncertainty` was removed in 3.0");
-for (const json of ['{"strategy": {"radon": {"ray_radius": 4}}}', '{"strategy": "radon"}']) {
-  throwsWith(() => DetectorConfig.fromJson(json), "`strategy.radon` was removed in 3.0");
-}
+throwsWith(() => DetectorConfig.fromJson('{"refiner": {"saddle_point": {}}}'), "missing field `radius`");
 throwsWith(
-  () => DetectorConfig.fromJson('{"strategy": {"chess": {"refiner": "center_of_mass"}}}'),
-  "unknown field `refiner`",
-);
-throwsWith(
-  () => DetectorConfig.fromJson('{"multiscale": {"pyramid": {"levels": 3, "min_size": 128, "refinement_radius": 3, "x": 1}}}'),
-  "unknown field `x`",
-);
-// Semantic validation (allowed upscale factors) happens at detector construction,
-// where the existing API throws the message as a plain string.
-assert.throws(
-  () => ChessDetector.withConfig(DetectorConfig.fromJson('{"upscale": {"fixed": 7}}')),
-  (e) => String(e).includes("7"),
+  () => DetectorConfig.fromJson('{"strategy": {"chess": {}}, "merge_radius": 3}'),
+  "a configuration of chess-corners 2.x",
 );
 
 // A board with ±4 gray levels of noise.
@@ -136,32 +131,6 @@ for (let y = 0; y < size; y++) {
     board[y * size + x] = Math.round((bright ? 200 : 40) + noise);
   }
 }
-// The image refiner is an immutable value, absent in the chess preset.
-const plainCfg = DetectorConfig.chess();
-assert.equal(plainCfg.refiner, undefined);
-const sp = new SaddlePointConfig();
-sp.maxOffset = 1.5;
-const refiner = ImageRefiner.saddlePointWith(sp);
-sp.maxOffset = 0.5; // the refiner holds a copy
-assert.equal(refiner.kind, "saddle_point");
-assert.equal(refiner.saddlePointConfig.maxOffset, 1.5);
-assert.equal(ImageRefiner.saddlePoint().saddlePointConfig.maxOffset, new SaddlePointConfig().maxOffset);
-const saddleCfg = plainCfg.withRefiner(refiner);
-assert.equal(plainCfg.refiner, undefined, "withRefiner returns a copy");
-assert.equal(saddleCfg.refiner.kind, "saddle_point");
-assert.equal(JSON.parse(saddleCfg.toJson()).refiner.saddle_point.max_offset, 1.5);
-assert.equal(JSON.parse(saddleCfg.toJson()).refiner.saddle_point.radius, 2);
-assert.ok(ChessDetector.withConfig(saddleCfg).detect(board, size, size).length > 0);
-assert.equal(saddleCfg.withChess({}).refiner.kind, "saddle_point");
-assert.equal(saddleCfg.withoutRefiner().refiner, undefined);
-assert.equal(JSON.parse(saddleCfg.withoutRefiner().toJson()).refiner, null);
-// The center-of-mass radius is edited through the shared chess payload.
-const comCfg = DetectorConfig.chess();
-comCfg.strategy.chess.centerOfMass.radius = 3;
-assert.equal(JSON.parse(comCfg.toJson()).strategy.chess.center_of_mass.radius, 3);
-// A refiner key in the strategy option objects is rejected.
-assert.throws(() => DetectorConfig.chess().withChess({ refiner: 1 }), (e) => String(e).includes("unexpected option"));
-
 const rgba = new Uint8Array(size * size * 4);
 for (let i = 0; i < size * size; i++) {
   rgba.set([board[i], board[i], board[i], 255], 4 * i);
@@ -170,7 +139,7 @@ for (let i = 0; i < size * size; i++) {
 // Every entry point checks its buffer length, including sizes whose product
 // wraps to zero in 32 bits, and leaves the detector usable.
 {
-  const det = ChessDetector.withConfig(DetectorConfig.chess());
+  const det = ChessDetector.withConfig(new DetectorConfig().withoutRefiner());
   const wrap = 65536;
   const empty = new Uint8Array(0);
   assert.throws(() => det.detect(board, size + 1, size), (e) => String(e).includes("length mismatch"));
@@ -226,7 +195,7 @@ for (let i = 0; i < size * size; i++) {
 
 // An ROI gives the corners of the whole image inside it, for gray and RGBA
 // pixels and every level.
-for (const name of ["fast", "balanced", "thorough"]) {
+for (const name of presets) {
   const det = ChessDetector.withConfig(DetectorConfig[name]());
   const [x0, y0, x1, y1] = [size / 4, size / 8, size - 8, size - 20];
   const points = (corners) => {
@@ -257,8 +226,7 @@ for (const name of ["fast", "balanced", "thorough"]) {
 // keeps the current one.
 for (const [json, needle] of [
   ['{"threshold": -1}', "threshold"],
-  ['{"merge_radius": -1}', "merge_radius"],
-  ['{"multiscale": {"pyramid": {"levels": 0, "min_size": 128, "refinement_radius": 3}}}', "levels"],
+  ['{"refiner": {"saddle_point": {"radius": 0}}}', "radius"],
 ]) {
   const cfg = DetectorConfig.fromJson(json);
   assert.throws(() => ChessDetector.withConfig(cfg), (e) => String(e).includes(needle), json);
@@ -267,4 +235,4 @@ for (const [json, needle] of [
   assert.equal(det.getConfig().toJson(), default_detector_config_json());
 }
 
-console.log("chess-corners-wasm JSON smoke test: ok");
+console.log("chess-corners-wasm smoke test: ok");

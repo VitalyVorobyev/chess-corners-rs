@@ -20,7 +20,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut detector = Detector::new(DetectorConfig::fast())?;
     let corners = detector.detect(&img)?;
     println!("image: {}", img_path.display());
-    println!("multiscale: {:?}", detector.config().multiscale);
+    println!("scale: {:?}", detector.config().scale);
     println!("found {} corners", corners.len());
 
     Ok(())

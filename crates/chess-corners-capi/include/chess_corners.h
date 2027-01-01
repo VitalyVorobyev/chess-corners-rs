@@ -31,16 +31,13 @@ typedef enum cc_status {
   CC_ERR_NULL_POINTER,
   /**
    * The image dimensions were invalid (zero, a size in bytes that
-   * overflows `size_t`, or a row stride smaller than the width).
+   * overflows `size_t`, also once enlarged by `cc_config::scale`, or a row
+   * stride smaller than the width).
    */
   CC_ERR_DIMENSION_MISMATCH,
   /**
-   * The upscale configuration was invalid.
-   */
-  CC_ERR_UPSCALE,
-  /**
-   * The configuration was invalid (e.g. an enum tag was out of range, or
-   * `refiner_radius` was above `255`).
+   * The configuration was invalid: an unknown tag, or a `threshold` or
+   * `refiner_radius` out of range.
    */
   CC_ERR_INVALID_CONFIG,
   /**
@@ -63,131 +60,65 @@ typedef enum cc_status {
 typedef struct cc_detector cc_detector;
 
 /**
- * Detector strategy tag stored in `cc_config::strategy`.
+ * Resolution at which corners are searched, relative to the image, stored in
+ * `cc_config::scale`. A higher one finds smaller squares and costs time in
+ * proportion to its pixels. No tag is zero.
  */
-typedef uint32_t cc_strategy_t;
+typedef uint32_t cc_search_scale_t;
 
 /**
- * Image-refiner tag stored in `cc_config::refiner`.
- *
- * The detector places its corners at the center of mass of its response; an
- * image refiner refines them on the input image. `cc_config::refiner_radius`
- * sets its window; the rest of its tuning keeps the library defaults.
+ * What places each corner on the image, stored in `cc_config::refiner`.
  */
 typedef uint32_t cc_image_refiner_t;
 
 /**
- * Orientation-fit tag stored in `cc_config::orientation_method`.
+ * What happens to a corner the image refiner rejects or does not converge on,
+ * stored in `cc_config::on_reject`.
+ */
+typedef uint32_t cc_on_reject_t;
+
+/**
+ * How the directions of the two grid axes are fitted at each corner, stored in
+ * `cc_config::orientation`.
  */
 typedef uint32_t cc_orientation_method_t;
 
 /**
- * ChESS sampling-ring tag stored in `cc_config::chess_ring`.
+ * Detector configuration.
  *
- * Deprecated: 3.0 keeps the canonical ring only. For blurred boards lower the
- * threshold instead.
- */
-typedef uint32_t cc_chess_ring_t;
-
-/**
- * What the detector does with a corner the image refiner rejects or does not
- * converge on, stored in `cc_config::on_refiner_reject`. Ignored without an
- * image refiner.
- */
-typedef uint32_t cc_on_refiner_reject_t;
-
-/**
- * Flat, C-fillable detector configuration.
- *
- * Construct one with a preset (`cc_config_default`, `cc_config_chess`, …)
- * and tweak the exposed fields. Every `DetectorConfig` knob is
- * representable here except some that keep their library defaults: the
- * localizers' tuning, the saddle-point refiner's acceptance limits, and the
- * pyramid's minimum level size and refinement radius. A zero-initialised
- * `refiner` is `CC_IMAGE_REFINER_NONE`.
- *
- * A field marked deprecated goes in 3.0; leave it at the value of the preset.
+ * Start from a preset (`cc_config_default`, `cc_config_fast`, …) and change the
+ * fields your images need. An unknown tag in any field is
+ * `CC_ERR_INVALID_CONFIG`, and so is a zero-initialised `cc_config`.
  */
 typedef struct cc_config {
   /**
-   * `CC_STRATEGY_CHESS`.
-   */
-  cc_strategy_t strategy;
-  /**
-   * Acceptance threshold, finite and `>= 0`: an absolute floor on the
-   * response.
+   * A corner needs a response above it, finite and `>= 0`. Lower it to get
+   * fainter corners, raise it to get fewer false ones.
    */
   float threshold;
   /**
-   * Non-maximum-suppression half-radius in working-resolution pixels.
-   * Deprecated: 3.0 fixes it at 2.
+   * One of the `CC_SCALE_*` constants.
    */
-  uint32_t nms_radius;
-  /**
-   * Minimum positive-response neighbours required to accept a candidate:
-   * at most the `(2·nms_radius + 1)² − 1` the window holds.
-   * Deprecated: 3.0 fixes it at 2.
-   */
-  uint32_t min_cluster_size;
+  cc_search_scale_t scale;
   /**
    * One of the `CC_IMAGE_REFINER_*` constants.
    */
   cc_image_refiner_t refiner;
   /**
-   * One of the `CC_ORIENTATION_*` constants.
-   */
-  cc_orientation_method_t orientation_method;
-  /**
-   * `0` runs single-scale detection; any non-zero value enables
-   * coarse-to-fine detection on a pyramid of `pyramid_levels` levels.
-   * Start from `cc_config_fast()`, which has it on with two levels.
-   */
-  uint32_t multiscale;
-  /**
-   * Cross-level duplicate-suppression radius in base-image pixels.
-   * After coarse-level seeds are refined into the base image, refined
-   * positions within this radius are merged into one output corner.
-   * Finite and `>= 0`; `0` turns merging off. Deprecated: 3.0 fixes it at 3 px.
-   */
-  float merge_radius;
-  /**
-   * Pre-pipeline integer upscale factor. `0` disables upscaling (the
-   * explicit off-state); `2`, `3`, or `4` upscale by that factor before
-   * detection. Any other value (including `1`) is rejected with
-   * `CC_ERR_UPSCALE`. Output coordinates are rescaled back to the input
-   * pixel frame.
-   */
-  uint32_t upscale_factor;
-  /**
-   * One of the `CC_CHESS_RING_*` constants. Deprecated, see `cc_chess_ring_t`.
-   */
-  cc_chess_ring_t chess_ring;
-  /**
-   * One of the `CC_ON_REFINER_REJECT_*` constants (any other value is
-   * `CC_ERR_INVALID_CONFIG`): what the detector does with a corner the
-   * image refiner rejects or does not converge on. Ignored without an image
-   * refiner. Every preset but
-   * `cc_config_thorough()` and a zero-initialised config select
-   * `CC_ON_REFINER_REJECT_DROP`.
-   */
-  cc_on_refiner_reject_t on_refiner_reject;
-  /**
-   * Number of pyramid levels, the full-resolution image included. It has no
-   * effect until `multiscale` is non-zero. Then it is `2` to `255`, or `0`
-   * for three. Each level halves the resolution, and detection starts on the
-   * smallest; levels whose shorter side would fall below 128 px are left
-   * out. `1` and values above `255` are `CC_ERR_INVALID_CONFIG`.
-   * Deprecated: 3.0 fixes it at 2.
-   */
-  uint32_t pyramid_levels;
-  /**
-   * Half-size of the saddle-point refiner's window in pixels. It has no
-   * effect while `refiner` is `CC_IMAGE_REFINER_NONE`. Otherwise it is `1`
-   * to `255`, or `0` for the refiner's default (`2`), and a larger value is
-   * `CC_ERR_INVALID_CONFIG`. The window is `2·refiner_radius + 1` pixels
-   * wide.
+   * Half-size of the saddle-point refiner's patch in image pixels, `1` to
+   * `255`; ignored without a refiner. The patch must hold the corner and
+   * nothing else: `3` suits plain boards, `2` small squares, and `1` sharp
+   * ChArUco boards with squares below about 18 px.
    */
   uint32_t refiner_radius;
+  /**
+   * One of the `CC_ON_REJECT_*` constants; no effect without a refiner.
+   */
+  cc_on_reject_t on_reject;
+  /**
+   * One of the `CC_ORIENTATION_*` constants.
+   */
+  cc_orientation_method_t orientation;
 } cc_config;
 
 /**
@@ -258,97 +189,100 @@ typedef struct cc_result {
 } cc_result;
 
 /**
- * ChESS kernel detector.
+ * Search a half-resolution copy, then the full resolution in a small window
+ * around each corner found there. An image whose shorter side is below 256 px
+ * is searched as by `CC_SCALE_FULL`.
  */
-#define CC_STRATEGY_CHESS 0
+#define CC_SCALE_HALF 1
 
 /**
- * No image refiner (the zero-initialised value).
+ * Search the image as it is.
+ */
+#define CC_SCALE_FULL 2
+
+/**
+ * Search a copy enlarged 2 times.
+ */
+#define CC_SCALE_DOUBLE 3
+
+/**
+ * Search a copy enlarged 3 times.
+ */
+#define CC_SCALE_TRIPLE 4
+
+/**
+ * Search a copy enlarged 4 times.
+ */
+#define CC_SCALE_QUADRUPLE 5
+
+/**
+ * Nothing: a corner stays at the center of mass of the detector's response.
  */
 #define CC_IMAGE_REFINER_NONE 0
 
 /**
- * Saddle-point refiner. It replaces the center of mass, starts
- * from the integer peak and drops a corner it rejects (unless
- * `cc_config::on_refiner_reject` keeps it).
+ * The saddle point of a quadratic surface fitted to the pixels around the
+ * corner.
  */
 #define CC_IMAGE_REFINER_SADDLE_POINT 1
 
 /**
- * 16-sample ring Gauss-Newton fit (the default).
+ * Drop a rejected corner, and keep a non-converged one at its first fit.
+ */
+#define CC_ON_REJECT_DROP 0
+
+/**
+ * Give both kinds of corner their center-of-mass position. The refiner then
+ * filters no noise: on a noisy image raise the threshold.
+ */
+#define CC_ON_REJECT_KEEP_CENTER_OF_MASS 1
+
+/**
+ * Fit a model of the corner to the 16 samples of the detector's ring.
  */
 #define CC_ORIENTATION_RING_FIT 0
 
 /**
- * Fit to every pixel within 5.5 or 8 px of the corner: more accurate than the
- * ring fit on overexposed or skewed corners, at several times the cost.
+ * Fit every pixel within 5.5 or 8 px: more accurate than the ring fit on
+ * overexposed or skewed corners, at several times the cost.
  */
 #define CC_ORIENTATION_DISK_FIT 1
 
 /**
- * Skip the per-corner orientation fit. Detected corners then have
+ * Skip the fit, the largest cost per corner. Corners then have
  * `cc_corner::has_orientation == 0` and a zeroed `axes` array.
  */
 #define CC_ORIENTATION_NONE 2
-
-/**
- * Paper-default radius-5 ring (16 samples).
- */
-#define CC_CHESS_RING_CANONICAL 0
-
-/**
- * Radius-10 ring: a larger support window that samples farther from
- * the candidate centre. Deprecated, see `cc_chess_ring_t`.
- */
-#define CC_CHESS_RING_BROAD 1
-
-/**
- * Drop a rejected corner and keep a non-converged one at its integer-grid
- * fit (the zero-initialised value).
- */
-#define CC_ON_REFINER_REJECT_DROP 0
-
-/**
- * Give either corner the center-of-mass position.
- */
-#define CC_ON_REFINER_REJECT_KEEP_CENTER_OF_MASS 1
 
 #ifdef __cplusplus
 extern "C" {
 #endif // __cplusplus
 
 /**
- * Default configuration: `cc_config_balanced()`. Start from this or another
- * preset rather than a zero-initialised `cc_config`, whose threshold and
- * NMS fields are zero.
+ * Default configuration: `cc_config_balanced()`.
  */
 struct cc_config cc_config_default(void);
 
 /**
- * ChESS seeded at half resolution: the fastest level on large images, for
+ * Search at half resolution: the fastest level on large images, for
  * chessboard squares of 14 px and more, ChArUco squares of 80 px and more. See
  * <https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-which-config-do-i-need>
  */
 struct cc_config cc_config_fast(void);
 
 /**
- * ChESS at full resolution: the default level, for chessboard squares of 7 px
+ * Search at full resolution: the default level, for chessboard squares of 7 px
  * and more, PuzzleBoard squares of 20 px and more, ChArUco squares of 40 px
  * and more.
  */
 struct cc_config cc_config_balanced(void);
 
 /**
- * ChESS at double resolution: the slowest level, for chessboard squares of
+ * Search at double resolution: the slowest level, for chessboard squares of
  * 5 px and more, ChArUco squares of 20 px and more. It finds smaller squares;
  * its positions are better only beside markers and dots, and on small squares.
  */
 struct cc_config cc_config_thorough(void);
-
-/**
- * The ChESS detector alone: single-scale, with no image refiner.
- */
-struct cc_config cc_config_chess(void);
 
 /**
  * Detect corners in an 8-bit, row-major grayscale image without padding

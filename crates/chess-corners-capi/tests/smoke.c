@@ -34,7 +34,7 @@ int main(void) {
         }
     }
 
-    cc_config cfg = cc_config_chess();
+    cc_config cfg = cc_config_default();
     cc_result out = {NULL, 0};
     cc_status st = cc_detect_u8(img, w, h, &cfg, &out);
     if (st != CC_OK) {
@@ -58,42 +58,25 @@ int main(void) {
         return 3;
     }
 
-    /* Invalid values in the new flat fields must map to a clean status
-     * (not a panic or UB). An out-of-range upscale factor is rejected with
-     * CC_ERR_UPSCALE; an unknown ring tag with CC_ERR_INVALID_CONFIG. */
-    cc_config bad_upscale = cc_config_chess();
-    bad_upscale.upscale_factor = 5; /* only 0 (off) and 2..4 are valid */
+    /* An unknown tag in any field and a number out of range are an error. */
+    cc_config invalid[7];
+    for (size_t i = 0; i < 7; ++i) {
+        invalid[i] = cc_config_default();
+    }
+    invalid[0].scale = 99;
+    invalid[1].refiner = 99;
+    invalid[2].on_reject = 99;
+    invalid[3].orientation = 99;
+    invalid[4].threshold = -1.0f;
+    invalid[5].refiner_radius = 256;
+    invalid[6] = (cc_config){0};
     cc_result ignored = {NULL, 0};
-    if (cc_detect_u8(img, w, h, &bad_upscale, &ignored) != CC_ERR_UPSCALE) {
-        fprintf(stderr, "invalid upscale factor was not rejected\n");
-        free(img);
-        return 4;
-    }
-
-    cc_config bad_ring = cc_config_chess();
-    bad_ring.chess_ring = 99; /* unknown tag */
-    if (cc_detect_u8(img, w, h, &bad_ring, &ignored) != CC_ERR_INVALID_CONFIG) {
-        fprintf(stderr, "unknown ring tag was not rejected\n");
-        free(img);
-        return 5;
-    }
-
-    /* The ChESS preset and a zero-initialised config run no image refiner; the
-     * default runs the saddle-point one, and an unknown tag is rejected. */
-    const cc_config zeroed = {0};
-    cc_config bad_refiner = cc_config_default();
-    if (bad_refiner.refiner != CC_IMAGE_REFINER_SADDLE_POINT ||
-        cc_config_chess().refiner != CC_IMAGE_REFINER_NONE ||
-        zeroed.refiner != CC_IMAGE_REFINER_NONE) {
-        fprintf(stderr, "a preset has the wrong image refiner\n");
-        free(img);
-        return 9;
-    }
-    bad_refiner.refiner = 99;
-    if (cc_detect_u8(img, w, h, &bad_refiner, &ignored) != CC_ERR_INVALID_CONFIG) {
-        fprintf(stderr, "unknown image-refiner tag was not rejected\n");
-        free(img);
-        return 10;
+    for (size_t i = 0; i < 7; ++i) {
+        if (cc_detect_u8(img, w, h, &invalid[i], &ignored) != CC_ERR_INVALID_CONFIG) {
+            fprintf(stderr, "invalid config %zu was not rejected\n", i);
+            free(img);
+            return 4;
+        }
     }
 
     /* Each level detects; the default is the balanced one. */
@@ -110,40 +93,25 @@ int main(void) {
             return 13;
         }
     }
-    if (cc_config_default().refiner_radius != levels[1].refiner_radius ||
-        levels[0].pyramid_levels != 2) {
-        fprintf(stderr, "a level preset has the wrong fields\n");
+    if (levels[0].scale != CC_SCALE_HALF || levels[1].scale != CC_SCALE_FULL ||
+        levels[2].scale != CC_SCALE_DOUBLE || cc_config_default().scale != CC_SCALE_FULL) {
+        fprintf(stderr, "a level preset has the wrong scale\n");
         free(img);
         return 13;
     }
 
-    /* Switching a stage off is enough: its other settings are ignored. */
-    cc_config no_refiner = cc_config_balanced();
+    /* Without a refiner its other settings are not looked at. */
+    cc_config no_refiner = cc_config_default();
     no_refiner.refiner = CC_IMAGE_REFINER_NONE;
-    cc_config no_pyramid = cc_config_fast();
-    no_pyramid.multiscale = 0;
-    const cc_config switched_off[2] = {no_refiner, no_pyramid};
-    for (size_t i = 0; i < 2; ++i) {
-        cc_result off_out = {NULL, 0};
-        const cc_status off_st = cc_detect_u8(img, w, h, &switched_off[i], &off_out);
-        const size_t found = off_out.len;
-        cc_result_free(&off_out);
-        if (off_st != CC_OK || found < 49) {
-            fprintf(stderr, "a preset with a stage switched off found %zu corners\n", found);
-            free(img);
-            return 14;
-        }
-    }
-    /* Out of range for a stage that is on. */
-    cc_config wide = cc_config_balanced();
-    wide.refiner_radius = 256;
-    cc_config flat = cc_config_fast();
-    flat.pyramid_levels = 1;
-    if (cc_detect_u8(img, w, h, &wide, &ignored) != CC_ERR_INVALID_CONFIG ||
-        cc_detect_u8(img, w, h, &flat, &ignored) != CC_ERR_INVALID_CONFIG) {
-        fprintf(stderr, "an out-of-range setting was not rejected\n");
+    no_refiner.refiner_radius = 0;
+    cc_result off_out = {NULL, 0};
+    const cc_status off_st = cc_detect_u8(img, w, h, &no_refiner, &off_out);
+    const size_t off_found = off_out.len;
+    cc_result_free(&off_out);
+    if (off_st != CC_OK || off_found < 49) {
+        fprintf(stderr, "without a refiner: %zu corners\n", off_found);
         free(img);
-        return 15;
+        return 14;
     }
 
     /* A handle gives the corners of the one-shot call, frame after frame, for

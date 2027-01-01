@@ -17,14 +17,13 @@
 //! SIMD speedup for this kernel. (The `rayon` feature would also affect
 //! this entry point; leave it off to measure single-thread kernel cost.)
 
-use chess_corners_core::{chess_response_u8, ChessParams};
+use chess_corners_core::chess_response_u8;
 use chess_corners_testutil::synth_chessboard;
 use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion, Throughput};
 use std::hint::black_box;
 
 fn bench_chess_response_kernel(c: &mut Criterion) {
     let sides: &[usize] = &[256, 512, 1024];
-    let params = ChessParams::default();
 
     let mut group = c.benchmark_group("chess_response_kernel");
     for &side in sides {
@@ -36,7 +35,7 @@ fn bench_chess_response_kernel(c: &mut Criterion) {
             &img,
             |b, img| {
                 b.iter(|| {
-                    let resp = chess_response_u8(black_box(img), side, side, &params);
+                    let resp = chess_response_u8(black_box(img), side, side);
                     black_box(resp.data().len())
                 });
             },

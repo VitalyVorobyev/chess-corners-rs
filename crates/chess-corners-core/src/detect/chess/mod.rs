@@ -14,6 +14,5 @@
 
 pub mod detect;
 pub mod detector;
-mod neighbors;
 pub mod response;
 pub(crate) mod ring;

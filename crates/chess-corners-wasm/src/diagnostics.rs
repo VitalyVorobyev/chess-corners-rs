@@ -11,23 +11,24 @@ pub struct DetectionReport(pub(crate) rs::DetectionReport);
 
 #[wasm_bindgen]
 impl DetectionReport {
-    /// The search of the whole image. With a pyramid it runs on the smallest
-    /// level, and what it finds only says where `windowSearch` looks.
+    /// The search of the whole image. At `SearchScale.Half` it runs on the
+    /// half-resolution copy, and what it finds only says where `windowSearch`
+    /// looks.
     #[wasm_bindgen(getter)]
     pub fn search(&self) -> SearchReport {
         SearchReport(self.0.search)
     }
 
     /// The search at full resolution, in a window around each corner that
-    /// `search` found. `undefined` without a pyramid, when the image is too
-    /// small for one, and when `search` found nothing. Neighbouring windows
+    /// `search` found. `undefined` at the other scales, when the image
+    /// is too small, and when `search` found nothing. Neighbouring windows
     /// overlap, so it may count a corner more than once.
     #[wasm_bindgen(getter, js_name = windowSearch)]
     pub fn window_search(&self) -> Option<SearchReport> {
         self.0.window_search.map(SearchReport)
     }
 
-    /// Corners dropped because a stronger one lies within `mergeRadius`.
+    /// Corners dropped because a stronger one lies within 3 px.
     #[wasm_bindgen(getter, js_name = mergedDuplicates)]
     pub fn merged_duplicates(&self) -> usize {
         self.0.merged_duplicates
@@ -65,8 +66,7 @@ impl SearchReport {
         self.0.height
     }
 
-    /// Pixels of the searched map per input pixel: below 1 with a pyramid,
-    /// above 1 with `upscale`.
+    /// Pixels of the searched map per input pixel.
     #[wasm_bindgen(getter)]
     pub fn scale(&self) -> f32 {
         self.0.scale
@@ -91,8 +91,7 @@ impl SearchReport {
         self.0.candidates
     }
 
-    /// Candidates dropped because fewer than `detection.minClusterSize`
-    /// neighbours have a positive response.
+    /// Candidates dropped because fewer than 2 neighbours have a positive response.
     #[wasm_bindgen(getter, js_name = removedIsolated)]
     pub fn removed_isolated(&self) -> usize {
         self.0.removed_isolated

@@ -4,12 +4,9 @@ Ergonomic chessboard corner detector on top of `chess-corners-core`.
 
 This crate is the public Rust API:
 
-- `DetectorConfig` with presets for the size of your squares, a single numeric
-  `threshold`, an optional image refiner (`ImageRefiner`) and optional upscaling
-  (`UpscaleConfig`)
-- single-scale and coarse-to-fine multiscale detection through a single
-  `Detector` struct that reuses pyramid and scratch buffers across
-  frames
+- `DetectorConfig` with presets for the size of your squares and four fields:
+  `threshold`, `scale`, `refiner` and `orientation`
+- `Detector`, which reuses its buffers across frames
 - optional `image::GrayImage` helpers
 - optional CLI binary
 
@@ -33,23 +30,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-`Detector` owns the pyramid and upscale scratch buffers, so calling
-`detector.detect(&img)` repeatedly on successive frames does not
-re-allocate.
+Keep the `Detector` for successive frames: it then does not re-allocate.
 
 ## Presets
 
 [Which config do I need?](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-which-config-do-i-need)
 lists the common cases with one line of code each.
 
-- `DetectorConfig::fast()`, `balanced()` (the default) and `thorough()` search
-  at three levels, for chessboard squares of 14, 7 and 5 px and
-  more, and ChArUco squares of 80, 40 and 20 px and more. PuzzleBoard squares
-  below 20 px need `thorough()`.
-- `DetectorConfig::chess()` searches at full resolution without an image
-  refiner. Every other preset refines the corners with the saddle-point fit.
+`DetectorConfig::fast()`, `balanced()` (the default) and `thorough()` search at
+half, full and double resolution, for chessboard squares of 14, 7 and 5 px and
+more, and ChArUco squares of 80, 40 and 20 px and more. PuzzleBoard squares
+below 20 px need `thorough()`.
 
-## Public config shape
+## Config
 
 Start from a preset and change what your images need:
 
@@ -63,10 +56,7 @@ let cfg = DetectorConfig::balanced()
 
 The
 [configuration reference](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#22-configuration-reference)
-gives the unit of every field and says which ones to leave alone.
-
-`MultiscaleConfig`, `UpscaleConfig` and `ImageRefiner` use the same
-enum-with-payload shape, so the JSON and binding surface stays uniform.
+says what each field does and when to change it.
 
 `Detector::new` and `Detector::set_config` reject values that make no
 sense, such as a negative threshold; `DetectorConfig::validate` runs
@@ -97,26 +87,19 @@ every descriptor's `axes` comes back `None`.
 
 ## Subpixel localization
 
-The detector places its corners at the center of mass of its response
-map. An image refiner (`DetectorConfig::refiner`) places them more accurately
-on the image. Every preset but `chess()` sets the saddle-point one, and
-`without_refiner()` removes it. Its setting is the radius of its window:
+Every preset places the corners with the saddle-point refiner, which fits the
+image around each one. Its setting is the radius of its window:
 
 ```rust
-use chess_corners::{DetectorConfig, ImageRefiner, SaddlePointConfig};
+use chess_corners::{DetectorConfig, SaddlePoint};
 
-// `SaddlePointConfig` is `#[non_exhaustive]`: start from `Default` and
-// set the fields you need.
-let mut saddle = SaddlePointConfig::default();
-saddle.radius = 5; // for defocused images
-let cfg = DetectorConfig::balanced().with_refiner(ImageRefiner::SaddlePoint(saddle));
+let cfg = DetectorConfig::balanced().with_refiner(SaddlePoint::new(5)); // for defocused images
 ```
 
-The image refiner replaces the center of mass, starts from the
-integer peak and drops a corner it rejects, unless
-`ChessConfig::on_refiner_reject` is `OnRefinerReject::KeepCenterOfMass`,
-which gives the corners it rejects or does not converge on their
-center-of-mass position.
+It drops a corner it rejects, unless its `on_reject` is
+`OnReject::KeepCenterOfMass`, which gives the corners it rejects or does not
+converge on the center of mass of the detector's response. `without_refiner()`
+places every corner there.
 
 ## CLI config shape
 
@@ -138,8 +121,8 @@ See:
 
 ## Examples
 
-- Single-scale: `cargo run -p chess-corners --example single_scale_image -- testimages/mid.png`
-- Multiscale: `cargo run -p chess-corners --example multiscale_image -- testimages/large.png`
+- Full resolution: `cargo run -p chess-corners --example single_scale_image -- testimages/mid.png`
+- From half resolution: `cargo run -p chess-corners --example multiscale_image -- testimages/large.png`
 
 ## Feature flags
 

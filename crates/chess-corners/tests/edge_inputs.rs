@@ -1,24 +1,18 @@
 //! Inputs at the edge of the supported range: images too small for a
-//! pyramid or for one detector support, and ROIs far outside the image.
-
-// It covers the deprecated settings too.
-#![allow(deprecated)]
+//! half-resolution search or for one detector support, and ROIs far outside the image.
 
 use std::path::PathBuf;
 
 use chess_corners::diagnostics::chess_response_u8;
-use chess_corners::{
-    CornerDescriptor, Detector, DetectorConfig, ImageRefiner, MultiscaleConfig, Roi, UpscaleConfig,
-};
+use chess_corners::{CornerDescriptor, Detector, DetectorConfig, Roi, SaddlePoint, SearchScale};
 use chess_corners_testutil::aa_chessboard;
 use image::GrayImage;
 
-fn presets() -> [(&'static str, DetectorConfig); 4] {
+fn presets() -> [(&'static str, DetectorConfig); 3] {
     [
         ("fast", DetectorConfig::fast()),
         ("balanced", DetectorConfig::balanced()),
         ("thorough", DetectorConfig::thorough()),
-        ("chess", DetectorConfig::chess()),
     ]
 }
 
@@ -29,29 +23,25 @@ fn bits(corners: &[CornerDescriptor]) -> Vec<[u32; 3]> {
         .collect()
 }
 
-/// A 125-row strip of a public test image: its short side is below the
-/// presets' `min_size` of 128.
+/// A 125-row strip of a public test image: its short side is too small for a
+/// half-resolution copy.
 fn strip() -> GrayImage {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testimages/mid.png");
     let img = image::open(path).expect("test image").to_luma8();
     image::imageops::crop_imm(&img, 0, 200, img.width(), 125).to_image()
 }
 
-/// An image too small for the requested pyramid is detected at full
-/// resolution, exactly as the single-scale preset does.
+/// An image too small to be searched at half resolution is searched at full
+/// resolution.
 #[test]
-fn multiscale_on_a_short_image_equals_single_scale() {
+fn half_scale_on_a_short_image_equals_full_scale() {
     let img = strip();
-    for (single, multi) in [
-        (DetectorConfig::balanced(), DetectorConfig::fast()),
-        (
-            DetectorConfig::chess(),
-            DetectorConfig::chess().with_multiscale(MultiscaleConfig::pyramid_default()),
-        ),
-    ] {
-        let expected = Detector::new(single).unwrap().detect(&img).unwrap();
+    let full = DetectorConfig::balanced();
+    for full in [full, full.without_refiner()] {
+        let half = full.with_scale(SearchScale::Half);
+        let expected = Detector::new(full).unwrap().detect(&img).unwrap();
         assert!(!expected.is_empty());
-        let got = Detector::new(multi).unwrap().detect(&img).unwrap();
+        let got = Detector::new(half).unwrap().detect(&img).unwrap();
         assert_eq!(bits(&got), bits(&expected));
     }
 }
@@ -63,8 +53,8 @@ fn tiny_images_have_no_corners() {
     for (name, preset) in presets() {
         for cfg in [
             preset,
-            preset.with_refiner(ImageRefiner::saddle_point()),
-            preset.with_upscale(UpscaleConfig::Fixed(2)),
+            preset.without_refiner(),
+            preset.with_scale(SearchScale::Double),
         ] {
             let mut det = Detector::new(cfg).unwrap();
             for (w, h) in [
@@ -83,7 +73,7 @@ fn tiny_images_have_no_corners() {
                 let corners = det.detect_u8_roi(&img, w, h, roi).unwrap();
                 assert!(corners.is_empty(), "{name} ROI {w}x{h}");
                 let (wide, high) = (w as usize, h as usize);
-                let map = chess_response_u8(&img, wide, high, &cfg.chess_params());
+                let map = chess_response_u8(&img, wide, high);
                 assert!(map.data().iter().all(|&v| v == 0.0), "{name} {w}x{h}");
                 let report = det.diagnostics().report_u8(&img, w, h).unwrap();
                 assert_eq!(report.corners, 0, "{name} {w}x{h}");
@@ -97,38 +87,12 @@ fn tiny_images_have_no_corners() {
         // Large enough to detect on once upscaled, while a refiner window
         // still leaves the input.
         let cfg = preset
-            .with_upscale(UpscaleConfig::Fixed(4))
-            .with_refiner(ImageRefiner::saddle_point());
+            .with_scale(SearchScale::Quadruple)
+            .with_refiner(SaddlePoint::new(2));
         for (w, h) in [(1u32, 1u32), (4, 4), (4, 200), (8, 100)] {
             let img: Vec<u8> = (0..w * h).map(|i| (i * 37 % 251) as u8).collect();
             Detector::new(cfg).unwrap().detect_u8(&img, w, h).unwrap();
         }
-    }
-}
-
-/// A refinement radius that covers the image, whatever its magnitude, makes
-/// every seed search the whole image: the result is the single-scale one.
-#[test]
-fn huge_refinement_radius_searches_the_whole_image() {
-    const SIDE: usize = 256;
-    let img = aa_chessboard(SIDE, 40, (0.35, 0.7), 20, 220);
-    let detect = |cfg| {
-        Detector::new(cfg)
-            .unwrap()
-            .detect_u8(&img, SIDE as u32, SIDE as u32)
-            .unwrap()
-    };
-    let sorted = |corners: &[CornerDescriptor]| {
-        let mut bits = bits(corners);
-        bits.sort_unstable();
-        bits
-    };
-    let expected = detect(DetectorConfig::chess());
-    assert!(expected.len() > 20);
-    for radius in [SIDE as u32, i32::MAX as u32, u32::MAX] {
-        let cfg =
-            DetectorConfig::chess().with_multiscale(MultiscaleConfig::pyramid(2, 128, radius));
-        assert_eq!(sorted(&detect(cfg)), sorted(&expected), "{radius}");
     }
 }
 

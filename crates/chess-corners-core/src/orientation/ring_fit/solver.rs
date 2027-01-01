@@ -287,7 +287,6 @@ pub(crate) fn solve_linear<const N: usize>(a: &[[f32; N]; N], b: &[f32; N]) -> O
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::detect::chess::ring::ring_offsets;
     use crate::orientation::descriptor::ring_angles;
     use crate::orientation::reference_std_errors;
 
@@ -295,7 +294,7 @@ mod tests {
     /// stays with its axis.
     #[test]
     fn std_errors_follow_their_axis_through_canonicalisation() {
-        let phi = ring_angles(ring_offsets(5));
+        let phi = ring_angles();
         let (t1, t2) = (20f32.to_radians(), 85f32.to_radians());
         let h = |p: f32, t: f32| (TANH_BETA * (p - t).sin()).tanh();
         let mut samples = [0.0f32; 16];

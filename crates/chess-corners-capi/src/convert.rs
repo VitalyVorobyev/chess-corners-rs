@@ -20,194 +20,108 @@
 //! map to [`crate::cc_status::CC_ERR_INVALID_CONFIG`] instead of panicking.
 //! Detection itself is wrapped in `catch_unwind` by the callers.
 
-// The C ABI offers the deprecated settings until 3.0.
-#![allow(deprecated)]
-
 use chess_corners::{
-    ChessError, ChessRing, CornerDescriptor, DetectionStrategy, DetectorConfig, ImageRefiner,
-    MultiscaleConfig, OnRefinerReject, OrientationMethod, SaddlePointConfig, UpscaleConfig,
+    ChessError, CornerDescriptor, DetectorConfig, ImageRefiner, OnReject, OrientationMethod,
+    SaddlePoint, SearchScale,
 };
 
 use crate::{
-    cc_axis, cc_chess_ring_t, cc_config, cc_corner, cc_image_refiner_t, cc_on_refiner_reject_t,
-    cc_status, CC_CHESS_RING_BROAD, CC_CHESS_RING_CANONICAL, CC_IMAGE_REFINER_NONE,
-    CC_IMAGE_REFINER_SADDLE_POINT, CC_ON_REFINER_REJECT_DROP,
-    CC_ON_REFINER_REJECT_KEEP_CENTER_OF_MASS, CC_ORIENTATION_DISK_FIT, CC_ORIENTATION_NONE,
-    CC_ORIENTATION_RING_FIT, CC_STRATEGY_CHESS,
+    cc_axis, cc_config, cc_corner, cc_status, CC_IMAGE_REFINER_NONE, CC_IMAGE_REFINER_SADDLE_POINT,
+    CC_ON_REJECT_DROP, CC_ON_REJECT_KEEP_CENTER_OF_MASS, CC_ORIENTATION_DISK_FIT,
+    CC_ORIENTATION_NONE, CC_ORIENTATION_RING_FIT, CC_SCALE_DOUBLE, CC_SCALE_FULL, CC_SCALE_HALF,
+    CC_SCALE_QUADRUPLE, CC_SCALE_TRIPLE,
 };
 
-/// Convert a flat [`cc_config`] into a facade [`DetectorConfig`].
+/// Convert a [`cc_config`] into a facade [`DetectorConfig`].
 ///
-/// The flat config carries every `DetectorConfig` knob except the ones
-/// [`cc_config`] documents as fixed. Fields that do not apply are ignored:
-/// `pyramid_levels` without `multiscale`, and `refiner_radius`
-/// without a refiner.
-///
-/// Returns [`cc_status::CC_ERR_INVALID_CONFIG`] on an unknown enum tag or
-/// a `pyramid_levels` out of range, and [`cc_status::CC_ERR_UPSCALE`] on an invalid `upscale_factor`.
-/// The other values are checked by `Detector::new` (see [`map_error`]).
+/// An unknown tag is [`cc_status::CC_ERR_INVALID_CONFIG`]. `Detector::new` checks
+/// the numbers (see [`map_error`]).
 pub(crate) fn to_detector_config(cfg: &cc_config) -> Result<DetectorConfig, cc_status> {
-    let orientation_method: Option<OrientationMethod> = match cfg.orientation_method {
+    let scale = match cfg.scale {
+        CC_SCALE_HALF => SearchScale::Half,
+        CC_SCALE_FULL => SearchScale::Full,
+        CC_SCALE_DOUBLE => SearchScale::Double,
+        CC_SCALE_TRIPLE => SearchScale::Triple,
+        CC_SCALE_QUADRUPLE => SearchScale::Quadruple,
+        _ => return Err(cc_status::CC_ERR_INVALID_CONFIG),
+    };
+    let on_reject = match cfg.on_reject {
+        CC_ON_REJECT_DROP => OnReject::Drop,
+        CC_ON_REJECT_KEEP_CENTER_OF_MASS => OnReject::KeepCenterOfMass,
+        _ => return Err(cc_status::CC_ERR_INVALID_CONFIG),
+    };
+    let mut config = DetectorConfig::default()
+        .with_threshold(cfg.threshold)
+        .with_scale(scale);
+    config.refiner = match cfg.refiner {
+        CC_IMAGE_REFINER_NONE => None,
+        CC_IMAGE_REFINER_SADDLE_POINT => {
+            let radius =
+                i32::try_from(cfg.refiner_radius).map_err(|_| cc_status::CC_ERR_INVALID_CONFIG)?;
+            Some(SaddlePoint::new(radius).with_on_reject(on_reject).into())
+        }
+        _ => return Err(cc_status::CC_ERR_INVALID_CONFIG),
+    };
+    config.orientation = match cfg.orientation {
         CC_ORIENTATION_RING_FIT => Some(OrientationMethod::RingFit),
         CC_ORIENTATION_DISK_FIT => Some(OrientationMethod::DiskFit),
         CC_ORIENTATION_NONE => None,
         _ => return Err(cc_status::CC_ERR_INVALID_CONFIG),
     };
-
-    let refiner = match cfg.refiner {
-        CC_IMAGE_REFINER_NONE => None,
-        CC_IMAGE_REFINER_SADDLE_POINT => {
-            let mut saddle_point = SaddlePointConfig::default();
-            if cfg.refiner_radius != 0 {
-                saddle_point.radius = i32::try_from(cfg.refiner_radius)
-                    .map_err(|_| cc_status::CC_ERR_INVALID_CONFIG)?;
-            }
-            Some(ImageRefiner::SaddlePoint(saddle_point))
-        }
-        _ => return Err(cc_status::CC_ERR_INVALID_CONFIG),
-    };
-
-    // `0` is the explicit off-state; any other value is a fixed factor
-    // validated by the facade's single source of truth for upscale
-    // validity (invalid factors, including `1`, map to `CC_ERR_UPSCALE`).
-    let upscale = match cfg.upscale_factor {
-        0 => UpscaleConfig::disabled(),
-        k => UpscaleConfig::fixed(k),
-    };
-    upscale.validate().map_err(|_| cc_status::CC_ERR_UPSCALE)?;
-
-    if cfg.strategy != CC_STRATEGY_CHESS {
-        return Err(cc_status::CC_ERR_INVALID_CONFIG);
-    }
-    let ring = match cfg.chess_ring {
-        CC_CHESS_RING_CANONICAL => ChessRing::Canonical,
-        CC_CHESS_RING_BROAD => ChessRing::Broad,
-        _ => return Err(cc_status::CC_ERR_INVALID_CONFIG),
-    };
-    let on_refiner_reject = match cfg.on_refiner_reject {
-        CC_ON_REFINER_REJECT_DROP => OnRefinerReject::Drop,
-        CC_ON_REFINER_REJECT_KEEP_CENTER_OF_MASS => OnRefinerReject::KeepCenterOfMass,
-        _ => return Err(cc_status::CC_ERR_INVALID_CONFIG),
-    };
-
-    let multiscale = match (cfg.multiscale != 0, cfg.pyramid_levels) {
-        (false, _) => MultiscaleConfig::SingleScale,
-        (true, 0) => MultiscaleConfig::pyramid_default(),
-        (true, 1) => return Err(cc_status::CC_ERR_INVALID_CONFIG),
-        (true, levels) => {
-            let levels = u8::try_from(levels).map_err(|_| cc_status::CC_ERR_INVALID_CONFIG)?;
-            pyramid(levels)
-        }
-    };
-    let mut base = DetectorConfig::chess()
-        .with_chess(|c| {
-            c.ring = ring;
-            c.on_refiner_reject = on_refiner_reject;
-        })
-        .with_threshold(cfg.threshold)
-        .with_multiscale(multiscale)
-        .with_upscale(upscale)
-        .with_merge_radius(cfg.merge_radius)
-        .with_detection(|d| {
-            d.nms_radius = cfg.nms_radius;
-            d.min_cluster_size = cfg.min_cluster_size;
-        });
-    base.refiner = refiner;
-    Ok(match orientation_method {
-        Some(method) => base.with_orientation_method(method),
-        None => base.without_orientation(),
-    })
-}
-
-/// The default pyramid with another number of levels.
-fn pyramid(levels: u8) -> MultiscaleConfig {
-    let mut pyramid = MultiscaleConfig::pyramid_default();
-    if let MultiscaleConfig::Pyramid { levels: l, .. } = &mut pyramid {
-        *l = levels;
-    }
-    pyramid
+    Ok(config)
 }
 
 /// Flatten a facade [`DetectorConfig`] into a [`cc_config`].
 ///
-/// Every exposed knob is carried faithfully, so a preset round-trips back
-/// through [`to_detector_config`] to the original config. `pyramid_levels` and
-/// `refiner_radius` stay `0` where that already selects the config's value.
+/// # Panics
+///
+/// For a variant of the facade without a C encoding, which is never mapped to
+/// another one.
 pub(crate) fn flatten(config: &DetectorConfig) -> cc_config {
-    let chess = match config.strategy {
-        DetectionStrategy::Chess(chess) => chess,
-        // A variant without a C encoding is a bug, never mapped to another
-        // one (the presets trap the panic).
-        other => panic!("strategy {other:?} has no C encoding"),
-    };
-    let (refiner, refiner_radius): (cc_image_refiner_t, u32) = match config.refiner {
-        None => (CC_IMAGE_REFINER_NONE, 0),
-        Some(ImageRefiner::SaddlePoint(c)) if c.radius == SaddlePointConfig::default().radius => {
-            (CC_IMAGE_REFINER_SADDLE_POINT, 0)
-        }
-        Some(ImageRefiner::SaddlePoint(c)) => {
-            (CC_IMAGE_REFINER_SADDLE_POINT, c.radius.unsigned_abs())
-        }
-        // `ImageRefiner` is `#[non_exhaustive]`: a variant added to the
-        // facade without a C encoding is a bug, never mapped to another one
-        // (the presets trap the panic).
-        Some(other) => panic!("image refiner {other:?} has no C encoding"),
-    };
-    let (multiscale, pyramid_levels) = match config.multiscale {
-        MultiscaleConfig::SingleScale => (0, 0),
-        pyramid if pyramid == MultiscaleConfig::pyramid_default() => (1, 0),
-        MultiscaleConfig::Pyramid { levels, .. } => (1, u32::from(levels)),
-        // A variant without a C encoding is a bug, never mapped to another
-        // one (the presets trap the panic).
-        other => panic!("multiscale {other:?} has no C encoding"),
-    };
-    let orientation_method = match config.orientation_method {
-        None => CC_ORIENTATION_NONE,
-        Some(OrientationMethod::RingFit) => CC_ORIENTATION_RING_FIT,
-        Some(OrientationMethod::DiskFit) => CC_ORIENTATION_DISK_FIT,
-        Some(_) => CC_ORIENTATION_RING_FIT,
-    };
-    let upscale_factor = match config.upscale {
-        UpscaleConfig::Disabled => 0,
-        UpscaleConfig::Fixed(k) => k,
-        // Future variants have no flat factor; report the off-state.
-        _ => 0,
+    let (refiner, refiner_radius, on_reject) = match config.refiner {
+        None => (CC_IMAGE_REFINER_NONE, 0, CC_ON_REJECT_DROP),
+        Some(ImageRefiner::SaddlePoint(refiner)) => (
+            CC_IMAGE_REFINER_SADDLE_POINT,
+            refiner.radius.unsigned_abs(),
+            match refiner.on_reject {
+                OnReject::Drop => CC_ON_REJECT_DROP,
+                OnReject::KeepCenterOfMass => CC_ON_REJECT_KEEP_CENTER_OF_MASS,
+                other => panic!("{other:?} has no C encoding"),
+            },
+        ),
+        Some(other) => panic!("{other:?} has no C encoding"),
     };
     cc_config {
-        strategy: CC_STRATEGY_CHESS,
         threshold: config.threshold,
-        nms_radius: config.detection.nms_radius,
-        min_cluster_size: config.detection.min_cluster_size,
+        scale: match config.scale {
+            SearchScale::Half => CC_SCALE_HALF,
+            SearchScale::Full => CC_SCALE_FULL,
+            SearchScale::Double => CC_SCALE_DOUBLE,
+            SearchScale::Triple => CC_SCALE_TRIPLE,
+            SearchScale::Quadruple => CC_SCALE_QUADRUPLE,
+            other => panic!("{other:?} has no C encoding"),
+        },
         refiner,
-        orientation_method,
-        multiscale,
-        merge_radius: config.merge_radius,
-        upscale_factor,
-        chess_ring: chess_ring_tag(chess.ring),
-        on_refiner_reject: on_refiner_reject_tag(chess.on_refiner_reject),
-        pyramid_levels,
         refiner_radius,
+        on_reject,
+        orientation: match config.orientation {
+            Some(OrientationMethod::RingFit) => CC_ORIENTATION_RING_FIT,
+            Some(OrientationMethod::DiskFit) => CC_ORIENTATION_DISK_FIT,
+            None => CC_ORIENTATION_NONE,
+            Some(other) => panic!("{other:?} has no C encoding"),
+        },
     }
 }
 
-fn on_refiner_reject_tag(policy: OnRefinerReject) -> cc_on_refiner_reject_t {
-    match policy {
-        OnRefinerReject::Drop => CC_ON_REFINER_REJECT_DROP,
-        OnRefinerReject::KeepCenterOfMass => CC_ON_REFINER_REJECT_KEEP_CENTER_OF_MASS,
-        // A variant without a C encoding is a bug, never mapped to another
-        // one (the presets trap the panic).
-        other => panic!("on_refiner_reject {other:?} has no C encoding"),
-    }
-}
-
-fn chess_ring_tag(ring: ChessRing) -> cc_chess_ring_t {
-    match ring {
-        ChessRing::Canonical => CC_CHESS_RING_CANONICAL,
-        ChessRing::Broad => CC_CHESS_RING_BROAD,
-        // Future variants have no flat tag; fall back to the canonical ring.
-        _ => CC_CHESS_RING_CANONICAL,
-    }
-}
+/// A config that [`to_detector_config`] rejects, because no scale tag is zero.
+pub(crate) const INVALID_CONFIG: cc_config = cc_config {
+    threshold: 0.0,
+    scale: 0,
+    refiner: 0,
+    refiner_radius: 0,
+    on_reject: 0,
+    orientation: 0,
+};
 
 /// Convert a facade [`CornerDescriptor`] into a [`cc_corner`].
 ///
@@ -247,29 +161,9 @@ pub(crate) fn corner_to_ffi(corner: &CornerDescriptor) -> cc_corner {
 /// Map a facade [`ChessError`] onto a [`cc_status`].
 pub(crate) fn map_error(err: &ChessError) -> cc_status {
     match err {
-        ChessError::DimensionMismatch { .. } => cc_status::CC_ERR_DIMENSION_MISMATCH,
-        ChessError::Upscale(_) => cc_status::CC_ERR_UPSCALE,
+        ChessError::DimensionMismatch { .. } | ChessError::ImageTooLarge { .. } => {
+            cc_status::CC_ERR_DIMENSION_MISMATCH
+        }
         _ => cc_status::CC_ERR_INVALID_CONFIG,
-    }
-}
-
-/// Fallback config returned only if a preset constructor were to panic (it
-/// cannot in practice). Zero tags select single-scale ChESS with no image
-/// refiner, the canonical ring, no upscaling, and a zero threshold.
-pub(crate) fn zeroed_config() -> cc_config {
-    cc_config {
-        strategy: CC_STRATEGY_CHESS,
-        threshold: 0.0,
-        nms_radius: 0,
-        min_cluster_size: 0,
-        refiner: CC_IMAGE_REFINER_NONE,
-        orientation_method: CC_ORIENTATION_RING_FIT,
-        multiscale: 0,
-        merge_radius: 0.0,
-        upscale_factor: 0,
-        chess_ring: CC_CHESS_RING_CANONICAL,
-        on_refiner_reject: CC_ON_REFINER_REJECT_DROP,
-        pyramid_levels: 0,
-        refiner_radius: 0,
     }
 }

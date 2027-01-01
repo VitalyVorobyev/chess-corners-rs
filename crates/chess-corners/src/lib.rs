@@ -6,14 +6,11 @@
 //! This crate is the high-level entry point. It finds corners with **ChESS**
 //! (Chess-board Extraction by Subtraction and Summation), a dense
 //! ring-difference response with non-maximum suppression and a
-//! center-of-mass subpixel localizer.
-//!
-//! An optional image refiner ([`ImageRefiner`], set on
-//! [`DetectorConfig::refiner`]) then places each corner on the input image.
-//! Every preset but [`DetectorConfig::chess`] sets it.
+//! center-of-mass subpixel localizer. An image refiner
+//! ([`DetectorConfig::refiner`]) then places each corner on the input image.
 //!
 //! The [`Detector`] struct ties together the detector, the
-//! orientation fit, and the multiscale / upscale scratch buffers
+//! orientation fit, and the scratch buffers
 //! behind a single `detect` call. It returns subpixel
 //! [`CornerDescriptor`] values in full-resolution input coordinates.
 //! In most applications you start from one of three levels,
@@ -24,8 +21,7 @@
 //! lists the common cases.
 //!
 //! Building a [`Detector`] once and calling [`Detector::detect`] in a
-//! loop reuses the pyramid, response, and upscale scratch buffers
-//! across frames — no per-frame allocation.
+//! loop reuses its scratch buffers across frames — no per-frame allocation.
 //!
 //! # Quick start
 //!
@@ -103,13 +99,10 @@
 //! # Configuration
 //!
 //! Start from a preset and change what your images need: the acceptance
-//! [`threshold`](DetectorConfig::threshold), the factor of
-//! [`upscale`](DetectorConfig::upscale), the
+//! [`threshold`](DetectorConfig::threshold), the
+//! [`scale`](DetectorConfig::scale) of the search, the
 //! [`refiner`](DetectorConfig::refiner) and its radius, and the
-//! [`orientation_method`](DetectorConfig::orientation_method). To drive the
-//! stages yourself, lower a config with [`DetectorConfig::chess_params`] and
-//! call the stage functions of the `chess-corners-core` crate, which you add
-//! as a dependency of your own.
+//! [`orientation`](DetectorConfig::orientation) fit.
 //!
 //! When corners are missing or there are too many,
 //! [`Detector::diagnostics`] reports what each stage of a detection
@@ -163,26 +156,9 @@ mod upscale;
 // The crate root surfaces the stable facade: the detector, its
 // configuration and result types, and errors. Diagnostic outputs are reachable via [`diagnostics`];
 // the pipeline stages and deeper internals via a direct `chess-corners-core` dependency.
-pub use crate::config::{
-    ChessConfig, DetectionStrategy, DetectorConfig, ImageRefiner, MultiscaleConfig, OnRefinerReject,
-};
+pub use crate::config::{DetectorConfig, ImageRefiner, OnReject, SaddlePoint, SearchScale};
 pub use crate::error::ChessError;
-
-// For the Python binding, which reads the config tree itself.
-#[doc(hidden)]
-pub use crate::config::removed_setting_note;
-
-// Optional pre-pipeline integer upscaling, applied by [`Detector`].
-pub use crate::upscale::{UpscaleConfig, UpscaleError};
-pub use chess_corners_core::{
-    AxisEstimate, CornerDescriptor, OrientationMethod, Roi, SaddlePointConfig,
-};
+pub use chess_corners_core::{AxisEstimate, CornerDescriptor, OrientationMethod, Roi};
 
 // Primary detector entry point.
 pub use crate::detector::Detector;
-
-// Re-exporting a deprecated item counts as using it.
-#[allow(deprecated)]
-pub use crate::config::{ChessRing, DetectionParams};
-#[allow(deprecated)]
-pub use chess_corners_core::CenterOfMassConfig;

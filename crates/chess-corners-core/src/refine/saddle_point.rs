@@ -14,7 +14,6 @@
 
 use super::{CornerRefiner, RefineContext, RefineResult, RefineStatus};
 use crate::imageview::ImageView;
-use serde::{Deserialize, Serialize};
 
 /// Most re-centring steps per corner after the integer-grid fit.
 const MAX_STEPS: usize = 16;
@@ -30,71 +29,9 @@ const MAX_HALVINGS: usize = 4;
 /// corner has `−M ≈ g·I` with `g` in 0.4–1.
 const MIN_GAIN_DET: f32 = 0.05;
 
-/// Configuration for the [`SaddlePointRefiner`].
-///
-/// All thresholds below are advanced tuning knobs. The defaults are
-/// appropriate for most scenes; adjust only if you observe excessive
-/// rejection or acceptance of clearly-wrong refinements.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
-#[serde(default, deny_unknown_fields)]
-#[non_exhaustive]
-pub struct SaddlePointConfig {
-    /// Half-size of the image patch used for the surface fit, in image
-    /// pixels (integer in `1..=255`; the patch is `(2·radius+1)²`). Default
-    /// `2` (5×5 patch). Use `1` on sharp ChArUco boards with squares below
-    /// about 18 px, whose markers lie inside a larger patch.
-    ///
-    /// Advanced tuning.
-    #[cfg_attr(feature = "schemars", schemars(range(min = 1, max = 255)))]
-    #[cfg_attr(feature = "schemars", schemars(extend("x-unit" = "px")))]
-    pub radius: i32,
-    /// Margin on the Hessian determinant of the fitted quadratic
-    /// (unitless, `>= 0`): a saddle is confirmed only when
-    /// `det(H) < -det_margin`. Increase to require a sharper saddle.
-    ///
-    /// Advanced tuning.
-    #[deprecated(
-        since = "2.4.0",
-        note = "3.0 fixes it at 0.001: where another value finds more corners on real images, it adds false ones, or another preset finds more"
-    )]
-    #[cfg_attr(feature = "schemars", schemars(range(min = 0.0)))]
-    pub det_margin: f32,
-    /// Maximum displacement from the seed to the fitted stationary point,
-    /// in pixels (`>= 0`); refinements that move farther are rejected.
-    /// The effective bound is also capped at `radius + 0.5`.
-    ///
-    /// Advanced tuning.
-    #[deprecated(
-        since = "2.4.0",
-        note = "3.0 fixes it at 1.5 px: where another value finds more corners on real images, it adds false ones, or another preset finds more"
-    )]
-    #[cfg_attr(feature = "schemars", schemars(range(min = 0.0)))]
-    #[cfg_attr(feature = "schemars", schemars(extend("x-unit" = "px")))]
-    pub max_offset: f32,
-    /// Minimum absolute value of `det(H)` (unitless, `>= 0`). Rejects
-    /// near-flat surfaces whose determinant is too close to zero to be
-    /// meaningful.
-    ///
-    /// Advanced tuning.
-    #[deprecated(
-        since = "2.4.0",
-        note = "3.0 fixes it at 0.0001: where another value finds more corners on real images, it adds false ones, or another preset finds more"
-    )]
-    #[cfg_attr(feature = "schemars", schemars(range(min = 0.0)))]
-    pub min_abs_det: f32,
-}
-
-impl Default for SaddlePointConfig {
-    fn default() -> Self {
-        Self {
-            radius: 2,
-            det_margin: 1e-3,
-            max_offset: 1.5,
-            min_abs_det: 1e-4,
-        }
-    }
-}
+/// The fitted surface is a saddle when `det(H)` of its Hessian is below the
+/// negative of this.
+const DET_MARGIN: f32 = 1e-3;
 
 /// Saddle-point quadratic-surface subpixel refiner.
 ///
@@ -104,18 +41,17 @@ impl Default for SaddlePointConfig {
 /// [`RefineContext::image`]); it ignores the response map.
 ///
 /// The first fit samples the integer pixel grid around the rounded seed
-/// and decides acceptance: its Hessian must pass the determinant
-/// thresholds and its saddle must lie within
-/// [`SaddlePointConfig::max_offset`] of the seed. The refiner then moves
-/// the window, refitting on the patch resampled bilinearly around each new
-/// position, until the fitted saddle lies within 0.001 px of the window
-/// centre; this removes the pull toward the window centre that a single
-/// off-centre fit has. Each move is a Newton step on the window position
+/// and decides acceptance: its Hessian must be that of a clear saddle, which
+/// must lie within [`SaddlePointRefiner::MAX_OFFSET`] of the seed. The
+/// refiner then moves the window, refitting on the patch resampled bilinearly
+/// around each new position, until the fitted saddle lies within 0.001 px of
+/// the window centre; this removes the pull toward the window centre that a
+/// single off-centre fit has. Each move is a Newton step on the window position
 /// (a plain step when the fit barely responds to moving the window),
 /// halved until it brings the saddle closer to the window centre.
 ///
 /// If re-centring does not converge — no shorter step helps, a refit is
-/// not a clear saddle or leaves the image or the `max_offset` box, or 16
+/// not a clear saddle or leaves the image or the box around the seed, or 16
 /// steps pass — the refiner returns the integer-grid fit.
 ///
 /// The patch must hold the corner and nothing else. On a ChArUco board the
@@ -131,15 +67,15 @@ impl Default for SaddlePointConfig {
 ///
 /// Resampling and the least-squares fit are both linear, so a refit is the
 /// bilinear blend of the fits on the four surrounding integer-centred
-/// patches. Those fits use one operator that depends only on
-/// [`SaddlePointConfig::radius`] and is built at construction; a corner
-/// needs four to six of them. Refining a corner allocates nothing.
+/// patches. Those fits use one operator that depends only on the radius and
+/// is built at construction; a corner needs four to six of them. Refining a
+/// corner allocates nothing.
 ///
 /// A `radius < 1` patch cannot determine a quadratic; such a refiner
 /// reports [`RefineStatus::IllConditioned`] for every in-bounds seed.
 #[derive(Debug)]
 pub struct SaddlePointRefiner {
-    cfg: SaddlePointConfig,
+    radius: i32,
     /// The least-squares operator `R = (ΦᵀΦ)⁻¹Φᵀ` of the
     /// [`quadratic_basis`] over the `(2·radius+1)²` samples: the
     /// coefficients are `Σₖ Rₖ·zₖ`, stored by sample (`fit_op[k] = Rₖ`).
@@ -153,12 +89,20 @@ pub struct SaddlePointRefiner {
 type Coefs = [f32; 5];
 
 impl SaddlePointRefiner {
-    /// Construct a refiner with the given configuration.
-    pub fn new(cfg: SaddlePointConfig) -> Self {
+    /// Largest distance from the seed to the fitted saddle, along x and along
+    /// y, in pixels: a fit that lands farther away is rejected.
+    pub const MAX_OFFSET: f32 = 1.5;
+
+    /// Construct a refiner that fits the `(2·radius+1)²` pixels around a
+    /// corner.
+    ///
+    /// The patch must hold the corner and nothing else: see the type's
+    /// documentation.
+    pub fn new(radius: i32) -> Self {
         Self {
-            cfg,
-            fit_op: fit_operator(cfg.radius),
-            patch: patch_buffer(cfg.radius),
+            radius,
+            fit_op: fit_operator(radius),
+            patch: patch_buffer(radius),
         }
     }
 
@@ -166,9 +110,9 @@ impl SaddlePointRefiner {
     /// and copies the fit operator rather than rebuilding it.
     pub(crate) fn fork(&self) -> Self {
         Self {
-            cfg: self.cfg,
+            radius: self.radius,
             fit_op: self.fit_op.clone(),
-            patch: patch_buffer(self.cfg.radius),
+            patch: patch_buffer(self.radius),
         }
     }
 }
@@ -182,7 +126,7 @@ fn patch_buffer(radius: i32) -> Vec<f32> {
 impl CornerRefiner for SaddlePointRefiner {
     #[inline]
     fn radius(&self) -> i32 {
-        self.cfg.radius
+        self.radius
     }
 
     fn refine(&mut self, seed_xy: [f32; 2], ctx: RefineContext<'_>) -> RefineResult {
@@ -194,7 +138,7 @@ impl CornerRefiner for SaddlePointRefiner {
         };
 
         let centre = [seed_xy[0].round() as i32, seed_xy[1].round() as i32];
-        if !img.supports_patch(centre[0], centre[1], self.cfg.radius) {
+        if !img.supports_patch(centre[0], centre[1], self.radius) {
             return unmoved(0.0, RefineStatus::OutOfBounds);
         }
 
@@ -327,12 +271,12 @@ impl<'a> IntegerFits<'a> {
 
     /// Saddle of the quadratic fitted on the patch resampled on `window`,
     /// or `None` when a fit leaves the image or is not a clear saddle.
-    fn refit(&mut self, cfg: &SaddlePointConfig, window: &Window) -> Option<PatchSaddle> {
+    fn refit(&mut self, window: &Window) -> Option<PatchSaddle> {
         if self.corners_base != Some(window.base) {
             self.corners = self.corners(window.base)?;
             self.corners_base = Some(window.base);
         }
-        solve(cfg, blend(&self.corners, window)).ok()
+        solve(blend(&self.corners, window)).ok()
     }
 
     /// [`slope`](Self::slope) from the four fits of the last
@@ -412,7 +356,7 @@ impl SaddlePointRefiner {
     /// offset until the fitted saddle is within [`STEP_TOL`] px of the window
     /// centre; the integer-grid fit when that fails
     /// (see [`SaddlePointRefiner`]). `Err((score, status))` when the first
-    /// fit fails or leaves the `max_offset` box.
+    /// fit fails or leaves the box around the seed.
     fn estimate(
         &mut self,
         img: ImageView<'_>,
@@ -420,20 +364,22 @@ impl SaddlePointRefiner {
         seed: [f32; 2],
         max_steps: usize,
     ) -> Result<Estimate, (f32, RefineStatus)> {
-        let Self { cfg, fit_op, patch } = self;
+        let Self {
+            radius,
+            fit_op,
+            patch,
+        } = self;
         let Some(fit_op) = fit_op.as_deref() else {
             return Err((0.0, RefineStatus::IllConditioned));
         };
-        let r = cfg.radius;
-        let max_off = cfg.max_offset.min(r as f32 + 0.5);
         // `est` is relative to `centre`; the box is about the seed itself.
         let near_seed = |est: [f32; 2]| {
-            (0..2).all(|k| ((centre[k] as f32 + est[k]) - seed[k]).abs() <= max_off)
+            (0..2).all(|k| ((centre[k] as f32 + est[k]) - seed[k]).abs() <= Self::MAX_OFFSET)
         };
 
-        let mut fits = IntegerFits::new(img, fit_op, r, patch);
+        let mut fits = IntegerFits::new(img, fit_op, *radius, patch);
         let coefs = fits.at(centre).ok_or((0.0, RefineStatus::OutOfBounds))?;
-        let mut fit = solve(cfg, coefs).map_err(|det_h| (det_h, RefineStatus::IllConditioned))?;
+        let mut fit = solve(coefs).map_err(|det_h| (det_h, RefineStatus::IllConditioned))?;
         if !near_seed(fit.u) {
             return Err((fit.det_h, RefineStatus::Rejected));
         }
@@ -464,7 +410,7 @@ impl SaddlePointRefiner {
             for _ in 0..MAX_HALVINGS {
                 let o2 = [o[0] + scale * step[0], o[1] + scale * step[1]];
                 let w2 = Window::new(centre, o2);
-                if let Some(f2) = fits.refit(cfg, &w2) {
+                if let Some(f2) = fits.refit(&w2) {
                     if norm2(f2.u) < norm2(fit.u) && near_seed([o2[0] + f2.u[0], o2[1] + f2.u[1]]) {
                         next = Some((o2, w2, f2));
                         break;
@@ -539,9 +485,9 @@ fn blend(corners: &[[Coefs; 2]; 2], window: &Window) -> Coefs {
 
 /// Saddle of the quadratic with coefficients `coefs`. `Err(det_h)` when
 /// the surface is not a clear saddle or its stationary point is not finite.
-fn solve(cfg: &SaddlePointConfig, [a, b, c, d, e]: Coefs) -> Result<PatchSaddle, f32> {
+fn solve([a, b, c, d, e]: Coefs) -> Result<PatchSaddle, f32> {
     let det_h = 4.0 * a * c - b * b;
-    if det_h > -cfg.det_margin || det_h.abs() < cfg.min_abs_det {
+    if det_h > -DET_MARGIN {
         return Err(det_h);
     }
 
@@ -549,8 +495,8 @@ fn solve(cfg: &SaddlePointConfig, [a, b, c, d, e]: Coefs) -> Result<PatchSaddle,
     let inv_det = 1.0 / det_h;
     let ux = -(2.0 * c * d - b * e) * inv_det;
     let uy = (b * d - 2.0 * a * e) * inv_det;
-    // det_h can be exactly 0 when both thresholds are 0; a non-finite u
-    // would pass the offset check, since NaN comparisons are false.
+    // A non-finite u would pass the offset check, since NaN comparisons are
+    // false.
     if !(ux.is_finite() && uy.is_finite()) {
         return Err(det_h);
     }
@@ -666,8 +612,7 @@ mod tests {
 
     fn refine_default(img: &[u8], seed: [f32; 2]) -> RefineResult {
         let view = ImageView::from_u8_slice(SIZE, SIZE, img).unwrap();
-        SaddlePointRefiner::new(SaddlePointConfig::default())
-            .refine(seed, RefineContext::new(Some(view), None))
+        SaddlePointRefiner::new(2).refine(seed, RefineContext::new(Some(view), None))
     }
 
     /// Noise-free error on corners rendered by exact pixel-area
@@ -711,7 +656,7 @@ mod tests {
         let res = refine_default(&img, [2.0, 10.0]);
         assert_eq!(res.status, RefineStatus::Accepted);
         assert!(!res.converged);
-        let single = SaddlePointRefiner::new(SaddlePointConfig::default())
+        let single = SaddlePointRefiner::new(2)
             .estimate(view, [2, 10], [2.0, 10.0], 0)
             .unwrap();
         assert_eq!([res.x, res.y], single.xy);
@@ -726,7 +671,7 @@ mod tests {
     fn step_cap_returns_single_fit() {
         let img = board((10.4, 9.65), 0.0);
         let view = ImageView::from_u8_slice(SIZE, SIZE, &img).unwrap();
-        let mut refiner = SaddlePointRefiner::new(SaddlePointConfig::default());
+        let mut refiner = SaddlePointRefiner::new(2);
         let (centre, seed) = ([10, 10], [10.0, 10.0]);
         let single = refiner.estimate(view, centre, seed, 0).unwrap();
         let capped = refiner.estimate(view, centre, seed, 1).unwrap();
@@ -741,33 +686,12 @@ mod tests {
         );
     }
 
-    /// With both determinant thresholds at zero a flat patch has
-    /// `det(H) = 0` exactly; the refiner must not accept a non-finite point.
-    #[test]
-    fn zero_thresholds_never_accept_non_finite_points() {
-        let flat = vec![128u8; SIZE * SIZE];
-        let view = ImageView::from_u8_slice(SIZE, SIZE, &flat).unwrap();
-        let cfg = SaddlePointConfig {
-            det_margin: 0.0,
-            min_abs_det: 0.0,
-            ..SaddlePointConfig::default()
-        };
-        let res =
-            SaddlePointRefiner::new(cfg).refine([10.0, 10.0], RefineContext::new(Some(view), None));
-        assert_eq!(res.status, RefineStatus::IllConditioned);
-        assert_eq!([res.x, res.y], [10.0, 10.0]);
-    }
-
     #[test]
     fn rejects_radius_below_one_without_panicking() {
         let img = board((10.3, 10.6), 0.8);
         let view = ImageView::from_u8_slice(SIZE, SIZE, &img).unwrap();
         for radius in [0, -1] {
-            let cfg = SaddlePointConfig {
-                radius,
-                ..SaddlePointConfig::default()
-            };
-            let res = SaddlePointRefiner::new(cfg)
+            let res = SaddlePointRefiner::new(radius)
                 .refine([10.0, 11.0], RefineContext::new(Some(view), None));
             assert_eq!(res.status, RefineStatus::IllConditioned, "radius {radius}");
             assert_eq!([res.x, res.y], [10.0, 11.0]);
@@ -779,7 +703,7 @@ mod tests {
         let img = synthetic_checkerboard(17, (8.2, 8.6), 30, 230);
         let view = ImageView::from_u8_slice(17, 17, &img).unwrap();
         let ctx = RefineContext::new(Some(view), None);
-        let mut refiner = SaddlePointRefiner::new(SaddlePointConfig::default());
+        let mut refiner = SaddlePointRefiner::new(2);
         let res = refiner.refine([8.0, 9.0], ctx);
         assert_eq!(res.status, RefineStatus::Accepted);
         let true_xy = [8.2f32, 8.6f32];

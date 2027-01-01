@@ -31,7 +31,7 @@ use the same `DetectorConfig` schema.
 |-------|---------|-------------|
 | Detector | `ChESS` ring response | [ChESS](book/src/part-03-chess-detector.md) · [atlas](https://vitavision.dev/atlas/chess-corners) |
 | Subpixel localization | `SaddlePoint` image refiner, or the center of mass of the response | [Localization](book/src/part-05-refiners.md) |
-| Scale handling | Single-scale or coarse-to-fine 2× pyramid | [Multiscale](book/src/part-07-multiscale-and-pyramids.md) |
+| Search scale | Half, full, 2×, 3× or 4× the resolution of the image | [Search scale](book/src/part-07-multiscale-and-pyramids.md) |
 | Benchmarks | Synthetic sweeps and pipeline timings | [Benchmarks](book/src/part-09-benchmarks.md) |
 
 Workspace crates:
@@ -41,7 +41,7 @@ chess-corners-py       PyO3 bindings         pip: chess-corners
 chess-corners-wasm     wasm-bindgen          npm: @vitavision/chess-corners
        │
        ▼
-chess-corners          public Rust API, CLI, multiscale pipeline
+chess-corners          public Rust API, CLI, detection pipeline
        │
        ▼
 chess-corners-core     low-level detector, refiners, descriptors
@@ -183,7 +183,7 @@ const corners = detector.detectRgba(imageData.data, width, height);
 ```
 
 See [`crates/chess-corners-wasm/README.md`](crates/chess-corners-wasm/README.md)
-for typed configuration and browser examples.
+for the configuration and browser examples.
 
 ## CLI
 

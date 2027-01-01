@@ -32,12 +32,12 @@ no number of frames brings it back. The saddle-point fit on the image scatters b
 0.020 px around the corner itself ([Part VIII](part-08-position-error.md) says how large
 the error is on real images). The center of mass is cheap and needs nothing but the map
 the detector already computed; the image refiner adds a fraction of a microsecond per corner. Every
-preset but `DetectorConfig::chess()` sets it.
+preset sets it.
 
 The image refiner *replaces* the center of mass. It starts from the integer
 response peak; a corner it rejects is dropped, and a corner it does not
-converge on keeps the integer-grid fit. `ChessConfig::on_refiner_reject` set
-to `OnRefinerReject::KeepCenterOfMass` gives both kinds of corner their
+converge on keeps the integer-grid fit. With `on_reject` set to
+`OnReject::KeepCenterOfMass` both kinds of corner get their
 center-of-mass position instead. The corners the image refiner converges
 on are the same either way. On cluttered or blurred boards the refiner
 rejects real corners as well as clutter, so keeping them preserves the
@@ -49,18 +49,20 @@ finder may label one in place of a true corner. Remove them with a higher
 small saddle that the refiner accepts.
 
 ```rust
-use chess_corners::{DetectorConfig, ImageRefiner};
+use chess_corners::{DetectorConfig, OnReject, SaddlePoint};
 
-// Center of mass.
-let cfg = DetectorConfig::chess();
-// Saddle-point refinement in its place.
-let cfg = DetectorConfig::chess().with_refiner(ImageRefiner::saddle_point());
-// The other way round: a level without its refiner.
+// The saddle-point refiner with a 5×5 patch. It drops the corners it rejects.
+let cfg = DetectorConfig::balanced().with_refiner(SaddlePoint::new(2));
+// The same, keeping them at the center of mass.
+let keep = SaddlePoint::new(2).with_on_reject(OnReject::KeepCenterOfMass);
+let cfg = DetectorConfig::balanced().with_refiner(keep);
+// Center of mass for every corner.
 let cfg = DetectorConfig::balanced().without_refiner();
 ```
 
 In JSON the refiner is the top-level
-`"refiner"` key: `null` for none, or `{"saddle_point": {...}}`; an absent
+`"refiner"` key: `null` for none, or
+`{"saddle_point": {"radius": 2, "on_reject": "keep_center_of_mass"}}`; an absent
 key is the default, a saddle point with radius 3.
 
 ## 5.2 The refiner trait
@@ -87,21 +89,18 @@ A `RefineResult` carries the refined `(x, y)`, a refiner-specific
 - `IllConditioned` — the refiner's local system was singular or too
   eccentric (edge rather than corner), or the center-of-mass window
   holds no positive response.
-- `Rejected` — the refined offset exceeded the refiner's
-  `max_offset`, or a per-refiner score threshold fired.
+- `Rejected` — the refined position is too far from the seed.
 
 The trait is sealed; the built-in implementations are
 `CenterOfMassRefiner`, `SaddlePointRefiner` and the `Refiner` enum that
-dispatches over them. Core's `RefinerKind` selects an image refiner
-(`RefinerKind::SaddlePoint`); the center of mass is configured on
-`ChessParams::center_of_mass`. The pipeline holds one `Refiner` with
+dispatches over them. The pipeline holds one `Refiner` with
 its scratch buffers and reuses it across seeds — no per-corner
 allocation.
 
 ## 5.3 Center of mass
 
 Operates on the ChESS response map and computes the response-weighted
-centroid of a `(2r + 1)²` window around the integer peak:
+centroid of a 5×5 window around the integer peak:
 
 \\[
 x_r = \frac{\sum_{p \in W} x_p \cdot R_p}{\sum_p R_p}, \qquad
@@ -116,12 +115,10 @@ detector's seeds are positive response peaks, so it never hits this.
 | Property         | Value                                           |
 |------------------|-------------------------------------------------|
 | Input            | ChESS response map                              |
-| Config           | `ChessConfig::center_of_mass` (`radius`)        |
-| `radius`         | 2 (5×5 window); changing it is deprecated       |
 | Typical cost     | ~20 ns per corner                              |
 | Strengths        | Cheapest option in the benchmark; closed-form   |
 | Weaknesses       | Centroid bias when the response is asymmetric;  |
-|                  | fails when `radius` crosses neighboring corners |
+|                  | fails when the window holds a neighboring corner |
 
 Keep it when throughput matters more than sub-0.1 px accuracy. When an
 image refiner is set it does not run.
@@ -143,19 +140,15 @@ The determinant of the Hessian is `4·a·c − b²`. A true X‑junction is a
 saddle, so the Hessian should be indefinite (`det < 0`). The refiner
 rejects:
 
-- `|det| < min_abs_det` — flat patch.
-- `det > -det_margin` — the quadratic is a bowl or ridge, not a saddle.
-- `‖offset‖ > max_offset` — refined point outside the patch.
-
-The limits are 0.0001, 0.001 and 1.5 px. The settings that change them are
-deprecated: where another value finds more corners on real images, it adds false ones, or
-another preset finds more.
+- `det > -0.001` — the patch is flat, or the quadratic is a bowl or ridge, not a
+  saddle.
+- a saddle more than 1.5 px from the peak in x or in y.
 
 | Property         | Value                                           |
 |------------------|-------------------------------------------------|
 | Input            | Image                                           |
-| Config           | `ImageRefiner::SaddlePoint(SaddlePointConfig)`  |
-| Default `radius` | 2 (5×5 patch); `fast()` and `balanced()` set 3  |
+| Config           | `SaddlePoint { radius, on_reject }`             |
+| `radius`         | 3 (7×7 patch) in `fast()` and `balanced()`, 2 in `thorough()` |
 | Typical cost     | ~0.2 µs per corner                              |
 | Strengths        | Lowest error of the geometric refiners, sharp or blurred, synthetic or real |
 | Weaknesses       | Biased by illumination gradients and asymmetric lens blur (0.02–0.10 px); on ~5 px cells with strong shear and blur, the window holds neighbouring corners and the re-centred position can be worse than a single fit |
@@ -176,7 +169,7 @@ The measurement-driven comparison lives in Part IX. In short:
   detection.
 
 Switching is a single-line change —
-`cfg.with_refiner(ImageRefiner::saddle_point())` or
+`cfg.with_refiner(SaddlePoint::new(3))` or
 `cfg.without_refiner()` — and the comparison numbers in Part IX come
 from running every localizer on the same fixture at a single build.
 

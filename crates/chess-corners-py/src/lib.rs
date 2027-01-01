@@ -1,9 +1,7 @@
 //! Native Python bindings for the chess-corners detector.
 //!
-//! Exposes a typed [`config::DetectorConfig`] mirroring the Rust
-//! facade tree (`ChessConfig`, image refiner, tagged `MultiscaleConfig` / `UpscaleConfig`
-//! classes) plus a [`Detector`] PyClass that wraps the facade's
-//! reusable buffers.
+//! Exposes the facade's [`config::DetectorConfig`] and a [`Detector`] class
+//! that reuses the facade's buffers.
 
 mod config;
 mod diagnostics;
@@ -18,9 +16,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyModule};
 
 use crate::config::{
-    CenterOfMassConfig, ChessConfig, ChessRing, ConfigError, DetectionParams, DetectionStrategy,
-    DetectorConfig, ImageRefiner, MultiscaleConfig, OnRefinerReject, OrientationMethod,
-    SaddlePointConfig, UpscaleConfig,
+    ConfigError, DetectorConfig, OnReject, OrientationMethod, SaddlePoint, SearchScale,
 };
 use crate::diagnostics::{DetectionReport, SearchReport, SearchedResponse};
 
@@ -193,25 +189,6 @@ fn build_detections(
     })
 }
 
-/// Resolve the optional `cfg` argument into a Rust facade `DetectorConfig`.
-/// Accepts a typed [`DetectorConfig`] or `None` (uses defaults). Any other
-/// type raises `TypeError`.
-fn resolve_config(
-    py: Python<'_>,
-    cfg: Option<&Bound<'_, PyAny>>,
-) -> PyResult<chess_corners_rs::DetectorConfig> {
-    let Some(cfg) = cfg else {
-        return Ok(chess_corners_rs::DetectorConfig::default());
-    };
-    if cfg.is_none() {
-        return Ok(chess_corners_rs::DetectorConfig::default());
-    }
-    if let Ok(typed) = cfg.cast::<DetectorConfig>() {
-        return Ok(typed.borrow().to_inner(py));
-    }
-    Err(PyTypeError::new_err("cfg must be a DetectorConfig"))
-}
-
 /// Parse the `roi` argument, `(x0, y0, x1, y1)`.
 fn extract_roi(roi: &Bound<'_, PyAny>) -> PyResult<chess_corners_rs::Roi> {
     let bounds: [i64; 4] = roi
@@ -234,8 +211,7 @@ fn extract_roi(roi: &Bound<'_, PyAny>) -> PyResult<chess_corners_rs::Roi> {
 /// Stateful chessboard-corner detector with reusable scratch buffers.
 ///
 /// Mirrors the Rust [`chess_corners::Detector`]. Build once, then call
-/// [`Self::detect`] in a loop to amortise pyramid / upscale buffer
-/// allocations across frames.
+/// [`Self::detect`] in a loop to reuse its buffers across frames.
 #[pyclass]
 pub struct Detector {
     inner: chess_corners_rs::Detector,
@@ -243,16 +219,15 @@ pub struct Detector {
 
 #[pymethods]
 impl Detector {
-    /// Build a detector. `cfg` may be `None` (use defaults) or a
-    /// typed [`DetectorConfig`]. Raises `ConfigError` (a `ValueError`) if
-    /// the config is invalid.
+    /// Build a detector; without `cfg`, with the default config. Raises
+    /// `ConfigError` (a `ValueError`) if the config is invalid.
     #[new]
     #[pyo3(signature = (cfg=None))]
-    fn new(py: Python<'_>, cfg: Option<&Bound<'_, PyAny>>) -> PyResult<Self> {
-        let cfg = resolve_config(py, cfg)?;
-        let inner = chess_corners_rs::Detector::new(cfg)
-            .map_err(|e| ConfigError::new_err(e.to_string()))?;
-        Ok(Self { inner })
+    fn new(cfg: Option<DetectorConfig>) -> PyResult<Self> {
+        let cfg = cfg.map(|cfg| cfg.0).unwrap_or_default();
+        chess_corners_rs::Detector::new(cfg)
+            .map(|inner| Self { inner })
+            .map_err(|e| ConfigError::new_err(e.to_string()))
     }
 
     /// Detect chessboard corners in `image`. Returns a [`Detections`] object
@@ -284,20 +259,19 @@ impl Detector {
     /// The returned [`DetectorConfig`] is an independent copy — mutating it
     /// does not affect the live detector. Pass it back to
     /// [`Self::apply_config`] after editing.
-    fn config(&self, py: Python<'_>) -> PyResult<DetectorConfig> {
-        DetectorConfig::from_rs(py, *self.inner.config())
+    fn config(&self) -> DetectorConfig {
+        DetectorConfig(*self.inner.config())
     }
 
     /// Replace the detector configuration.
     ///
-    /// Equivalent to `Detector(cfg)` but reuses the existing pyramid and
-    /// upscale scratch buffers (they are resized lazily on the next
-    /// [`Self::detect`] call). Raises `ConfigError` (a `ValueError`) if the
-    /// config is invalid; the detector then keeps its current one.
-    fn apply_config(&mut self, py: Python<'_>, cfg: &Bound<'_, PyAny>) -> PyResult<()> {
-        let cfg = resolve_config(py, Some(cfg))?;
+    /// Equivalent to `Detector(cfg)` but keeps the buffers. `None` is the
+    /// default config. Raises `ConfigError` (a `ValueError`) if the config is
+    /// invalid; the detector then keeps its current one.
+    #[pyo3(signature = (cfg))]
+    fn apply_config(&mut self, cfg: Option<DetectorConfig>) -> PyResult<()> {
         self.inner
-            .set_config(cfg)
+            .set_config(cfg.map(|cfg| cfg.0).unwrap_or_default())
             .map_err(|e| ConfigError::new_err(e.to_string()))
     }
 
@@ -328,18 +302,10 @@ fn native_module(py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<DetectionReport>()?;
     m.add_class::<SearchReport>()?;
     m.add_class::<SearchedResponse>()?;
-    m.add_class::<ChessRing>()?;
-    m.add_class::<OnRefinerReject>()?;
+    m.add_class::<SearchScale>()?;
+    m.add_class::<OnReject>()?;
     m.add_class::<OrientationMethod>()?;
-
-    m.add_class::<CenterOfMassConfig>()?;
-    m.add_class::<SaddlePointConfig>()?;
-    m.add_class::<DetectionParams>()?;
-    m.add_class::<MultiscaleConfig>()?;
-    m.add_class::<UpscaleConfig>()?;
-    m.add_class::<ImageRefiner>()?;
-    m.add_class::<ChessConfig>()?;
-    m.add_class::<DetectionStrategy>()?;
+    m.add_class::<SaddlePoint>()?;
     m.add_class::<DetectorConfig>()?;
     m.add_class::<Detector>()?;
 

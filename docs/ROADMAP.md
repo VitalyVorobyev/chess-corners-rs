@@ -10,15 +10,14 @@ and the answers to the open research. 3.0 removes what that research proved unne
 ## Next: 3.0
 
 One breaking release that makes the library smaller. No date.
-[`design-3.0.md`](design-3.0.md) is the proposal. What goes is deprecated in 2.x first; the
-[benchmark on real images](reference/real-benchmark.md) decided which settings.
+[`design-3.0.md`](design-3.0.md) is the design; the
+[benchmark on real images](reference/real-benchmark.md) decided which settings go.
 
-- **Config.** From 24 settings to 6. What never won becomes a constant.
-- **Detector.** ChESS is the only one; the Radon detector is removed.
+- **Config.** From 24 settings to 6. What never won is a constant. Done.
+- **Detector.** ChESS is the only one; the Radon detector is removed. Done.
 - **Corner.** Position, response, axes and their `fit_std_error`. The position covariance,
-  its settings and the noise estimate are removed.
-- **Leftovers.** The deprecated settings (`API-17`), features that do nothing,
-  and the parts of core that only the facade uses.
+  its settings and the noise estimate are removed. Done.
+- **Leftovers.** Features that do nothing, and the parts of core that only the facade uses.
 
 ## Later
 

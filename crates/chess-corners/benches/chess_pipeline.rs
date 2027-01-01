@@ -1,8 +1,7 @@
-//! Full ChESS multiscale pipeline benchmark.
+//! Full pipeline benchmark without an image refiner.
 //!
-//! Measures end-to-end `Detector::detect_u8` latency under
-//! `DetectorConfig::chess()`, single-scale and with the three-level pyramid,
-//! without an image refiner. `benches/levels.rs` times the levels.
+//! Measures end-to-end `Detector::detect_u8` latency at threshold 30, at full
+//! and at half scale. `benches/levels.rs` times the levels.
 //! Complements `chess-corners-core/benches/chess_response.rs`,
 //! which benches only the dense response stage.
 //!
@@ -14,10 +13,7 @@
 //! - **Real test images** (`testimages/{small,mid,large}.png`). Skipped with
 //!   a stderr note if the file is missing.
 
-// It times deprecated settings too.
-#![allow(deprecated)]
-
-use chess_corners::{Detector, DetectorConfig, MultiscaleConfig};
+use chess_corners::{Detector, DetectorConfig, SearchScale};
 use chess_corners_testutil::{aa_chessboard, synth_chessboard};
 use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion, Throughput};
 use std::hint::black_box;
@@ -27,16 +23,19 @@ use common::load_test_image;
 
 type ConfigCtor = fn() -> DetectorConfig;
 
-fn chess_pyramid() -> DetectorConfig {
-    DetectorConfig::chess().with_multiscale(MultiscaleConfig::pyramid_default())
+fn full() -> DetectorConfig {
+    DetectorConfig::balanced()
+        .with_threshold(30.0)
+        .without_refiner()
+}
+
+fn half() -> DetectorConfig {
+    full().with_scale(SearchScale::Half)
 }
 
 fn bench_chess_pipeline_synth(c: &mut Criterion) {
     let dims: &[(usize, usize)] = &[(640, 480), (1280, 720), (1920, 1080)];
-    let presets: &[(&str, ConfigCtor)] = &[
-        ("multiscale", chess_pyramid),
-        ("single", DetectorConfig::chess),
-    ];
+    let presets: &[(&str, ConfigCtor)] = &[("half", half), ("single", full)];
     let mut group = c.benchmark_group("chess_pipeline_synth");
     for &(w, h) in dims {
         let img = synth_chessboard(w, h);
@@ -60,10 +59,7 @@ fn bench_chess_pipeline_synth(c: &mut Criterion) {
 }
 
 fn bench_chess_pipeline_real(c: &mut Criterion) {
-    let modes: &[(&str, ConfigCtor)] = &[
-        ("multiscale", chess_pyramid),
-        ("single", DetectorConfig::chess),
-    ];
+    let modes: &[(&str, ConfigCtor)] = &[("half", half), ("single", full)];
     let mut group = c.benchmark_group("chess_pipeline_real");
     for name in ["small.png", "mid.png", "large.png"] {
         let Some((data, w, h)) = load_test_image(name) else {
@@ -94,7 +90,7 @@ fn bench_chess_pipeline_dense(c: &mut Criterion) {
     let mut group = c.benchmark_group("chess_pipeline_dense");
     group.sample_size(20);
     group.throughput(Throughput::Elements((W * H) as u64));
-    let mut detector = Detector::new(DetectorConfig::chess()).unwrap();
+    let mut detector = Detector::new(full()).unwrap();
     let n = detector.detect_u8(&img, W as u32, H as u32).unwrap().len();
     eprintln!("chess_pipeline_dense/single: {n} corners");
     group.bench_function(BenchmarkId::new("single", "2048x1536"), |b| {

@@ -10,8 +10,8 @@
 //! Submodules:
 //!
 //! - [`solver`] — Gauss-Newton body, linear algebra, canonicalization.
-//! - [`seed`] — 2nd-harmonic seeding plus the deterministic grid and
-//!   cached canonical seed models for the radius-5 ring.
+//! - [`seed`] — 2nd-harmonic seeding plus the cached models of the
+//!   deterministic seed grid.
 //! - [`robust`] — top-level `fit_ring` entry: suspicion gating and the
 //!   grid-search fallback that fires when the primary Gauss-Newton solve
 //!   looks wrong.
@@ -42,5 +42,5 @@ pub(crate) struct TwoAxisFit {
     pub rms: f32,
 }
 
-pub(crate) use robust::{fit_is_suspicious, fit_ring};
+pub(crate) use robust::fit_ring;
 pub(crate) use solver::{canonicalize, degenerate_fit, solve_linear, std_errors};

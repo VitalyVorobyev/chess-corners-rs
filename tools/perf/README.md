@@ -49,10 +49,10 @@ The kernel subset was picked from measured same-runner *no-op* deltas (two
 back-to-back runs with no code change): every one of those ids moved < 1.5%, so
 a 2% gate does not false-fail on it.
 
-**Gated** (18 ids):
+**Gated** (16 ids):
 
-- kernels (9): `chess_response_kernel/{256x256,512x512,1024x1024}`,
-  `nms_scaling/radius_{4,8}`, `descriptor_fit/corners_{64,256,1024}`,
+- kernels (7): `chess_response_kernel/{256x256,512x512,1024x1024}`,
+  `descriptor_fit/corners_{64,256,1024}`,
   `pyramid_builders/box_image_pyramid/reuse_buffers/640x480`;
 - end to end on the real test images (9):
   `levels/{fast,balanced,thorough}/{small,mid,large}.png`.
@@ -60,7 +60,7 @@ a 2% gate does not false-fail on it.
 **Excluded — too noisy for a 2% budget** (sub-millisecond / allocation-bound,
 scheduling jitter exceeds 2% even same-runner):
 
-- `nms_scaling/radius_{1,2}` — < 0.4 ms, +3..10% no-op jitter.
+- `nms_scaling/*` — < 0.4 ms, +3..10% no-op jitter.
 - `pyramid .../fresh_buffers/*` — per-iteration allocation, +11% no-op jitter.
 - `orientation_fit/*` — single-corner, ns…µs scale.
 

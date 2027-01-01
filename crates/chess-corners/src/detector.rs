@@ -31,7 +31,7 @@ use crate::diagnostics::{DetectionReport, SearchedResponse};
 use crate::error::image_dims;
 use crate::multiscale::{self, FrameImages};
 use crate::roi::RoiCrop;
-use crate::upscale::{self, UpscaledImage};
+use crate::upscale::upscale_bilinear;
 use crate::{ChessError, CornerDescriptor, DetectorConfig, Roi};
 use chess_corners_core::ImageView;
 
@@ -43,7 +43,8 @@ pub struct Detector {
     cfg: DetectorConfig,
     pyramid: PyramidBuffers,
     chess_buffers: ChessBuffers,
-    upscale: UpscaledImage,
+    /// The enlarged copy of the input, when the config searches one.
+    upscaled: Vec<u8>,
     /// The crop an ROI detection runs on.
     roi_pixels: Vec<u8>,
 }
@@ -61,7 +62,7 @@ impl Detector {
             cfg,
             pyramid: PyramidBuffers::default(),
             chess_buffers: ChessBuffers::default(),
-            upscale: UpscaledImage::default(),
+            upscaled: Vec::new(),
             roi_pixels: Vec::new(),
         })
     }
@@ -95,21 +96,18 @@ impl Detector {
     /// # Errors
     ///
     /// Returns [`ChessError::DimensionMismatch`] if `img.len() !=
-    /// width * height`. Returns [`ChessError::Upscale`] if the upscale
-    /// configuration becomes invalid (this should not normally
-    /// happen — [`Detector::new`] / [`Detector::set_config`] validate
-    /// up-front).
+    /// width * height`, and [`ChessError::ImageTooLarge`] if the config
+    /// searches an enlarged copy that the platform cannot address.
     pub fn detect_u8(
         &mut self,
         img: &[u8],
         width: u32,
         height: u32,
     ) -> Result<Vec<CornerDescriptor>, ChessError> {
-        let cfg = self.cfg;
-        self.detect_frame_u8(img, width, height, &cfg, None, None)
+        self.detect_frame_u8(img, width, height, None, None)
     }
 
-    /// Run the whole pipeline of `cfg` on `img`, counting what each stage
+    /// Run the whole pipeline on `img`, counting what each stage
     /// dropped in `report`. With `roi`, `img` is its crop and only the corners
     /// inside the ROI are returned, in the coordinates of the crop.
     fn detect_frame_u8(
@@ -117,16 +115,15 @@ impl Detector {
         img: &[u8],
         width: u32,
         height: u32,
-        cfg: &DetectorConfig,
         roi: Option<&RoiCrop>,
         report: Option<&mut DetectionReport>,
     ) -> Result<Vec<CornerDescriptor>, ChessError> {
-        // Split-borrow: `images` may borrow `self.upscale` while the
+        // Split-borrow: `images` may borrow `self.upscaled` while the
         // detection call borrows the other fields.
-        let images = frame_images(cfg, &mut self.upscale, img, width, height)?;
+        let images = frame_images(&self.cfg, &mut self.upscaled, img, width, height)?;
         Ok(multiscale::detect_with_buffers(
             images.with_roi(roi),
-            cfg,
+            &self.cfg,
             &mut self.pyramid,
             &mut self.chess_buffers,
             report,
@@ -137,8 +134,7 @@ impl Detector {
     ///
     /// # Errors
     ///
-    /// Returns [`ChessError::Upscale`] if the upscale configuration
-    /// becomes invalid.
+    /// Returns [`ChessError::ImageTooLarge`] as [`Detector::detect_u8`] does.
     #[cfg(feature = "image")]
     pub fn detect(&mut self, img: &image::GrayImage) -> Result<Vec<CornerDescriptor>, ChessError> {
         self.detect_u8(img.as_raw(), img.width(), img.height())
@@ -149,13 +145,10 @@ impl Detector {
     ///
     /// Returns the corners with `x0 <= x < x1` and `y0 <= y < y1` that
     /// [`Detector::detect_u8`] returns for the whole image, in the same
-    /// full-image coordinates and up to floating-point rounding. A few corners
-    /// can differ with these settings:
-    ///
-    /// - A **`merge_radius`** near or above the corner spacing: which corners
-    ///   merge then depends on corners outside the ROI.
-    /// - **`upscale` with a pyramid** and a `threshold` of 20 or less:
-    ///   fewer than 1 corner in 3,000.
+    /// full-image coordinates and up to floating-point rounding. Where corners
+    /// lie within a few pixels of each other, which of them
+    /// [merge](crate::diagnostics::DetectionReport::merged_duplicates) can
+    /// depend on corners outside the ROI, so some can differ.
     ///
     /// Where there is no real corner, as in noise, rounding decides the axes.
     ///
@@ -183,14 +176,8 @@ impl Detector {
         for row in img[ys.start * src_w..ys.end * src_w].chunks_exact(src_w) {
             pixels.extend_from_slice(&row[xs.clone()]);
         }
-        let found = self.detect_frame_u8(
-            &pixels,
-            xs.len() as u32,
-            ys.len() as u32,
-            &roi.cfg,
-            Some(&roi),
-            None,
-        );
+        let found =
+            self.detect_frame_u8(&pixels, xs.len() as u32, ys.len() as u32, Some(&roi), None);
         self.roi_pixels = pixels;
 
         let mut corners = found?;
@@ -237,7 +224,7 @@ impl Detector {
     ) -> Result<DetectionReport, ChessError> {
         let mut report = DetectionReport::default();
         let mut detector = Self::new(self.cfg)?;
-        detector.detect_frame_u8(img, width, height, &self.cfg, None, Some(&mut report))?;
+        detector.detect_frame_u8(img, width, height, None, Some(&mut report))?;
         Ok(report)
     }
 
@@ -249,35 +236,35 @@ impl Detector {
         width: u32,
         height: u32,
     ) -> Result<SearchedResponse, ChessError> {
-        let mut upscaled = UpscaledImage::default();
+        let mut upscaled = Vec::new();
         let images = frame_images(&self.cfg, &mut upscaled, img, width, height)?;
         Ok(multiscale::searched_response(images, &self.cfg))
     }
 }
 
-/// The images `cfg` detects on: `img`, and its copy in `upscaled` when `cfg`
-/// upscales.
+/// The images `cfg` detects on: `img`, and its enlarged copy in `upscaled`
+/// when `cfg` searches one.
 fn frame_images<'a>(
     cfg: &DetectorConfig,
-    upscaled: &'a mut UpscaledImage,
+    upscaled: &'a mut Vec<u8>,
     img: &'a [u8],
     width: u32,
     height: u32,
 ) -> Result<FrameImages<'a>, ChessError> {
     let (w, h) = image_dims(img, width, height)?;
     let input = ImageView::from_u8_slice(w, h, img).expect("dimensions were checked above");
-    let factor = cfg.upscale.effective_factor();
-    if factor <= 1 {
+    let factor = cfg.scale.upscale();
+    if factor == 1 {
         return Ok(FrameImages::unscaled(input));
     }
-    let detection = upscale::upscale_bilinear(img, w, h, factor, upscaled)?;
+    let detection = upscale_bilinear(input, factor, upscaled)?;
     Ok(FrameImages::upscaled(input, detection, factor))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::UpscaleConfig;
+    use crate::{SaddlePoint, SearchScale};
     use chess_corners_testutil::aa_chessboard;
 
     fn synthetic_board(size: usize) -> Vec<u8> {
@@ -307,15 +294,15 @@ mod tests {
         let size = 96usize;
         let img = synthetic_board(size);
 
-        let mut det = Detector::new(DetectorConfig::chess().with_threshold(30.0)).unwrap();
+        let mut det = Detector::new(DetectorConfig::default().with_threshold(30.0)).unwrap();
         let low_threshold = det.detect_u8(&img, size as u32, size as u32).unwrap();
         assert!(
             !low_threshold.is_empty(),
-            "expected corners at the default threshold"
+            "expected corners at a low threshold"
         );
 
-        det.set_config(DetectorConfig::chess().with_threshold(5000.0))
-            .expect("valid upscale config");
+        det.set_config(DetectorConfig::default().with_threshold(5000.0))
+            .expect("valid config");
         let high_threshold = det.detect_u8(&img, size as u32, size as u32).unwrap();
         assert!(
             high_threshold.len() < low_threshold.len(),
@@ -327,20 +314,14 @@ mod tests {
     }
 
     #[test]
-    fn set_config_rejects_invalid_upscale_and_leaves_detector_usable() {
-        let mut det = Detector::new(DetectorConfig::chess()).unwrap();
-        let original_upscale = det.config().upscale;
-
-        let bad = DetectorConfig::chess().with_upscale(UpscaleConfig::fixed(5));
+    fn set_config_rejects_an_invalid_config_and_leaves_detector_usable() {
+        let original = DetectorConfig::default().with_scale(SearchScale::Double);
+        let mut det = Detector::new(original).unwrap();
+        let bad = DetectorConfig::default().with_refiner(SaddlePoint::new(0));
         let err = det.set_config(bad).unwrap_err();
-        assert!(matches!(err, ChessError::Upscale(_)));
-
-        // The failed swap must not have mutated the active config.
-        assert_eq!(det.config().upscale, original_upscale);
-
-        // The detector must still be usable after the rejected swap.
-        let img = synthetic_board(64);
-        let corners = det.detect_u8(&img, 64, 64).unwrap();
+        assert!(matches!(err, ChessError::InvalidSaddlePointRadius(0)));
+        assert_eq!(*det.config(), original);
+        let corners = det.detect_u8(&synthetic_board(64), 64, 64).unwrap();
         assert!(!corners.is_empty());
     }
 

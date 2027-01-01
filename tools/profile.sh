@@ -4,8 +4,8 @@
 # debug-info release flags and invokes the chosen profiler.
 #
 # Usage:
-#   tools/profile.sh chess <image>           # ChESS multiscale
-#   tools/profile.sh refiner <kind> <image>  # ChESS multiscale + refiner
+#   tools/profile.sh chess <image>           # half-resolution search
+#   tools/profile.sh refiner <kind> <image>  # the same, with a refiner
 #   tools/profile.sh samply <image>          # samply variant (UI)
 #
 #   tools/profile.sh -h

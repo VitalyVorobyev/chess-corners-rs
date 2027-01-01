@@ -17,10 +17,7 @@
 //!                [--iters N]
 //! ```
 
-// It profiles the deprecated three-level pyramid.
-#![allow(deprecated)]
-
-use chess_corners::{Detector, DetectorConfig, ImageRefiner, MultiscaleConfig};
+use chess_corners::{Detector, DetectorConfig};
 use image::ImageReader;
 use std::env;
 use std::error::Error;
@@ -90,10 +87,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     let (w, h) = (img.width(), img.height());
     let data = img.into_raw();
 
-    let cfg = DetectorConfig::chess().with_multiscale(MultiscaleConfig::pyramid_default());
     let cfg = match args.refiner {
-        RefinerSel::None => cfg.without_refiner(),
-        RefinerSel::Saddle => cfg.with_refiner(ImageRefiner::saddle_point()),
+        RefinerSel::None => DetectorConfig::fast().without_refiner(),
+        RefinerSel::Saddle => DetectorConfig::fast(),
     };
     let mut detector = Detector::new(cfg).unwrap();
 

@@ -1,8 +1,8 @@
 # Part VIII: Position error
 
 A program that uses the corners, such as a camera calibration, has to know how
-far to trust them. In short: with the saddle-point refiner of every preset but
-`chess()`, a corner is off by **about 0.05 px per axis** on real images, and one
+far to trust them. In short: with the saddle-point refiner, which every preset
+uses, a corner is off by **about 0.05 px per axis** on real images, and one
 number for all corners is enough. This Part shows where the error comes from, when
 it is larger, and how to use it in a fit.
 

@@ -54,8 +54,7 @@ def main() -> int:
 
     print(f"image: {args.image}")
     print(f"image shape: height={image.shape[0]}, width={image.shape[1]}")
-    print("effective config:")
-    print(cfg.pretty())
+    print(f"effective config: {cfg}")
     print(f"detected corners: {len(corners)}")
 
     if len(corners) > 0:

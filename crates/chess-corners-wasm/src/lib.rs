@@ -1,57 +1,15 @@
 //! WebAssembly bindings for the ChESS corner detector.
 //!
-//! Construct a typed [`DetectorConfig`] (with nested [`DetectionStrategy`],
-//! [`ChessConfig`], [`ImageRefiner`],
-//! [`MultiscaleConfig`], [`UpscaleConfig`]), then pass it to
-//! [`ChessDetector::with_config`]. The typed config tree is the single
-//! source of truth for every detector knob.
-//!
-//! # Editing nested typed configs
-//!
-//! Nested edits propagate naturally — getters hand back a wrapper
-//! backed by the same shared cell as the parent, so chained mutation
-//! works without a round-trip:
-//!
-//! ```ignore
-//! cfg.strategy.chess.onRefinerReject = OnRefinerReject.KeepCenterOfMass; // propagates
-//! cfg.multiscale = MultiscaleConfig.singleScale();                       // propagates
-//! ```
-//!
-//! The optional image refiner is a value set with a builder:
-//!
-//! ```ignore
-//! const refined = cfg.withRefiner(ImageRefiner.saddlePoint());
-//! const plain = refined.withoutRefiner();
-//! ```
-//!
-//! See [`config`] for the cell-sharing details.
-//!
-//! # Enum forward-compatibility
-//!
-//! When this binding receives a core enum value it does not yet recognise
-//! (possible because core enums are `#[non_exhaustive]` and may gain new
-//! variants in future releases), it maps the unknown value to the documented
-//! default for that enum — for example, an unknown `OrientationMethod` maps
-//! to `RingFit`.  This keeps existing JS consumers running against a newer
-//! core without breakage until the binding is updated to name the new variant.
-//! The config surface itself is built from typed getters/setters and factory
-//! constructors rather than a free-form options object, so only declared
-//! properties affect the configuration.
+//! [`DetectorConfig`] holds the four settings of the detector, and
+//! [`ChessDetector`] runs it on grayscale or RGBA pixels.
 
-// The bindings offer the deprecated settings until 3.0.
-#![allow(deprecated)]
-
-pub mod config;
+mod config;
 mod diagnostics;
 
-use chess_corners::{Detector as RsDetector, DetectorConfig as RsDetectorConfig, Roi};
+use chess_corners::{Detector as RsDetector, Roi};
 use wasm_bindgen::prelude::*;
 
-pub use crate::config::{
-    CenterOfMassConfig, ChessConfig, ChessRing, DetectionParams, DetectionStrategy, DetectorConfig,
-    ImageRefiner, MultiscaleConfig, OnRefinerReject, OrientationMethod, SaddlePointConfig,
-    UpscaleConfig,
-};
+pub use crate::config::{DetectorConfig, OnReject, OrientationMethod, SaddlePoint, SearchScale};
 pub use crate::diagnostics::{DetectionReport, SearchReport, SearchedResponse};
 
 /// Default detector configuration as a JSON string, in the same shape as
@@ -61,7 +19,7 @@ pub use crate::diagnostics::{DetectionReport, SearchReport, SearchedResponse};
 /// `DetectorConfig.fromJson`.
 #[wasm_bindgen]
 pub fn default_detector_config_json() -> Result<String, JsError> {
-    crate::config::config_to_json(&RsDetectorConfig::default())
+    DetectorConfig::default().to_json()
 }
 
 /// Camel-case alias for [`default_detector_config_json`].
@@ -100,9 +58,8 @@ fn roi(bounds: [i32; 4]) -> Result<Roi, String> {
 
 /// Stateful corner detector for use from JavaScript.
 ///
-/// Holds configuration and reusable pyramid buffers so that repeated
-/// calls (e.g. from a webcam feed) avoid re-allocating intermediate
-/// storage.
+/// It keeps its buffers, so that repeated calls (e.g. from a webcam feed) do
+/// not allocate them again.
 #[non_exhaustive]
 #[wasm_bindgen]
 pub struct ChessDetector {
@@ -126,36 +83,28 @@ impl ChessDetector {
         }
     }
 
-    /// Create a detector seeded from a typed [`DetectorConfig`]. Every
-    /// public Rust facade field is reachable through the typed tree;
-    /// see the module docs for the cell-sharing semantics. Throws a JS
-    /// error string if the config is invalid.
+    /// Create a detector with the given config. Throws a JS error string if the
+    /// config is invalid.
     #[wasm_bindgen(js_name = withConfig)]
     pub fn with_config(config: &DetectorConfig) -> Result<ChessDetector, JsValue> {
-        let snapshot = config.snapshot();
-        let inner = RsDetector::new(snapshot).map_err(|e| JsValue::from_str(&e.to_string()))?;
-        Ok(Self { inner })
+        RsDetector::new(config.0)
+            .map(|inner| Self { inner })
+            .map_err(|e| JsValue::from_str(&e.to_string()))
     }
 
-    /// Snapshot the current configuration as a typed [`DetectorConfig`].
-    /// The returned object is a snapshot — its cells are *not* shared
-    /// with the detector's live state. Use [`Self::apply_config`] to
-    /// commit edits made on the snapshot.
+    /// A copy of the detector's config. Changing it does not change the
+    /// detector; hand it to `applyConfig` for that.
     #[wasm_bindgen(js_name = getConfig)]
     pub fn get_config(&self) -> DetectorConfig {
-        DetectorConfig::from_inner_for_js(*self.inner.config())
+        DetectorConfig(*self.inner.config())
     }
 
-    /// Replace the detector's configuration with the given typed
-    /// [`DetectorConfig`]. Resizes pyramid scratch buffers if the
-    /// multiscale settings changed.
-    /// Throws a JS error string if the config is
-    /// invalid; the detector then keeps its current one.
+    /// Replace the detector's config and keep its buffers. Throws a JS error
+    /// string if the config is invalid; the detector then keeps its current one.
     #[wasm_bindgen(js_name = applyConfig)]
     pub fn apply_config(&mut self, config: &DetectorConfig) -> Result<(), JsValue> {
-        let snapshot = config.snapshot();
         self.inner
-            .set_config(snapshot)
+            .set_config(config.0)
             .map_err(|e| JsValue::from_str(&e.to_string()))
     }
 
@@ -336,7 +285,7 @@ impl ChessDetector {
 /// `*_fitStdError` is the least-squares standard error of the axis fit in
 /// radians, a fit-quality score, not a calibrated error bound.
 ///
-/// When the orientation fit is skipped (`orientationMethod` is `undefined`),
+/// When the orientation fit is skipped (`orientation` is `undefined`),
 /// the four axis values are `NaN` for every corner; the stride is unchanged.
 const CORNER_STRIDE: usize = 7;
 
@@ -361,16 +310,6 @@ fn corners_to_f32_array(corners: &[chess_corners::CornerDescriptor]) -> js_sys::
     let arr = js_sys::Float32Array::new_with_length(flat.len() as u32);
     arr.copy_from(&flat);
     arr
-}
-
-// Helper used by `lib.rs` to wrap a Rust facade `DetectorConfig` value
-// in a fresh JS-facing wrapper. The returned wrapper owns brand-new
-// cells (not shared with the source value) — this is intentional for
-// `getConfig()` snapshot semantics.
-impl DetectorConfig {
-    pub(crate) fn from_inner_for_js(inner: chess_corners::DetectorConfig) -> Self {
-        Self::from_value_pub(inner)
-    }
 }
 
 #[cfg(test)]
