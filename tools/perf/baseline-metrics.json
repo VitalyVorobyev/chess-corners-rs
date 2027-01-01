@@ -44,26 +44,6 @@
       }
     },
     {
-      "id": "nms_scaling/radius_4",
-      "median_ns": 646609.9,
-      "throughput": {
-        "kind": "elements",
-        "count": 1048576,
-        "per_second": 1621651527.2,
-        "unit": "elem/s"
-      }
-    },
-    {
-      "id": "nms_scaling/radius_8",
-      "median_ns": 1347009.2,
-      "throughput": {
-        "kind": "elements",
-        "count": 1048576,
-        "per_second": 778447538.7,
-        "unit": "elem/s"
-      }
-    },
-    {
       "id": "descriptor_fit/corners_64",
       "median_ns": 244666.0,
       "throughput": {

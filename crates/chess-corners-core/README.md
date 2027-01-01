@@ -8,8 +8,8 @@ The crate exposes three orthogonal components via its crate root:
 - **Detection** — ChESS response (16-sample ring), NMS, cluster filtering
   (`chess_response_u8`, `find_corners_u8`, and friends).
 - **Subpixel localization** — the center of mass on the response map, and
-  the saddle-point image refiner (`refine_corners_on_image`, `Refiner`,
-  `RefinerKind`).
+  the saddle-point image refiner (`refine_corners_on_image`,
+  `SaddlePointRefiner`).
 - **Orientation** — two-axis orientation fit at each detected corner:
   ring fit (16 samples) and disk fit (every pixel around the corner) (`describe_corners`,
   `OrientationMethod`).
@@ -41,23 +41,24 @@ Basic usage:
 
 ```rust
 use chess_corners_core::{
-    chess_response_u8, detect_corners_from_response_with_refiner, find_corners_u8, ChessParams,
-    ImageView, Refiner, RefinerKind,
+    chess_response_u8, detect_corners_from_response_with_refiner, find_corners_u8, ImageView,
+    SaddlePointRefiner,
 };
 
 fn detect(img: &[u8], w: usize, h: usize) {
-    let params = ChessParams::default();
-    // ChESS peaks placed by the center of mass of the response map.
-    let corners = find_corners_u8(img, w, h, &params);
+    let threshold = 60.0;
+    // ChESS peaks placed by the center of mass of the response map, without axes.
+    let corners = find_corners_u8(img, w, h, threshold, None);
     println!("found {} corners", corners.len());
 
     // Refine the peaks on the image intensities with the saddle-point
     // image refiner instead:
-    let resp = chess_response_u8(img, w, h, &params);
+    let resp = chess_response_u8(img, w, h);
     let view = ImageView::from_u8_slice(w, h, img).unwrap();
-    let mut saddle = Refiner::from_kind(RefinerKind::SaddlePoint(Default::default()));
-    let refined = detect_corners_from_response_with_refiner(&resp, &params, Some(view), &mut saddle);
-    println!("found {} corners with SaddlePoint", refined.len());
+    let mut saddle = SaddlePointRefiner::new(3);
+    let refined =
+        detect_corners_from_response_with_refiner(&resp, threshold, Some(view), &mut saddle);
+    println!("found {} corners with the saddle point", refined.len());
 }
 ```
 

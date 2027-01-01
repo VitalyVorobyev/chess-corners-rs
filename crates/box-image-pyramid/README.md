@@ -10,7 +10,7 @@ This crate is intentionally narrow:
 - reusable per-level buffers across frames
 - no dependency on a full image-processing stack
 
-It is used by the multiscale detector in `chess-corners`, but it is published as
+It builds the half-resolution level of `chess-corners`, but it is published as
 a standalone crate because the pyramid builder is generally useful on its own.
 
 ## What It Provides

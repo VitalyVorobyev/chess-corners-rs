@@ -9,14 +9,14 @@
 //! detection ([`find_corners_u8`], [`detect_corners_from_response`])
 //! and its individual stages — threshold + NMS via
 //! [`detect_peaks_from_response_with_refine_radius`] and subpixel
-//! localization via [`refine_corners_on_image`] — the [`ChessParams`]
-//! configuration consumed by those stages, the subpixel refiners (the
-//! [`CornerRefiner`] trait, ChESS's center-of-mass localizer, and the
-//! image refiners selected by [`RefinerKind`]), the two-axis
-//! orientation fit ([`fit_axes_at_point`], [`describe_corners`]), and
-//! the [`ImageView`] borrowed-buffer type. The detector pipeline
-//! composes three orthogonal stages — detection, refinement, and
-//! orientation fit — all reachable from the crate root.
+//! localization via [`refine_corners_on_image`] — the subpixel refiners
+//! (the [`CornerRefiner`] trait, ChESS's center-of-mass localizer
+//! [`CenterOfMassRefiner`], and the image refiner
+//! [`SaddlePointRefiner`]), the two-axis orientation fit
+//! ([`fit_axes_at_point`], [`describe_corners`]), and the [`ImageView`]
+//! borrowed-buffer type. The detector pipeline composes three orthogonal
+//! stages — detection, refinement, and orientation fit — all reachable from the
+//! crate root.
 //!
 //! Most users should work through the `chess-corners` facade crate rather than
 //! depending on `chess-corners-core` directly. Depend on this crate only when
@@ -63,14 +63,7 @@ mod frame;
 mod imageview;
 mod orientation;
 mod par;
-mod params;
 mod refine;
-
-/// Low-level ChESS detection parameters consumed by the response and
-/// detection stages. The `chess-corners` facade lowers its
-/// `DetectorConfig` onto this type; depend on it directly when driving
-/// the response and detection stages without going through the facade.
-pub use crate::params::ChessParams;
 
 pub use crate::detect::chess::detector::{ChessBuffers, ChessDetector};
 pub use crate::detect::chess::response::{chess_response_u8, chess_response_u8_patch, Roi};
@@ -84,12 +77,9 @@ pub use crate::frame::FrameMap;
 pub use crate::orientation::{
     describe_corners, fit_axes_at_point, AxisFitResult, OrientationMethod,
 };
-// Re-exporting a deprecated item counts as using it.
-#[allow(deprecated)]
-pub use crate::refine::CenterOfMassConfig;
 pub use crate::refine::{
     CenterOfMassRefiner, CornerRefiner, RefineContext, RefineResult, RefineStatus, Refiner,
-    RefinerKind, SaddlePointConfig, SaddlePointRefiner,
+    SaddlePointRefiner,
 };
 pub use imageview::ImageView;
 

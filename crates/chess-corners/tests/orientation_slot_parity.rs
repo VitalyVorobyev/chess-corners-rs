@@ -42,7 +42,10 @@ fn detect(image: &str, method: OrientationMethod) -> Vec<CornerDescriptor> {
         .decode()
         .expect("decode")
         .to_luma8();
-    let cfg = DetectorConfig::chess().with_orientation_method(method);
+    let cfg = DetectorConfig::balanced()
+        .with_threshold(30.0)
+        .without_refiner()
+        .with_orientation(method);
     let mut detector = Detector::new(cfg).expect("build detector");
     pinned_pool().install(|| detector.detect(&img).expect("detect"))
 }

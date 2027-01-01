@@ -36,7 +36,7 @@ libraries (calib-targets-rs, calibration-rs), not here.
 |---|---|---|
 | `chess-corners-core` | Response, detection, refinement, orientation. Few dependencies. | crates.io |
 | `box-image-pyramid` | 2× box pyramid for 8-bit images. Knows nothing about chessboards. | crates.io |
-| `chess-corners` | Facade: `Detector`, `DetectorConfig`, multiscale, upscaling, CLI. | crates.io |
+| `chess-corners` | Facade: `Detector`, `DetectorConfig`, search scales, CLI. | crates.io |
 | `chess-corners-py`, `-wasm`, `-capi` | Bindings, built on the facade. | PyPI, npm, source |
 | `chess-corners-testutil`, `xtask` | Test fixtures; repository chores. | no |
 

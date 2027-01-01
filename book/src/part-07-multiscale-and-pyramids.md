@@ -7,19 +7,13 @@ the size, which has a quarter of the pixels. The multiscale detector finds
 them there and returns to the full image only for a small window around each
 one.
 
-This part describes:
+`DetectorConfig::fast()` searches this way; its `scale` is `SearchScale::Half`. The
+scales `Double`, `Triple` and `Quadruple` go the other way and search an enlarged
+copy, for squares that are too small for the detector at the image's own resolution.
 
-- how the pyramid utilities work,
-- how the coarse-to-fine detector uses them,
-- what its parameters do.
-
-The `multiscale` field of `DetectorConfig` switches it on.
-`MultiscaleConfig::SingleScale` searches at full resolution;
-`MultiscaleConfig::Pyramid { levels, min_size, refinement_radius }` starts on a
-smaller copy. `DetectorConfig::fast()` is the preset with a pyramid, and the way to
-get one. The three numbers are deprecated as settings: on
-[real images](https://github.com/VitalyVorobyev/chess-corners-rs/blob/main/docs/reference/real-benchmark.md#pyramid)
-other values lose corners, or find fewer than `balanced()` does.
+This part describes the pyramid crate ([§7.1](#71-image-pyramids)), the search from
+half resolution ([§7.2](#72-coarse-to-fine-detection)) and the search on an enlarged
+copy ([§7.3](#73-detection-on-an-enlarged-copy)).
 
 ---
 
@@ -27,7 +21,7 @@ other values lose corners, or find fewer than `balanced()` does.
 
 The pyramid builder itself lives in the standalone
 `crates/box-image-pyramid` crate. The `chess-corners` facade depends on
-it for multiscale detection and does not re-export its types: to build a
+it for its half-resolution level and does not re-export its types: to build a
 pyramid of your own, add `box-image-pyramid` as a dependency.
 
 The builder is intentionally narrow: no color, no arbitrary scaling;
@@ -159,8 +153,7 @@ It takes the base image as level 0, then repeatedly:
 
 If `num_levels == 0` or either side of the base image is already smaller
 than `min_size`, the function returns a pyramid with no levels. The
-detector treats that like a pyramid with only the base level and runs
-single-scale ([§7.2.2](#722-multiscale-workflow-under-detectordetect)).
+detector then searches the full image ([§7.2](#72-coarse-to-fine-detection)).
 
 ### 7.1.5 The downsampling kernel
 
@@ -190,104 +183,49 @@ and need such texture suppressed, use a resampling crate with a wider kernel.
 
 ## 7.2 Coarse-to-fine detection
 
-The multiscale detector is implemented in
-`crates/chess-corners/src/multiscale.rs`. Its job is to:
+On each `detect` / `detect_u8` call with `SearchScale::Half`
+(`crates/chess-corners/src/multiscale.rs`):
 
-- optionally build a pyramid from the base image,
-- run the detector on the **smallest** level to find
-  coarse corner candidates,
-- detect again around each coarse corner in the base image, using small
-  ROIs,
-- merge near‑duplicate refined corners,
-- convert them into `CornerDescriptor` values in base‑image
-  coordinates.
+1. **Halve the image.** If the shorter side of the copy would be below 128 px, the
+   detector searches the full image instead, as with `SearchScale::Full`. On such small
+   images there is little to save.
+2. **Search the copy** with the detector's own localizer to get the seeds. The
+   image refiner does not run: a seed only places a window, so a rejection
+   here would lose a corner that the full image resolves.
+3. **Search around each seed** in the full image:
+   - Pixel `c` of the copy covers pixels `2c` and `2c + 1`, so its centre is at
+     `2·(c + 0.5) − 0.5`.
+   - A window around that point, clamped to the image, holds every peak up to 2.5 px
+     away, with the margin that the suppression window and the refiner's patch need at
+     its edge. A larger window costs more and may pick up a neighbouring corner; a
+     smaller one misses the corner if the seed is off.
+   - `ChessDetector::compute_response_patch` computes the response inside the window.
+     Its rings read pixels beyond the window, so only the suppression and the refiner
+     need the margin. Along the image border the margin is the same as for a full frame.
+   - The peaks are detected and localized as in a full frame, with the image refiner
+     when one is set.
+4. **Merge.** Of two corners within 3 px of each other only the stronger one is kept.
+   This removes the duplicates that overlapping windows find, and keeps the corners of
+   squares of 4 px and more apart.
+5. **Describe.** The axes of the merged corners are fitted on the full image, unless the
+   config switches the fit off.
 
-### 7.2.1 Coarse-to-fine parameters
+With the `rayon` feature the seeds are processed in parallel, each worker with its own
+scratch, and the results are collected in seed order, so the output is the same.
 
-Multiscale settings are expressed through `MultiscaleConfig`, the
-value at `DetectorConfig.multiscale`:
+**Why one level and not more.** Each further level doubles the smallest square that is
+found. It saves little, since the first already leaves a quarter of the pixels to scan,
+and costs much: with a level at quarter resolution `fast()` loses 73 points of recall on
+ChArUco squares of 43 px on
+[real images](https://github.com/VitalyVorobyev/chess-corners-rs/blob/main/docs/reference/real-benchmark.md#pyramid),
+and 25 on blurred ones of 40 to 80 px.
 
-```rust
-pub enum MultiscaleConfig {
-    SingleScale,
-    Pyramid {
-        levels: u8,
-        min_size: usize,
-        /// ROI radius at the coarse level.
-        refinement_radius: u32,
-    },
-}
-```
+---
 
-- `levels` – maximum number of levels (including base).
-- `min_size` – smallest allowed dimension; stops halving once a level
-  would fall below this size.
-- `refinement_radius` – radius of the ROI around each coarse corner in
-  **coarse-level** pixels; converted to base-level pixels internally.
+## 7.3 Detection on an enlarged copy
 
-The top-level `DetectorConfig.merge_radius` (in input-image pixels)
-controls duplicate suppression after refinement.
-
-`DetectorConfig::fast()` has 2 levels, a minimum size of 128 and an ROI radius of 3
-at the coarse level (≈6 px at full resolution). 3.0 fixes the three at these values,
-and `merge_radius` at 3 px.
-
-### 7.2.2 Multiscale workflow under `Detector::detect`
-
-The [`Detector`](https://docs.rs/chess-corners) struct in
-`chess-corners` owns a `PyramidBuffers` internally. The multiscale
-pipeline is opt-in via `DetectorConfig.multiscale =
-MultiscaleConfig::Pyramid { … }`; with
-`MultiscaleConfig::SingleScale` the detector takes the single-scale
-path. The pipeline on each `detect` / `detect_u8` call is:
-
-1. **Build the pyramid** using the multiscale settings and the
-   detector's owned buffers.
-2. **Single‑scale special case** – if the pyramid has no level below the
-   base image (`levels = 1`, or an image too small to halve):
-   - run the detector on the base image to get `Corner` values,
-     exactly as `MultiscaleConfig::SingleScale` does,
-   - merge and convert them with `describe_corners`,
-   - return descriptors directly.
-3. **Coarse detection**:
-   - take the smallest level in the pyramid (`pyramid.levels.last()`),
-   - run the detector there with its own localizer to get the seeds. The
-     image refiner does not run: a seed only places an ROI, so a rejection
-     here would lose a corner that the base image resolves.
-   - if there are no seeds, return an empty set.
-4. **ROI detection** — for each seed:
-   - project it into the base image. Pixel `c` of a level at scale `1/k`
-     covers base pixels `k·c` to `k·c + k`, so its centre is at
-     `k·(c + 0.5) − 0.5`,
-   - carve an ROI around that point (§7.3.3) and clamp it to the image,
-   - compute the response inside the ROI with
-     `ChessDetector::compute_response_patch`. Its rings read base-image
-     pixels beyond the ROI, so only the suppression window and the refiner's
-     patch need a margin inside the ROI's edge. Along the image border the
-     margin is the same as for a full frame,
-   - detect and localize the peaks as in a full frame, with the image
-     refiner when one is set.
-5. **Merging and describing**:
-   - run `merge_corners_simple` with `merge_radius` to combine corners
-     whose positions are within `merge_radius` of each other, keeping the
-     stronger one.
-   - convert merged `Corner` values into `CornerDescriptor`s using
-     `describe_corners` with `params.ring_radius()`.
-
-The final `describe_corners` step honours the top-level
-`orientation_method`: with the orientation fit disabled
-(`without_orientation()`) it is skipped, and every returned descriptor
-carries `axes = None`.
-
-When the `rayon` feature is enabled, the ROI step processes the seeds
-in parallel, each worker with its own scratch, and
-collects the results in seed order, so the output is the same as the
-straightforward loop used without it.
-
-### 7.2.3 Detection on an upscaled image
-
-With `DetectorConfig.upscale` set to `Fixed(k)`, the steps above run on a
-copy of the input enlarged `k` times by bilinear interpolation, so that the
+With `SearchScale::Double`, `Triple` or `Quadruple` the detector searches a copy of the
+input enlarged \\(k = 2, 3, 4\\) times by bilinear interpolation, so that the
 ChESS ring (5 px) fits squares it does not fit at the input's own
 resolution. Interpolation adds no information, though: a refiner window on
 the enlarged copy covers `k` times fewer input pixels and fits the
@@ -295,60 +233,22 @@ interpolation as well as the corner. The stages therefore split:
 
 | Stage | Pixels it reads |
 |-------|-----------------|
-| Response, peaks, the detector's own localizer | upscaled copy |
-| Image refiner (`refiner`) | input |
-| Merging (`merge_radius`) | input coordinates |
-| Orientation fit | upscaled copy, at the final position |
+| Response, peaks, the detector's own localizer | enlarged copy |
+| Image refiner | input |
+| Merging | input coordinates |
+| Orientation fit | enlarged copy, at the final position |
 
 Each peak is mapped to the input, `x = (x' + 0.5) / k − 0.5`, before the
 image refiner runs. Without an image refiner, or for a peak that
-`OnRefinerReject::KeepCenterOfMass` keeps, the center of mass is computed on
+`OnReject::KeepCenterOfMass` keeps, the center of mass is computed on
 the enlarged response and mapped the same way.
 
-### 7.2.4 Buffer reuse across frames
+## 7.4 Buffer reuse across frames
 
-`Detector` owns the pyramid and upscale scratch buffers, so calling
+`Detector` owns the copies and its scratch buffers, so calling
 `detector.detect(&img)` (or `detector.detect_u8(...)`) repeatedly does
 not re-allocate. Build the detector once at start-up and feed
 successive frames to it.
-
----
-
-## 7.3 The parameters
-
-[Which config do I need?](part-02-using-the-detector.md#21-which-config-do-i-need) says when a
-pyramid is worth using. This section explains its numbers, which are deprecated as
-settings.
-
-### 7.3.1 `levels`: 2
-
-Each extra level halves the resolution the corners are first looked for in,
-and so doubles the smallest square that is found. A third level saves little, since
-the second already leaves a quarter of the pixels to scan. It costs much: on real
-images `fast()` loses 73 points of recall with it on ChArUco squares of 43 px, and 25
-on blurred ones of 40 to 80 px.
-
-### 7.3.2 `min_size`: 128
-
-`min_size` limits how small the smallest level can be. If the short side
-of the base image is below `2 * min_size`, no second level fits and the
-detector runs single‑scale regardless of `levels`, also when the image is
-smaller than `min_size` itself. On such small images a pyramid has little to save.
-
-### 7.3.3 ROI radius: 3
-
-`refinement_radius` is specified in **coarse-level pixels** and
-converted to base-level pixels using the pyramid scale. Internally,
-the code raises it where needed so that peaks are found up to 2.5 base
-pixels from the projected seed, after the margin that the suppression window and the
-refiner's patch need at the ROI's edge. A larger ROI costs more and may pick up a
-neighbouring corner; a smaller one misses the corner if the seed is off.
-
-### 7.3.4 Merge radius: 3 px
-
-If two refined corners fall within `merge_radius` input pixels of each other,
-only the stronger one is kept. This removes the duplicates that overlapping ROIs
-find, and keeps the corners of squares of 4 px and more apart.
 
 ---
 

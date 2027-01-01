@@ -34,7 +34,7 @@
 //!     --example bench_sweep > book/src/img/bench/bench_sweep.json
 //! ```
 
-use chess_corners_core::{chess_response_u8, ChessParams, ImageView};
+use chess_corners_core::{chess_response_u8, ImageView};
 use chess_corners_testutil::{aa_chessboard, add_gaussian_noise, gaussian_blur};
 
 #[path = "../tests/common/refiner_harness.rs"]
@@ -136,8 +136,6 @@ fn run_condition(
     let mut b_center = Bucket::default();
     let mut b_saddle = Bucket::default();
 
-    let params = ChessParams::default();
-
     for kx in 0..N {
         for ky in 0..N {
             let ox = CENTER + kx as f32 / N as f32;
@@ -147,7 +145,7 @@ fn run_condition(
             add_gaussian_noise(&mut img, noise_sigma, seed_xor ^ ((kx * N + ky) as u64));
             let view = ImageView::from_u8_slice(SIZE, SIZE, &img).unwrap();
             let seed = [ox.round(), oy.round()];
-            let response = chess_response_u8(&img, SIZE, SIZE, &params);
+            let response = chess_response_u8(&img, SIZE, SIZE);
 
             bench_refiner(
                 &mut classic.center,

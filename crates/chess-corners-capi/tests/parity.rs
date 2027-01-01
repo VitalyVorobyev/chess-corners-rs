@@ -3,17 +3,15 @@
 //! Runs the C ABI entry point against the Rust facade on the same synthetic
 //! checkerboard and asserts that the returned corners agree, guarding the
 //! `cc_config` ↔ `DetectorConfig` and `CornerDescriptor` → `cc_corner`
-//! conversions. Beyond the plain presets, each newly-exposed flat knob is
-//! exercised with a non-default value against the equivalent
-//! `DetectorConfig`, so the flat → facade lowering is proven end-to-end.
+//! conversions, for the presets and for a config with no field at its default.
 
-// The deprecated settings must reach the detector until 3.0.
-#![allow(deprecated)]
-
-use chess_corners::{ChessRing, Detector, DetectorConfig, UpscaleConfig};
+use chess_corners::{
+    Detector, DetectorConfig, OnReject, OrientationMethod, SaddlePoint, SearchScale,
+};
 use chess_corners_capi::{
-    cc_config, cc_config_balanced, cc_config_chess, cc_config_fast, cc_config_thorough,
-    cc_detect_u8, cc_result, cc_result_free, cc_status, CC_CHESS_RING_BROAD,
+    cc_config, cc_config_balanced, cc_config_fast, cc_config_thorough, cc_detect_u8, cc_result,
+    cc_result_free, cc_status, CC_IMAGE_REFINER_SADDLE_POINT, CC_ON_REJECT_KEEP_CENTER_OF_MASS,
+    CC_ORIENTATION_DISK_FIT, CC_SCALE_TRIPLE,
 };
 
 /// 128×128 black/white checkerboard of 16-pixel squares.
@@ -91,12 +89,6 @@ fn assert_ffi_matches_facade(cfg: &cc_config, reference: DetectorConfig) -> usiz
 }
 
 #[test]
-fn ffi_chess_preset_matches_reference() {
-    let len = assert_ffi_matches_facade(&cc_config_chess(), DetectorConfig::chess());
-    assert!(len > 0, "fixture should yield corners");
-}
-
-#[test]
 fn ffi_levels_match_reference() {
     for (cfg, reference) in [
         (cc_config_fast(), DetectorConfig::fast()),
@@ -107,24 +99,20 @@ fn ffi_levels_match_reference() {
     }
 }
 
-/// Exercises the ChESS-side new flat knobs: `chess_ring` (Broad),
-/// `upscale_factor` (2), and `merge_radius` (non-default) — each compared
-/// corner-by-corner against the equivalent `DetectorConfig`.
 #[test]
-fn ffi_chess_new_fields_match_reference() {
-    let mut cfg = cc_config_chess();
-    cfg.chess_ring = CC_CHESS_RING_BROAD;
-    cfg.upscale_factor = 2;
-    cfg.merge_radius = 5.0;
-
-    let reference = DetectorConfig::chess()
-        .with_chess(|c| c.ring = ChessRing::Broad)
-        .with_upscale(UpscaleConfig::fixed(2))
-        .with_merge_radius(5.0);
-
-    let len = assert_ffi_matches_facade(&cfg, reference);
-    assert!(
-        len > 0,
-        "broad-ring upscaled detection should yield corners"
-    );
+fn ffi_fields_match_reference() {
+    let cfg = cc_config {
+        threshold: 30.0,
+        scale: CC_SCALE_TRIPLE,
+        refiner: CC_IMAGE_REFINER_SADDLE_POINT,
+        refiner_radius: 2,
+        on_reject: CC_ON_REJECT_KEEP_CENTER_OF_MASS,
+        orientation: CC_ORIENTATION_DISK_FIT,
+    };
+    let reference = DetectorConfig::default()
+        .with_threshold(30.0)
+        .with_scale(SearchScale::Triple)
+        .with_refiner(SaddlePoint::new(2).with_on_reject(OnReject::KeepCenterOfMass))
+        .with_orientation(OrientationMethod::DiskFit);
+    assert!(assert_ffi_matches_facade(&cfg, reference) > 0);
 }

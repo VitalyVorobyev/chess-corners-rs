@@ -8,8 +8,8 @@ code comments and [`reference/`](reference/) use them.
 ## API
 
 ### A public core type is stable; there is no "unstable" namespace
-`chess_corners_core::unstable` once held `ChessParams`, while stable functions at
-the crate root required it. The stable API could not be called without an unstable
+`chess_corners_core::unstable` once held the detector's parameters, while stable functions at
+the crate root required them. The stable API could not be called without an unstable
 type. Export a type from the root, or make it `pub(crate)`. [DEBT-01, DEBT-02]
 
 ### `CornerRefiner` is sealed
@@ -18,8 +18,8 @@ Refiners dispatch through the `Refiner` enum.
 Reopens if a user needs a refiner of their own. [API-06]
 
 ### Refinement is one optional stage, not a list of all localizers
-The detector keeps the localizer that reads its response map, the center of mass, inside its
-strategy config. `DetectorConfig::refiner` holds image refiners only.
+`DetectorConfig::refiner` holds image refiners only. The detector's own localizer, the center of
+mass of its response map, has no setting.
 Rejected: one enum with `CenterOfMass` too. `None` already means it. `ImageRefiner` stays an enum with a single variant,
 so that a second refiner is not a breaking change. [UQ-19]
 
@@ -35,10 +35,23 @@ Evidence: the limits in [book §2.1](../book/src/part-02-using-the-detector.md#2
 not be compared with each other invite misuse. New evidence about a detection goes to
 `chess_corners::diagnostics`, which promises less stability. [API-01]
 
+### One enum says at which resolution corners are searched
+`SearchScale` is `Half`, `Full`, `Double`, `Triple` or `Quadruple`. Five plain values cannot express a
+wrong factor and have the same form in every language. 2.x had a pyramid and an upscaling factor, which
+could ask for an enlarged copy that is then halved again. On real images the two together never found more
+corners than the better one alone, or placed them better; on squares of 22 px they lost 10 points of recall
+against upscaling alone. At 43 px they returned 1 false corner in the whole set and upscaling at threshold
+100 returned 2, at equal recall, which does not justify a sixth value.
+Evidence: [upscaling](reference/real-benchmark.md#upscaling).
+
+### The refiner's radius has no default of its own
+The constructor takes it and JSON requires it. In 2.x it was 2 while the presets used 3, so setting the
+refiner on `balanced()` silently changed the window.
+
 ### Unknown config keys are errors at every level
 A 1.x `refiner` key inside `strategy` was silently ignored by the npm package.
 Consequences: every config struct has `deny_unknown_fields`; `fromJson` parses with
-`serde_json`, because `serde-wasm-bindgen` ignores that attribute (+26 KB gzip); the
+`serde_json`, because `serde-wasm-bindgen` ignores that attribute; the
 CLI nests the detector under `"detector"`, because serde's `flatten` does not work
 with it. [API-12]
 
@@ -72,7 +85,7 @@ faint images: +45–48% error on the real blurred ChArUco, and on synthetic boar
 instead of 99.6% at a contrast of 40 gray levels and 67% instead of 76% at 20. A default has to hold up on
 images nobody has looked at; the [book](../book/src/part-02-using-the-detector.md#21-which-config-do-i-need) says
 when to set 2.
-The saddle point may move a corner by at most 1.5 px on each axis, at every radius; 3.0 has no setting for it. At
+The saddle point may move a corner by at most 1.5 px on each axis, at every radius; this is a constant. At
 radius 2 the first fit is noisier, so some faint corners leave that box, although 97–100% of them converge inside
 it. On real images a limit of 2.5 px brings back 1.1–1.6 points of recall on blurred boards, with 35% more false
 corners on blurred ring grids. Every other rule fails in the same way, with 15–35% more: 2 px, 0.75 × radius,
@@ -80,17 +93,17 @@ radius + 0.5, and testing only the converged position. On `small.png`, 2.5 px re
 instead of 32. With `KeepCenterOfMass` a wider limit gives the better position, but it changes fewer than 1% of the
 corners, and on squares of 11 px it adds 1–2 false corners per 100.
 The limit is in pixels of the image the refiner reads. A caller that enlarges the image itself doubles the seed's
-error but not the limit, and keeps more unrefined corners; `upscale` does not have this problem.
+error but not the limit, and keeps more unrefined corners; the scales from `Double` on do not have this problem.
 Reopens with a test that tells a noisy first fit from a wrong corner.
 Evidence: [refiner and radius](reference/real-benchmark.md#refiner-and-radius). [UQ-51]
 
-### The default ChESS threshold is 60; `thorough()` and `chess()` keep 30
+### The default threshold is 60; `thorough()` keeps 30
 At 30, `balanced()` returned three false corners on `mid.png`, which has 77: paper and
 board-edge texture. At 60 it returns the 77 and 45% fewer corners on texture. The cost is faint
 corners: at noise σ 5, recall falls from 99% to 98% at a contrast of 30 gray levels and from 93%
 to 73% at 20, and blur adds to the loss. On the real stereo ChArUco set recall changes by at most
 0.1 points. `thorough()` stays at 30 because it exists for small and faint corners; at 60 it loses
-4% of them on that set at 87 px squares. `chess()` stays at 30 as the 2.1 default.
+4% of them on that set at 87 px squares.
 It stays a setting, by judgement: in the benchmark no other value passes the rule, because recall is
 bought with false corners, and only the user can weigh them.
 Reopens if users lose corners on dim images, or with a threshold that follows the image's
@@ -102,11 +115,11 @@ Evidence: [ChESS threshold](reference/detector-comparison.md#chess-threshold),
 Fitting the input's own pixels lowered the error at 2× and blur σ 1.5 from 0.060 to
 0.035 px, and raised recall on low contrast from .943 to .999. Interpolated pixels have
 correlated noise. [ALGO-03]
-On real images, `upscale` 2 with radius 2 was compared with a fit of radius 4 on a 2× copy. Its error is 8–38%
+On real images, scale 2 with radius 2 was compared with a fit of radius 4 on a 2× copy. Its error is 8–38%
 higher on sharp squares of 11–40 px, by at most 0.009 px, and 6% lower on blurred ChArUco and on squares of 87 px.
 Both decode the same public PuzzleBoard images and label about the same number of corners. On rendered ChArUco boards
-without blur, `upscale` gave 12 wrong ids, all on squares of 11 px, and the copy none.
-Factors 3 and 4 stay by judgement, against the rule of the benchmark: they add 18.5 points of recall
+without blur, scale 2 gave 12 wrong ids, all on squares of 11 px, and the copy none.
+`Triple` and `Quadruple` stay by judgement, against the rule of the benchmark: they add 18.5 points of recall
 on ChArUco squares of 11 px, but lose 1.5 on the tuning images, which have no small squares.
 Evidence: [upscaling](reference/real-benchmark.md#upscaling).
 
@@ -119,28 +132,30 @@ recall on 6–10 px squares from .06 to .30. [ALGO-03]
 At threshold 15, calib-targets-rs gives some noise peaks a grid label. On 384 simulated boards every
 labelled corner more than 3 px off was such a peak, never a misplaced true corner. 2.2 moved
 non-converged peaks to the center of mass, where a grid accepts them as often as without a refiner
-(77 instead of 61 with SaddlePoint). Threshold 60 leaves 7 and loses no true corner without
-`upscale`; with it, 32 are left and 0.7% are lost.
-Rejected: dropping peaks without a saddle, and a mark on fallback corners. Under `upscale` most
+(77 instead of 61 with SaddlePoint). Threshold 60 leaves 7 and loses no true corner at full
+resolution; at double, 32 are left and 0.7% are lost.
+Rejected: dropping peaks without a saddle, and a mark on fallback corners. At double resolution most
 noise converges, so the first does not help and the second would miss 63%.
-`on_refiner_reject` stays a setting, by judgement: the corners it keeps are 0.3–0.8 px off, but
+`on_reject` stays a setting, by judgement: the corners it keeps are 0.3–0.8 px off, but
 without them `thorough()` loses 13 points of recall on ChArUco squares of 11 px, and downstream code uses it.
 Evidence: [noise peaks](reference/detector-comparison.md#noise-peaks-kept-by-keepcenterofmass). [#161]
 
 ### The Radon detector goes in 3.0
 Removed by the project owner, who knew the losses; the rule of the benchmark did not decide
 it. On images as photographed, ChESS matches or beats it in every class, on ChArUco squares of 11 px with
-`upscale` 4 and radius 1. Nothing equals it on evenly blurred ChArUco boards without white insets: there
+the scale `Quadruple` and radius 1. Nothing equals it on evenly blurred ChArUco boards without white insets: there
 it finds 2–18 points more, at 11 px from an added blur of σ 0.5 px, at 15 px from σ 1 px.
 Reopens with photographs, not added blur, of boards that need it.
 Evidence: [Radon against ChESS](reference/real-benchmark.md#radon-against-chess). What users do instead:
 [book §13.2](../book/src/part-13-migrating-to-3.0.md#132-the-radon-detector).
 
-### Settings that never win become constants in 3.0
-Deprecated in 2.4: `nms_radius` 2, `merge_radius` 3, `min_cluster_size` 2, pyramid `levels` 2, `min_size` 128,
-`refinement_radius` 3, the saddle point's `max_offset`, `det_margin` and `min_abs_det`, and the radius of the center of
-mass. No other value passed. The broad ring goes too: it adds 1.3 points of recall on blurred ChArUco
-with 2 false corners per 100, and at strong blur threshold 30 finds more in two of three sets.
+### Settings that never won are constants
+On the searched image: suppression radius 2, at least 2 positive neighbours, and a center of mass over 5×5
+pixels. At half resolution: one level of at least 128 px, and a search window of 3 of its pixels. On the input:
+a merge distance of 3 px, and the saddle point's limits of 1.5 px and 0.001; a second limit of 0.0001 on its
+determinant rejected nothing that the first did not. In the benchmark no other value passed. The ring of radius
+10 is gone too: it added 1.3 points of recall on blurred ChArUco with 2 false corners per 100, and at strong blur
+threshold 30 found more in two of three sets.
 Reopens per setting, with a class of images where another value wins without more false corners.
 Evidence: [verdicts](reference/real-benchmark.md#verdicts).
 
@@ -233,7 +248,8 @@ hand-written `chess_corners.hpp`.
 
 ### `cc_config` is a flat struct without reserved padding
 Every layout change bumps `cc_abi_version`, and the C++ header checks it on each call.
-Tags are `uint32_t`, because an unknown Rust enum value would be undefined behaviour.
+Tags are `uint32_t`, because an unknown Rust enum value would be undefined behaviour. No scale tag is
+zero, so that a struct filled with zeros is an error and not a detector without a threshold.
 
 ### Python config classes are native PyO3 types in a private module
 Users import `chess_corners`; `chess_corners._native` may change. Both alternatives
@@ -242,13 +258,13 @@ dataclasses with JSON across the boundary duplicated the validation. `test_stub_
 keeps the type stub equal to the runtime.
 
 ### Config wrappers are written by hand in each binding
-Most of the duplication comes from PyO3 and wasm-bindgen themselves; a generator would
-cost more than it saves. Reopens if config changes keep missing a binding. [DEBT-06]
+Four flat fields are one file per binding; a generator would cost more than it saves. The config holds
+plain values, so nothing is shared between a config and its parts. Reopens if config changes keep missing a
+binding. [DEBT-06]
 
 ### A binding does not translate an unknown Rust variant into another one
-A silent default makes a wrong setting look valid. Python raises. C traps for the newer
-tags, but ring, orientation and upscale still fall back, and so do
-the WASM getters. Do not add fallbacks. [UQ-42]
+A silent default makes a wrong setting look valid. Python and JavaScript raise. A C preset returns an invalid
+config. [UQ-42]
 
 ## Research that said no
 

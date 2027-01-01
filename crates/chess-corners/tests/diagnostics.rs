@@ -1,22 +1,16 @@
 //! The detection report and the searched response map describe the detection
 //! that `detect` runs.
 
-// It covers the deprecated settings too.
-#![allow(deprecated)]
-
 use chess_corners::diagnostics::{DetectionReport, SearchReport};
-use chess_corners::{
-    Detector, DetectorConfig, ImageRefiner, MultiscaleConfig, OnRefinerReject, UpscaleConfig,
-};
+use chess_corners::{Detector, DetectorConfig, OnReject, SaddlePoint, SearchScale};
 use chess_corners_testutil::aa_chessboard;
 use image::{GrayImage, Luma};
 
-fn presets() -> [(&'static str, DetectorConfig); 4] {
+fn presets() -> [(&'static str, DetectorConfig); 3] {
     [
         ("fast", DetectorConfig::fast()),
         ("balanced", DetectorConfig::balanced()),
         ("thorough", DetectorConfig::thorough()),
-        ("chess", DetectorConfig::chess()),
     ]
 }
 
@@ -87,20 +81,6 @@ fn every_preset_accounts_for_every_candidate() {
             assert_eq!(report.corners > 0, photo, "{preset} on {name}");
         }
     }
-    // Settings no preset has.
-    for (case, cfg) in [
-        (
-            "three levels",
-            DetectorConfig::chess().with_multiscale(MultiscaleConfig::pyramid_default()),
-        ),
-        (
-            "upscaled pyramid",
-            DetectorConfig::fast().with_upscale(UpscaleConfig::Fixed(2)),
-        ),
-        ("no merging", DetectorConfig::fast().with_merge_radius(0.0)),
-    ] {
-        checked_report(case, cfg, &images[4].1);
-    }
 }
 
 /// The response around a detected corner is centred on it once it is mapped to
@@ -113,14 +93,9 @@ fn response_map_positions_map_to_the_input() {
         (DetectorConfig::balanced(), 1.0, 0.0),
         (DetectorConfig::thorough(), 2.0, -0.25),
         (
-            DetectorConfig::balanced().with_upscale(UpscaleConfig::Fixed(4)),
+            DetectorConfig::balanced().with_scale(SearchScale::Quadruple),
             4.0,
             -0.375,
-        ),
-        (
-            DetectorConfig::fast().with_upscale(UpscaleConfig::Fixed(2)),
-            1.0,
-            0.0,
         ),
     ] {
         let mut detector = Detector::new(cfg).unwrap();
@@ -165,24 +140,14 @@ fn the_stage_that_drops_corners_reports_them() {
     assert_eq!((high.corners, high.search.candidates), (0, 0));
     assert!(high.search.strongest_response > 100.0);
 
-    let base = report(DetectorConfig::balanced());
-    let strict = report(DetectorConfig::balanced().with_detection(|d| d.min_cluster_size = 12));
-    assert_eq!(strict.search.candidates, base.search.candidates);
-    assert!(strict.search.removed_isolated > base.search.removed_isolated);
-
-    let unrefined = report(DetectorConfig::chess());
+    let low = DetectorConfig::balanced().with_threshold(30.0);
+    let unrefined = report(low.without_refiner());
     assert_eq!(unrefined.search.at_fallback_position, 0);
-    let kept = report(
-        DetectorConfig::chess()
-            .with_refiner(ImageRefiner::saddle_point())
-            .with_chess(|c| c.on_refiner_reject = OnRefinerReject::KeepCenterOfMass),
-    );
-    let dropped = report(DetectorConfig::chess().with_refiner(ImageRefiner::saddle_point()));
+    let kept =
+        report(low.with_refiner(SaddlePoint::new(2).with_on_reject(OnReject::KeepCenterOfMass)));
+    let dropped = report(low.with_refiner(SaddlePoint::new(2)));
     assert!(dropped.search.removed_by_refiner > kept.search.removed_by_refiner);
     assert!(kept.search.at_fallback_position > 0);
-
-    let merged = report(DetectorConfig::balanced().with_merge_radius(200.0));
-    assert!(merged.merged_duplicates > base.merged_duplicates);
 
     let fast = report(DetectorConfig::fast());
     assert_eq!(fast.search.scale, 0.5);

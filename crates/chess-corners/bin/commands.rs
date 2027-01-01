@@ -3,19 +3,16 @@
 //! These functions wire up I/O (load image, JSON/PNG output) around the
 //! detector APIs so both the CLI and examples can share the same behavior.
 
-// The CLI offers the deprecated settings until 3.0 and warns about them.
-#![allow(deprecated)]
-
 use anyhow::{bail, Context, Result};
 use chess_corners::{
-    AxisEstimate, ChessRing, CornerDescriptor, Detector, DetectorConfig, ImageRefiner,
-    MultiscaleConfig, OnRefinerReject, SaddlePointConfig, UpscaleConfig,
+    AxisEstimate, CornerDescriptor, Detector, DetectorConfig, ImageRefiner, OnReject, SaddlePoint,
+    SearchScale,
 };
 use clap::ValueEnum;
 use image::{ImageBuffer, ImageReader, Luma};
 use log::info;
 use serde::{Deserialize, Serialize};
-use std::{fmt::Display, fs::File, io::Write, path::Path, path::PathBuf};
+use std::{fs::File, io::Write, path::Path, path::PathBuf};
 
 /// Speed/accuracy level selector exposed by the CLI (`--level`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -31,24 +28,6 @@ impl Level {
             Self::Fast => DetectorConfig::fast(),
             Self::Balanced => DetectorConfig::balanced(),
             Self::Thorough => DetectorConfig::thorough(),
-        }
-    }
-}
-
-/// Image-refiner selector exposed by the CLI (`--refiner`), with default
-/// tuning. `none` keeps the center of mass of the response.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RefinerSel {
-    None,
-    SaddlePoint,
-}
-
-impl RefinerSel {
-    fn image_refiner(self) -> Option<ImageRefiner> {
-        match self {
-            Self::None => None,
-            Self::SaddlePoint => Some(ImageRefiner::saddle_point()),
         }
     }
 }
@@ -86,7 +65,6 @@ impl ConfigFile {
             output_png: self.output_png,
             log_level: self.log_level,
             detector,
-            implied_levels: false,
         })
     }
 }
@@ -103,9 +81,6 @@ pub struct DetectionConfig {
     )]
     pub log_level: Option<String>,
     pub detector: DetectorConfig,
-    /// `--pyramid-min-size` or `--refinement-radius` switched the pyramid on,
-    /// so nobody chose its number of levels.
-    pub implied_levels: bool,
 }
 
 /// CLI overrides applied on top of the detector configuration the JSON file or
@@ -113,24 +88,14 @@ pub struct DetectionConfig {
 /// command line; `None` means "leave the selected value alone".
 #[derive(Debug, Default)]
 pub struct DetectionOverrides {
-    pub pyramid_levels: Option<u8>,
-    pub pyramid_min_size: Option<u32>,
-    pub refinement_radius: Option<u32>,
-    pub merge_radius: Option<f32>,
     pub output_json: Option<PathBuf>,
     pub output_png: Option<PathBuf>,
     pub threshold: Option<f32>,
-    pub chess_ring: Option<ChessRing>,
-    pub nms_radius: Option<u32>,
-    pub min_cluster_size: Option<u32>,
-    /// Override the image refiner.
-    pub refiner: Option<RefinerSel>,
-    /// Override what happens to a corner the image refiner
-    /// rejects.
-    pub on_refiner_reject: Option<OnRefinerReject>,
-    /// Integer upscale factor override. `Some(0)` means no override;
-    /// `Some(k)` for k >= 2 sets `upscale = Fixed(k)`.
-    pub upscale_factor: Option<u32>,
+    pub scale: Option<SearchScale>,
+    pub refiner_radius: Option<i32>,
+    pub on_reject: Option<OnReject>,
+    /// Takes the image refiner away.
+    pub no_refiner: bool,
 }
 
 #[derive(Serialize)]
@@ -166,117 +131,20 @@ pub struct DetectionDump {
     pub corners: Vec<CornerOut>,
 }
 
-/// The warning for a setting that has another value than the one 3.0 fixes it at.
-fn no_longer_constant<T: PartialEq + Display>(name: &str, value: T, constant: T) -> Option<String> {
-    (value != constant).then(|| {
-        format!(
-            "the \"{name}\" setting is deprecated: 3.0 fixes it at {constant}. Where another value \
-             finds more corners on real images, it adds false ones, or another preset finds more"
-        )
-    })
-}
-
-/// What to tell a user whose config relies on something deprecated.
-/// `implied_levels` is [`DetectionConfig::implied_levels`].
-fn deprecation_warnings(cfg: &DetectorConfig, implied_levels: bool) -> Vec<String> {
-    let mut warnings = Vec::new();
-    let fixed = DetectorConfig::fast();
-    warnings.extend(no_longer_constant(
-        "merge_radius",
-        cfg.merge_radius,
-        fixed.merge_radius,
-    ));
-    if let (
-        MultiscaleConfig::Pyramid {
-            levels,
-            min_size,
-            refinement_radius,
-        },
-        MultiscaleConfig::Pyramid {
-            levels: l,
-            min_size: m,
-            refinement_radius: r,
-        },
-    ) = (cfg.multiscale, fixed.multiscale)
-    {
-        if implied_levels {
-            warnings.push(
-                "--pyramid-min-size and --refinement-radius are deprecated, and here they switch \
-                 a pyramid on: use `--level fast` for a pyramid, or leave them out"
-                    .to_string(),
-            );
-        } else if levels == 1 {
-            warnings.push(
-                "a pyramid with \"levels\" 1 is deprecated: for a single scale write \
-                 \"multiscale\": \"single_scale\" in the config file, or leave out \
-                 --pyramid-levels and `--level fast`"
-                    .to_string(),
-            );
-        } else {
-            warnings.extend(no_longer_constant("levels", levels, l));
-            warnings.extend(no_longer_constant("min_size", min_size, m));
-            warnings.extend(no_longer_constant(
-                "refinement_radius",
-                refinement_radius,
-                r,
-            ));
-        }
-    }
-    if let Some(ImageRefiner::SaddlePoint(own)) = cfg.refiner {
-        let fixed = SaddlePointConfig::default();
-        warnings.extend(
-            [
-                no_longer_constant("max_offset", own.max_offset, fixed.max_offset),
-                no_longer_constant("det_margin", own.det_margin, fixed.det_margin),
-                no_longer_constant("min_abs_det", own.min_abs_det, fixed.min_abs_det),
-            ]
-            .into_iter()
-            .flatten(),
-        );
-    }
-    let (own, fixed) = (cfg.chess_params(), fixed.chess_params());
-    warnings.extend(no_longer_constant(
-        "nms_radius",
-        own.nms_radius,
-        fixed.nms_radius,
-    ));
-    warnings.extend(no_longer_constant(
-        "min_cluster_size",
-        own.min_cluster_size,
-        fixed.min_cluster_size,
-    ));
-    warnings.extend(no_longer_constant(
-        "center_of_mass.radius",
-        own.center_of_mass.radius,
-        fixed.center_of_mass.radius,
-    ));
-    if own.use_radius10 {
-        warnings.push(
-            "the \"broad\" ring is deprecated: for blurred boards lower the threshold instead"
-                .to_string(),
-        );
-    }
-    warnings
-}
-
 /// Detect corners and write the results; with `report`, also print what each
 /// stage did.
 pub fn run_detection(cfg: DetectionConfig, report: bool) -> Result<()> {
     let mut detector = Detector::new(cfg.detector).context("invalid detector config")?;
-    for warning in deprecation_warnings(&cfg.detector, cfg.implied_levels) {
-        // Not through the logger: `log_level` could hide it.
-        eprintln!("warning: {warning}");
-    }
 
     let img = ImageReader::open(&cfg.image)?.decode()?.to_luma8();
 
-    log_active_refiner(&cfg.detector);
+    info!("image refiner: {:?}", cfg.detector.refiner);
     let corners = detector.detect(&img)?;
     if report {
         println!("{}", detector.diagnostics().report(&img)?);
     }
 
-    let multiscale_active = matches!(cfg.detector.multiscale, MultiscaleConfig::Pyramid { .. });
+    let multiscale_active = cfg.detector.scale == SearchScale::Half;
     let json_out = cfg.output_json.clone().unwrap_or_else(|| {
         if multiscale_active {
             cfg.image.with_extension("multiscale.corners.json")
@@ -320,83 +188,42 @@ impl From<&CornerDescriptor> for CornerOut {
     }
 }
 
-fn log_active_refiner(cfg: &DetectorConfig) {
-    let localizer = cfg.chess_params().center_of_mass;
-    info!("localizer: {localizer:?}; image refiner: {:?}", cfg.refiner);
-}
-
-pub fn apply_overrides(cfg: &mut DetectionConfig, overrides: DetectionOverrides) {
+pub fn apply_overrides(cfg: &mut DetectionConfig, overrides: DetectionOverrides) -> Result<()> {
     let DetectionOverrides {
-        pyramid_levels,
-        pyramid_min_size,
-        refinement_radius,
-        merge_radius,
         output_json,
         output_png,
         threshold,
-        chess_ring,
-        nms_radius,
-        min_cluster_size,
-        refiner,
-        on_refiner_reject,
-        upscale_factor,
+        scale,
+        refiner_radius,
+        on_reject,
+        no_refiner,
     } = overrides;
 
-    // Any single
-    // multiscale override coerces `multiscale` from `SingleScale` →
-    // `Pyramid { defaults }` so subsequent fields land somewhere visible.
-    if pyramid_levels.is_some() || pyramid_min_size.is_some() || refinement_radius.is_some() {
-        if cfg.detector.multiscale == MultiscaleConfig::SingleScale {
-            cfg.detector.multiscale = MultiscaleConfig::pyramid_default();
-            cfg.implied_levels = pyramid_levels.is_none();
-        }
-        if let MultiscaleConfig::Pyramid {
-            levels,
-            min_size,
-            refinement_radius: radius,
-        } = &mut cfg.detector.multiscale
-        {
-            *levels = pyramid_levels.unwrap_or(*levels);
-            *min_size = pyramid_min_size.map_or(*min_size, |v| v as usize);
-            *radius = refinement_radius.unwrap_or(*radius);
-        }
-    }
-    if let Some(v) = merge_radius {
-        cfg.detector.merge_radius = v;
-    }
-    if let Some(v) = output_json {
-        cfg.output_json = Some(v);
-    }
-    if let Some(v) = output_png {
-        cfg.output_png = Some(v);
-    }
+    cfg.output_json = output_json.or(cfg.output_json.take());
+    cfg.output_png = output_png.or(cfg.output_png.take());
+    let detector = &mut cfg.detector;
     if let Some(v) = threshold {
-        cfg.detector.threshold = v;
+        detector.threshold = v;
     }
-    if let Some(v) = chess_ring {
-        cfg.detector = cfg.detector.with_chess(|chess| chess.ring = v);
+    if let Some(v) = scale {
+        detector.scale = v;
     }
-    if let Some(v) = on_refiner_reject {
-        cfg.detector = cfg.detector.with_chess(|chess| chess.on_refiner_reject = v);
+    if no_refiner {
+        detector.refiner = None;
     }
-    if let Some(v) = nms_radius {
-        cfg.detector.detection.nms_radius = v;
-    }
-    if let Some(v) = min_cluster_size {
-        cfg.detector.detection.min_cluster_size = v;
-    }
-    if let Some(v) = refiner {
-        cfg.detector.refiner = v.image_refiner();
-    }
-    // `Some(0)` is the documented sentinel for "no override — keep the value
-    // parsed from the JSON config". Any other value is forwarded to
-    // `UpscaleConfig::Fixed`; `Detector::new` rejects factors outside
-    // `{2, 3, 4}` with a clear error.
-    if let Some(factor) = upscale_factor {
-        if factor != 0 {
-            cfg.detector.upscale = UpscaleConfig::Fixed(factor);
+    if let Some(v) = refiner_radius {
+        match &mut detector.refiner {
+            Some(ImageRefiner::SaddlePoint(refiner)) => refiner.radius = v,
+            _ => detector.refiner = Some(SaddlePoint::new(v).into()),
         }
     }
+    if let Some(v) = on_reject {
+        match &mut detector.refiner {
+            Some(ImageRefiner::SaddlePoint(refiner)) => refiner.on_reject = v,
+            _ => bail!("--on-reject needs an image refiner; add --refiner-radius"),
+        }
+    }
+    Ok(())
 }
 
 fn draw_corners(
@@ -440,64 +267,6 @@ mod tests {
     use super::*;
     use std::path::PathBuf;
 
-    fn empty_overrides() -> DetectionOverrides {
-        DetectionOverrides::default()
-    }
-
-    #[test]
-    fn nms_overrides_reach_the_detector() {
-        let mut cfg = config_file(r#"{"image": "a.png"}"#).resolve(None).unwrap();
-        apply_overrides(
-            &mut cfg,
-            DetectionOverrides {
-                nms_radius: Some(9),
-                min_cluster_size: Some(4),
-                ..empty_overrides()
-            },
-        );
-        let params = cfg.detector.chess_params();
-        assert_eq!((params.nms_radius, params.min_cluster_size), (9, 4));
-    }
-
-    fn detection_config_with_upscale(upscale: UpscaleConfig) -> DetectionConfig {
-        let mut detector = DetectorConfig::chess();
-        detector.upscale = upscale;
-        DetectionConfig {
-            image: PathBuf::from("ignored.png"),
-            output_json: None,
-            output_png: None,
-            log_level: None,
-            detector,
-            implied_levels: false,
-        }
-    }
-
-    #[test]
-    fn upscale_factor_zero_preserves_json_config_value() {
-        let mut cfg = detection_config_with_upscale(UpscaleConfig::Fixed(3));
-        apply_overrides(
-            &mut cfg,
-            DetectionOverrides {
-                upscale_factor: Some(0),
-                ..empty_overrides()
-            },
-        );
-        assert_eq!(cfg.detector.upscale, UpscaleConfig::Fixed(3));
-    }
-
-    #[test]
-    fn upscale_factor_nonzero_overrides_json_config_value() {
-        let mut cfg = detection_config_with_upscale(UpscaleConfig::Disabled);
-        apply_overrides(
-            &mut cfg,
-            DetectionOverrides {
-                upscale_factor: Some(2),
-                ..empty_overrides()
-            },
-        );
-        assert_eq!(cfg.detector.upscale, UpscaleConfig::Fixed(2));
-    }
-
     fn run_with(detector: DetectorConfig, name: &str) -> Result<serde_json::Value> {
         let dir = std::env::temp_dir().join(format!("chess-corners-cli-{}", std::process::id()));
         std::fs::create_dir_all(&dir)?;
@@ -509,36 +278,26 @@ mod tests {
                 output_png: Some(dir.join(format!("{name}.png"))),
                 log_level: None,
                 detector,
-                implied_levels: false,
             },
             true,
         )?;
         Ok(serde_json::from_reader(File::open(output_json)?)?)
     }
 
-    /// The CLI accepts exactly the detector configs the library does: a zero
-    /// `merge_radius`, `refinement_radius` or `min_size` is an ordinary value.
     #[test]
-    fn run_accepts_zero_radii() {
-        let detector = DetectorConfig::chess()
-            .with_merge_radius(0.0)
-            .with_multiscale(MultiscaleConfig::pyramid(2, 0, 0));
-        let dump = run_with(detector, "zero-radii").unwrap();
+    fn run_writes_the_corners_and_the_config() {
+        let dump = run_with(DetectorConfig::fast(), "fast").unwrap();
         assert!(!dump["corners"].as_array().unwrap().is_empty());
+        let detector: DetectorConfig = serde_json::from_value(dump["detector"].clone()).unwrap();
+        assert_eq!(detector, DetectorConfig::fast());
     }
 
     #[test]
     fn run_reports_the_library_error_for_an_invalid_config() {
+        let base = DetectorConfig::balanced();
         for (detector, needle) in [
-            (DetectorConfig::chess().with_threshold(-1.0), "threshold"),
-            (
-                DetectorConfig::chess().with_merge_radius(-1.0),
-                "merge_radius",
-            ),
-            (
-                DetectorConfig::chess().with_upscale(UpscaleConfig::Fixed(9)),
-                "upscale factor 9",
-            ),
+            (base.with_threshold(-1.0), "threshold"),
+            (base.with_refiner(SaddlePoint::new(0)), "radius"),
         ] {
             let err = run_with(detector, "invalid").unwrap_err();
             assert!(format!("{err:#}").contains(needle), "{err:#}");
@@ -565,88 +324,6 @@ mod tests {
         )
         .unwrap();
         assert_ne!(algorithm_only, DetectorConfig::default());
-        for detector in [cfg.detector, algorithm_only] {
-            assert_eq!(deprecation_warnings(&detector, false), [""; 0]);
-        }
-    }
-
-    #[test]
-    fn a_config_that_repeats_the_constants_does_not_warn() {
-        for (_, preset) in LEVELS {
-            assert_eq!(deprecation_warnings(&preset(), false), [""; 0]);
-        }
-    }
-
-    #[test]
-    fn one_level_is_sent_to_a_single_scale() {
-        let json = r#"{"image": "a.png", "detector": {"multiscale":
-            {"pyramid": {"levels": 1, "min_size": 64, "refinement_radius": 4}}}}"#;
-        let from_file = config_file(json).resolve(None).unwrap();
-        let mut from_flag = config_file(r#"{"image": "a.png"}"#).resolve(None).unwrap();
-        apply_overrides(
-            &mut from_flag,
-            DetectionOverrides {
-                pyramid_levels: Some(1),
-                ..empty_overrides()
-            },
-        );
-        for cfg in [from_file, from_flag] {
-            let warnings = deprecation_warnings(&cfg.detector, cfg.implied_levels);
-            assert_eq!(warnings.len(), 1, "{warnings:?}");
-            assert!(warnings[0].contains("single_scale"), "{warnings:?}");
-        }
-    }
-
-    #[test]
-    fn pyramid_flags_do_not_warn_about_levels_nobody_set() {
-        for flags in [
-            DetectionOverrides {
-                pyramid_min_size: Some(64),
-                ..empty_overrides()
-            },
-            DetectionOverrides {
-                refinement_radius: Some(3),
-                ..empty_overrides()
-            },
-        ] {
-            let mut cfg = config_file(r#"{"image": "a.png"}"#).resolve(None).unwrap();
-            apply_overrides(&mut cfg, flags);
-            let warnings = deprecation_warnings(&cfg.detector, cfg.implied_levels);
-            assert_eq!(warnings.len(), 1, "{warnings:?}");
-            assert!(!warnings[0].contains("levels"), "{warnings:?}");
-            assert!(warnings[0].contains("--level fast"), "{warnings:?}");
-        }
-    }
-
-    #[test]
-    fn deprecated_settings_warn_once_each() {
-        for (detector, needles) in [
-            (r#""merge_radius": 2.0"#, &["merge_radius"][..]),
-            (
-                r#""detection": {"nms_radius": 3, "min_cluster_size": 1}"#,
-                &["nms_radius", "min_cluster_size"],
-            ),
-            (
-                r#""multiscale": {"pyramid": {"levels": 3, "min_size": 64, "refinement_radius": 4}}"#,
-                &["levels", "min_size", "refinement_radius"],
-            ),
-            (
-                r#""refiner": {"saddle_point": {"max_offset": 2.0, "det_margin": 0.0, "min_abs_det": 0.0}}"#,
-                &["max_offset", "det_margin", "min_abs_det"],
-            ),
-            (
-                r#""strategy": {"chess": {"ring": "broad", "center_of_mass": {"radius": 1}}}"#,
-                &["center_of_mass.radius", "ring"],
-            ),
-        ] {
-            let json = format!(r#"{{"image": "a.png", "detector": {{{detector}}}}}"#);
-            let cfg = config_file(&json).resolve(None).unwrap();
-            let warnings = deprecation_warnings(&cfg.detector, cfg.implied_levels);
-            assert_eq!(warnings.len(), needles.len(), "{warnings:?}");
-            for (warning, needle) in warnings.iter().zip(needles) {
-                assert!(warning.contains(needle), "{warning}");
-            }
-        }
     }
 
     #[test]
@@ -674,35 +351,68 @@ mod tests {
         }
     }
 
+    /// `level` with `flags` on top.
+    fn with_flags(level: Level, flags: DetectionOverrides) -> Result<DetectorConfig> {
+        let mut cfg = config_file(r#"{"image": "a.png"}"#).resolve(Some(level))?;
+        apply_overrides(&mut cfg, flags)?;
+        Ok(cfg.detector)
+    }
+
     #[test]
     fn flags_override_the_level() {
         for (level, preset) in LEVELS {
-            let mut cfg = config_file(r#"{"image": "a.png"}"#)
-                .resolve(Some(level))
-                .unwrap();
-            apply_overrides(
-                &mut cfg,
-                DetectionOverrides {
-                    threshold: Some(55.0),
-                    refiner: Some(RefinerSel::None),
-                    pyramid_min_size: Some(64),
-                    ..empty_overrides()
-                },
-            );
-            // The levels without a pyramid get the three-level one.
-            let levels = if level == Level::Fast { 2 } else { 3 };
+            let flags = DetectionOverrides {
+                threshold: Some(55.0),
+                scale: Some(SearchScale::Triple),
+                no_refiner: true,
+                ..Default::default()
+            };
             let expected = preset()
                 .with_threshold(55.0)
-                .without_refiner()
-                .with_multiscale(MultiscaleConfig::pyramid(levels, 64, 3));
-            assert_eq!(cfg.detector, expected, "{level:?}");
+                .with_scale(SearchScale::Triple)
+                .without_refiner();
+            assert_eq!(with_flags(level, flags).unwrap(), expected, "{level:?}");
         }
+    }
+
+    #[test]
+    fn refiner_flags_change_only_what_they_name() {
+        let radius = DetectionOverrides {
+            refiner_radius: Some(1),
+            ..Default::default()
+        };
+        let keep = SaddlePoint::new(1).with_on_reject(OnReject::KeepCenterOfMass);
+        assert_eq!(
+            with_flags(Level::Thorough, radius).unwrap(),
+            DetectorConfig::thorough().with_refiner(keep)
+        );
+        let on_reject = DetectionOverrides {
+            on_reject: Some(OnReject::KeepCenterOfMass),
+            ..Default::default()
+        };
+        let keep = SaddlePoint::new(3).with_on_reject(OnReject::KeepCenterOfMass);
+        assert_eq!(
+            with_flags(Level::Balanced, on_reject).unwrap(),
+            DetectorConfig::balanced().with_refiner(keep)
+        );
+    }
+
+    #[test]
+    fn on_reject_without_a_refiner_is_an_error() {
+        let file = r#"{"image": "a.png", "detector": {"refiner": null}}"#;
+        let mut cfg = config_file(file).resolve(None).unwrap();
+        let flags = DetectionOverrides {
+            on_reject: Some(OnReject::Drop),
+            ..Default::default()
+        };
+        let err = apply_overrides(&mut cfg, flags).unwrap_err();
+        assert!(err.to_string().contains("--on-reject"), "{err}");
     }
 
     #[test]
     fn a_level_and_a_detector_block_conflict() {
         for json in [
-            r#"{"image": "a.png", "detector": {"strategy": {"chess": {}}}}"#,
+            r#"{"image": "a.png", "detector": {}}"#,
             r#"{"image": "a.png", "detector": {"threshold": 50.0}}"#,
         ] {
             let err = config_file(json).resolve(Some(Level::Fast)).unwrap_err();
@@ -725,10 +435,6 @@ mod tests {
                 r#"{"image": "a.png", "detector": {"noise_sigma": 1.5}}"#,
                 "noise_sigma",
             ),
-            (
-                r#"{"image": "a.png", "detector": {"strategy": {"chess": {"refiner": "center_of_mass"}}}}"#,
-                "refiner",
-            ),
         ] {
             let err = serde_json::from_str::<ConfigFile>(json)
                 .expect_err(json)
@@ -738,17 +444,8 @@ mod tests {
                 "{json}: {err}"
             );
         }
-        for (detector, path) in [
-            (r#"{"uncertainty": "off"}"#, "uncertainty"),
-            (r#"{"strategy": {"radon": {}}}"#, "strategy.radon"),
-        ] {
-            let json = format!(r#"{{"image": "a.png", "detector": {detector}}}"#);
-            let err = serde_json::from_str::<ConfigFile>(&json).unwrap_err();
-            let message = err.to_string();
-            assert!(
-                message.contains(&format!("`{path}` was removed")),
-                "{message}"
-            );
-        }
+        let old = r#"{"image": "a.png", "detector": {"multiscale": "single_scale"}}"#;
+        let err = serde_json::from_str::<ConfigFile>(old).unwrap_err();
+        assert!(err.to_string().contains("chess-corners 2.x"), "{err}");
     }
 }

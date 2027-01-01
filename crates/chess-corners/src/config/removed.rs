@@ -1,33 +1,59 @@
-//! Config keys and values of older versions, and what replaces them.
+//! The error for a configuration of an older version.
 
 use serde::{de::Error, Deserialize, Deserializer, Serialize, Serializer};
-use serde_path_to_error::{Deserializer as Tracked, Track};
 
 use super::DetectorConfig;
 
-/// Each removed key or enum value by its path in the document, the version
-/// that removed it, and what to do instead.
-const REMOVED: &[(&str, &str, &str)] = &[
+/// Each key that only 2.x configurations have, and what to write instead. The
+/// one list behind the errors of every binding.
+const REMOVED: &[(&str, &str)] = &[
     (
-        "uncertainty",
-        "3.0",
-        "corners have no position covariance; use one constant, about 0.05 px per axis",
+        "strategy",
+        "leave it out, and write its `on_refiner_reject` as `on_reject` of the refiner. In place \
+         of `radon` and its `threshold`, start from the preset `thorough`; for sharp ChArUco boards with squares of 8 \
+         to 14 px, use the scale `quadruple` and the refiner radius 1",
     ),
     (
-        "strategy.radon",
-        "3.0",
-        "start from the preset `thorough`; for sharp ChArUco boards with squares of 8 to 14 px, \
-         also set `upscale` to 4 and the refiner's `radius` to 1",
+        "detection",
+        "leave it out, because its values are constants now",
+    ),
+    (
+        "multiscale",
+        "in place of a pyramid, write `\"scale\": \"half\"`; in place of `single_scale` or a \
+         pyramid with `levels` 1, or if `upscale` is set, leave it out",
+    ),
+    (
+        "upscale",
+        "in place of a factor of 2, 3 or 4, write `\"scale\": \"double\"`, `\"triple\"` or \
+         `\"quadruple\"`; in place of `disabled`, leave it out",
+    ),
+    ("orientation_method", "the key is `orientation` now"),
+    (
+        "merge_radius",
+        "leave it out, because it is a constant now: 3 px",
+    ),
+    (
+        "uncertainty",
+        "leave it out. Corners have no position covariance; use one constant, about 0.05 px per \
+         axis",
+    ),
+    (
+        "det_margin",
+        "leave it out, because it is a constant now: 0.001",
+    ),
+    (
+        "max_offset",
+        "leave it out, because it is a constant now: 1.5 px",
+    ),
+    (
+        "min_abs_det",
+        "leave it out, because the limit on `det_margin` covers it",
     ),
 ];
 
-/// What to tell a user whose config has a removed key or value at `path`, or
-/// `None` for any other path. The one list behind the errors of every binding.
-#[doc(hidden)]
-pub fn removed_setting_note(path: &str) -> Option<String> {
-    let (path, version, instead) = REMOVED.iter().find(|entry| entry.0 == path)?;
-    Some(format!("`{path}` was removed in {version}: {instead}"))
-}
+/// Where the whole conversion is described.
+const GUIDE: &str =
+    "https://vitalyvorobyev.github.io/chess-corners-rs/book/part-13-migrating-to-3.0.html";
 
 impl Serialize for DetectorConfig {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
@@ -35,20 +61,21 @@ impl Serialize for DetectorConfig {
     }
 }
 
-/// The derived deserialization, whose error is replaced when it is about a
-/// removed key or value.
+/// The derived deserialization, whose error is replaced when it is about a key
+/// of an older version.
 impl<'de> Deserialize<'de> for DetectorConfig {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let mut track = Track::new();
-        Self::deserialize(Tracked::new(deserializer, &mut track)).map_err(|error| {
-            // The path of an unknown key ends with it, that of an unknown
-            // enum value ends before it.
-            let mut path = track.path().to_string();
+        Self::deserialize(deserializer).map_err(|error| {
             let message = error.to_string();
-            if let Some((_, rest)) = message.split_once("unknown variant `") {
-                path.extend([".", rest.split('`').next().unwrap_or_default()]);
+            let unknown = message.split_once("unknown field `");
+            let key = unknown.and_then(|(_, rest)| rest.split('`').next());
+            match REMOVED.iter().find(|entry| Some(entry.0) == key) {
+                Some((key, instead)) => D::Error::custom(format_args!(
+                    "this is a configuration of chess-corners 2.x, which has other keys than 3.0. \
+                     `{key}`: {instead}. For the other keys see {GUIDE}"
+                )),
+                None => error,
             }
-            removed_setting_note(&path).map_or(error, D::Error::custom)
         })
     }
 }

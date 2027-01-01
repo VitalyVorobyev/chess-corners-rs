@@ -16,7 +16,7 @@ use std::time::Instant;
 
 use chess_corners_core::{
     CenterOfMassRefiner, CornerRefiner, ImageView, RefineContext, RefineStatus, ResponseMap,
-    SaddlePointConfig, SaddlePointRefiner,
+    SaddlePointRefiner,
 };
 
 /// Sink for the two per-refiner measurements a driver records: one accuracy
@@ -31,8 +31,8 @@ pub trait RefineSampleSink {
     fn record_timing(&mut self, iters: u64, elapsed_ns: u128);
 }
 
-/// The built-in refiners, constructed once at their default
-/// configs and reused across the whole sweep so the per-refiner numbers are
+/// The built-in refiners, constructed once (the saddle point with
+/// radius 2) and reused across the whole sweep so the per-refiner numbers are
 /// directly comparable.
 pub struct BuiltinRefiners {
     pub center: CenterOfMassRefiner,
@@ -42,8 +42,8 @@ pub struct BuiltinRefiners {
 impl BuiltinRefiners {
     pub fn new() -> Self {
         Self {
-            center: CenterOfMassRefiner::new(Default::default()),
-            saddle: SaddlePointRefiner::new(SaddlePointConfig::default()),
+            center: CenterOfMassRefiner,
+            saddle: SaddlePointRefiner::new(2),
         }
     }
 }

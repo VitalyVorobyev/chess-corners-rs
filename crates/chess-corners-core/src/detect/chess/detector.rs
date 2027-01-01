@@ -1,14 +1,17 @@
 //! The ChESS detector over reusable response maps.
 
 use super::{
-    detect::{detect_peaks_from_response_with_refine_radius, refine_corners, search_peaks},
+    detect::{
+        detect_peaks_from_response_with_refine_radius, refine_corners, search_peaks, NMS_RADIUS,
+    },
     response::{chess_response_u8_into, chess_response_u8_patch_into, Roi},
+    ring,
 };
 use crate::detect::Corner;
 use crate::frame::FrameMap;
 use crate::imageview::ImageView;
 use crate::refine::{CornerRefiner, RefineContext};
-use crate::{ChessParams, ResponseMap};
+use crate::ResponseMap;
 
 /// Reusable scratch for [`ChessDetector`]: the response maps its methods
 /// return. A map's allocation is kept and reused while the frames (or
@@ -39,15 +42,25 @@ pub struct ChessBuffers {
 pub struct ChessDetector;
 
 impl ChessDetector {
+    /// Margin (in **base-image pixels**) inside the border of an ROI where
+    /// [`Self::compute_response_patch`] + [`Self::detect_corners`] return no
+    /// peak: an ROI must reach this far past the area it is meant to search,
+    /// except where it ends at the image border. It is the suppression
+    /// radius.
+    pub const ROI_BORDER: i32 = NMS_RADIUS as i32;
+
+    /// Radius of the sampling ring: the response of a pixel reads the image
+    /// this far from it, along x and y.
+    pub const RING_RADIUS: i32 = ring::RING_RADIUS as i32;
+
     /// Compute the dense response of `view` into `buffers`.
     pub fn compute_response<'a>(
         &self,
         view: ImageView<'_>,
-        params: &ChessParams,
         buffers: &'a mut ChessBuffers,
     ) -> &'a ResponseMap {
         let map = &mut buffers.response;
-        chess_response_u8_into(view.data, view.width, view.height, params, map);
+        chess_response_u8_into(view.data, view.width, view.height, map);
         map
     }
 
@@ -65,7 +78,6 @@ impl ChessDetector {
         &self,
         base: ImageView<'_>,
         roi: (i32, i32, i32, i32),
-        params: &ChessParams,
         buffers: &'a mut ChessBuffers,
     ) -> &'a ResponseMap {
         let (x0, y0, x1, y1) = roi;
@@ -78,7 +90,7 @@ impl ChessDetector {
         let map = &mut buffers.patch;
         match roi_obj {
             Some(roi) => {
-                chess_response_u8_patch_into(base.data, base.width, base.height, params, roi, map);
+                chess_response_u8_patch_into(base.data, base.width, base.height, roi, map);
             }
             None => *map = ResponseMap::default(),
         }
@@ -94,33 +106,23 @@ impl ChessDetector {
     pub fn detect_corners(
         &self,
         response: &ResponseMap,
-        params: &ChessParams,
+        threshold: f32,
         refine_border: i32,
     ) -> Vec<Corner> {
-        detect_peaks_from_response_with_refine_radius(response, params, refine_border)
+        detect_peaks_from_response_with_refine_radius(response, threshold, refine_border)
     }
 
     /// [`Self::detect_corners`] with the number of local maxima above the
-    /// threshold it dropped because fewer than `min_cluster_size` neighbours
-    /// have a positive response.
+    /// threshold it dropped because fewer than two neighbours have a positive
+    /// response.
     #[doc(hidden)]
     pub fn detect_corners_counting_isolated(
         &self,
         response: &ResponseMap,
-        params: &ChessParams,
+        threshold: f32,
         refine_border: i32,
     ) -> (Vec<Corner>, usize) {
-        search_peaks(response, params, refine_border)
-    }
-
-    /// Margin (in **base-image pixels**) inside the border of an ROI where
-    /// [`Self::compute_response_patch`] + [`Self::detect_corners`] return no
-    /// peak: an ROI must reach this far past the area it is meant to search,
-    /// except where it ends at the image border. It is the suppression
-    /// radius.
-    #[allow(deprecated)] // `nms_radius` is a setting until 3.0.
-    pub fn roi_border(&self, params: &ChessParams) -> i32 {
-        (params.nms_radius as i32).max(0)
+        search_peaks(response, threshold, refine_border)
     }
 
     /// Give `peaks`, as [`Self::detect_corners`] returned them for
@@ -167,15 +169,14 @@ mod tests {
     #[test]
     fn buffers_support_first_use_and_reuse() {
         const SIZE: usize = 33;
-        let params = ChessParams::default();
         let mut reused = ChessBuffers::default();
         for offset in [(16.4, 16.1), (16.7, 16.2)] {
             let img = aa_chessboard(SIZE, 6, offset, 30, 230);
             let view = ImageView::from_u8_slice(SIZE, SIZE, &img).expect("view");
             let peaks = |buffers: &mut ChessBuffers| -> Vec<[u32; 3]> {
-                let response = ChessDetector.compute_response(view, &params, buffers);
+                let response = ChessDetector.compute_response(view, buffers);
                 ChessDetector
-                    .detect_corners(response, &params, 0)
+                    .detect_corners(response, 0.0, 0)
                     .iter()
                     .map(|c| [c.x, c.y, c.strength].map(f32::to_bits))
                     .collect()

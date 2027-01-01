@@ -149,11 +149,9 @@ pub fn run(workspace_root: &Path, check: bool) -> Result<()> {
 }
 
 #[cfg(test)]
-// The schema covers the deprecated settings until 3.0.
-#[allow(deprecated)]
 mod tests {
     use super::*;
-    use chess_corners::UpscaleConfig;
+    use chess_corners::{OnReject, OrientationMethod, SaddlePoint, SearchScale};
     use serde_json::json;
 
     #[test]
@@ -176,31 +174,31 @@ mod tests {
         jsonschema::validator_for(&detector_config_schema()).expect("schema compiles")
     }
 
-    fn presets() -> Vec<(&'static str, DetectorConfig)> {
+    fn configs() -> Vec<(&'static str, DetectorConfig)> {
         vec![
             ("fast", DetectorConfig::fast()),
             ("balanced", DetectorConfig::balanced()),
             ("thorough", DetectorConfig::thorough()),
-            ("chess", DetectorConfig::chess()),
             (
-                "broad_upscale",
-                DetectorConfig::chess()
-                    .with_chess(|c| c.ring = chess_corners::ChessRing::Broad)
-                    .with_upscale(UpscaleConfig::fixed(3))
+                "no stages",
+                DetectorConfig::default()
+                    .without_refiner()
                     .without_orientation(),
             ),
             (
-                "disk_fit",
-                DetectorConfig::fast()
-                    .with_orientation_method(chess_corners::OrientationMethod::DiskFit),
+                "other values",
+                DetectorConfig::default()
+                    .with_scale(SearchScale::Quadruple)
+                    .with_refiner(SaddlePoint::new(1).with_on_reject(OnReject::KeepCenterOfMass))
+                    .with_orientation(OrientationMethod::DiskFit),
             ),
         ]
     }
 
     #[test]
-    fn serialized_presets_validate() {
+    fn serialized_configs_validate() {
         let validator = validator();
-        for (name, cfg) in presets() {
+        for (name, cfg) in configs() {
             let instance = serde_json::to_value(cfg).unwrap();
             let errors: Vec<String> = validator
                 .iter_errors(&instance)
@@ -226,12 +224,8 @@ mod tests {
         // serde rejects unknown keys at every level; so must the schema.
         for strict in [
             json!({"threshold": 30.0, "noise_sigma": 1.5}),
-            json!({"strategy": {"chess": {"refiner": {"saddle_point": {}}}}}),
-            json!({"strategy": {"radon": {}}}),
-            json!({"detection": {"nms": 3}}),
-            json!({"multiscale": {"pyramid": {"levels": 3, "min_size": 128, "refinement_radius": 3, "x": 1}}}),
-            json!({"refiner": {"saddle_point": {"x": 1}}}),
-            json!({"uncertainty": "off"}),
+            json!({"strategy": {"chess": {}}}),
+            json!({"refiner": {"saddle_point": {"radius": 2, "x": 1}}}),
         ] {
             assert!(serde_json::from_value::<DetectorConfig>(strict.clone()).is_err());
             assert!(!validator().is_valid(&strict), "should reject {strict}");
@@ -243,10 +237,13 @@ mod tests {
         let validator = validator();
         for bad in [
             json!({"threshold": -1.0}),
-            json!({"upscale": {"fixed": 7}}),
-            json!({"multiscale": {"pyramid": {"levels": 0, "min_size": 128, "refinement_radius": 3}}}),
-            json!({"strategy": {"sobel": {}}}),
-            json!({"orientation_method": "nope"}),
+            json!({"scale": "quintuple"}),
+            json!({"scale": 2}),
+            json!({"refiner": {"saddle_point": {}}}),
+            json!({"refiner": {"saddle_point": {"radius": 0}}}),
+            json!({"refiner": {"saddle_point": {"radius": 256}}}),
+            json!({"refiner": {"saddle_point": {"radius": 2, "on_reject": "keep"}}}),
+            json!({"orientation": "nope"}),
         ] {
             assert!(!validator.is_valid(&bad), "should reject {bad}");
         }

@@ -5,15 +5,14 @@
 //! farthest pixel any stage reads for such a corner, so that the pipeline sees
 //! there what it sees in the whole image.
 
-// Every setting widens the margin, the deprecated ones too.
-#![allow(deprecated)]
-
 use core::ops::Range;
 
-use chess_corners_core::{ChessDetector, Roi};
+use chess_corners_core::{
+    CenterOfMassRefiner, ChessDetector, CornerRefiner, Roi, SaddlePointRefiner,
+};
 
-use crate::multiscale::MIN_SEARCH;
-use crate::{DetectorConfig, ImageRefiner, MultiscaleConfig};
+use crate::multiscale::{has_half_level, MERGE_RADIUS, MIN_SEARCH, SEED_RADIUS};
+use crate::{DetectorConfig, ImageRefiner};
 
 /// Where detection inside an ROI runs and which corners it keeps, in pixels
 /// of the image, as `[x, y]` ranges.
@@ -22,8 +21,9 @@ pub(crate) struct RoiCrop {
     keep: [Range<usize>; 2],
     /// The pixels the pipeline runs on.
     pub(crate) crop: [Range<usize>; 2],
-    /// The config it runs with there.
-    pub(crate) cfg: DetectorConfig,
+    /// Whether the whole image has a half-resolution level: the crop then has
+    /// one too, although it may be too small for one of its own.
+    pub(crate) half_level: bool,
 }
 
 impl RoiCrop {
@@ -38,30 +38,21 @@ impl RoiCrop {
             return None;
         }
 
-        let mut cfg = *cfg;
-        // As many pyramid levels as the whole image has, although the crop
-        // may be smaller than `min_size`.
-        let level_count = pyramid_levels(size, &cfg);
-        if let MultiscaleConfig::Pyramid {
-            levels, min_size, ..
-        } = &mut cfg.multiscale
-        {
-            (*levels, *min_size) = (level_count, 0);
-        }
-
-        // A crop that starts on a multiple of the coarsest pixel has the
-        // pyramid of the whole image.
-        let step = 1usize << (level_count - 1);
-        let margin = margin(&cfg, step);
-        let crop = keep.clone().map(|range| {
-            let end = range.end.saturating_add(margin).div_ceil(step);
-            range.start.saturating_sub(margin) / step * step..end.saturating_mul(step)
+        // A crop that starts on an even pixel has the half-resolution level of
+        // the whole image.
+        let half_level = has_half_level(cfg.scale, size);
+        let step = if half_level { 2 } else { 1 };
+        let margin = margin(cfg, half_level);
+        let crop = [0, 1].map(|axis| {
+            let start = keep[axis].start.saturating_sub(margin) / step * step;
+            let end = (keep[axis].end + margin).next_multiple_of(step);
+            start..end.min(size[axis])
         });
-        let crop = [
-            crop[0].start..crop[0].end.min(size[0]),
-            crop[1].start..crop[1].end.min(size[1]),
-        ];
-        Some(Self { keep, crop, cfg })
+        Some(Self {
+            keep,
+            crop,
+            half_level,
+        })
     }
 
     /// Map a position in the crop to the image.
@@ -77,96 +68,39 @@ impl RoiCrop {
     }
 }
 
-/// Number of levels `box_image_pyramid::build_pyramid` gives an image of
-/// `size` input pixels under `cfg`; at least 1.
-fn pyramid_levels(size: [usize; 2], cfg: &DetectorConfig) -> u8 {
-    let MultiscaleConfig::Pyramid {
-        levels, min_size, ..
-    } = cfg.multiscale
-    else {
-        return 1;
-    };
-    let short_side = size[0].min(size[1]);
-    let mut side = short_side.saturating_mul(cfg.upscale.effective_factor() as usize) / 2;
-    let mut count = 1;
-    while count < levels && side >= min_size.max(1) {
-        side /= 2;
-        count += 1;
-    }
-    count
-}
-
 /// Distance in input pixels from a corner to the farthest pixel that can
-/// change it, on a pyramid whose coarsest pixel is `step` working pixels wide.
-fn margin(cfg: &DetectorConfig, step: usize) -> usize {
+/// change it.
+fn margin(cfg: &DetectorConfig, half_level: bool) -> usize {
     // The detector's reach around a peak and its own localizer's radius, in
     // working pixels.
-    let params = cfg.chess_params();
-    let detector = f64::from(ChessDetector.roi_border(&params)) + f64::from(params.ring_radius());
-    let localizer = f64::from(params.center_of_mass.radius);
-    // The image refiner's window and largest move, in input pixels.
+    let detector = f64::from(ChessDetector::ROI_BORDER + ChessDetector::RING_RADIUS);
+    let localizer = f64::from(CenterOfMassRefiner.radius());
+    // The image refiner's patch and largest move, in input pixels.
     let (refiner, max_offset) = match cfg.refiner {
-        Some(ImageRefiner::SaddlePoint(saddle)) => {
-            let radius = f64::from(saddle.radius);
-            (radius, f64::from(saddle.max_offset).min(radius + 0.5))
-        }
+        Some(ImageRefiner::SaddlePoint(saddle)) => (
+            f64::from(saddle.radius),
+            f64::from(SaddlePointRefiner::MAX_OFFSET),
+        ),
         None => (0.0, 0.0),
     };
-    let upscale = f64::from(cfg.upscale.effective_factor());
+    let upscale = f64::from(cfg.scale.upscale());
 
     // A peak is detected this far inside the border of the working image.
     let border = detector + refiner.max(localizer);
-    let reach = match cfg.multiscale {
-        MultiscaleConfig::Pyramid {
-            refinement_radius, ..
-        } if step > 1 => {
-            // The search window around its seed, then the reach of the seed.
-            let step = step as f64;
-            let search = (f64::from(refinement_radius) * step).max(border + f64::from(MIN_SEARCH));
-            search + (detector + localizer + 1.0) * step
-        }
-        _ => border,
+    let reach = if half_level {
+        // The search window around its seed, then the reach of the seed.
+        let search = f64::from(2.0 * SEED_RADIUS).max(border + f64::from(MIN_SEARCH));
+        search + (detector + localizer + 1.0) * 2.0
+    } else {
+        border
     };
     // Bilinear sampling reads one pixel more.
     let peak = (reach / upscale).max(max_offset + refiner) + 1.0;
     // The corner lies off its peak, and so does one it may merge with.
     let offset = max_offset.max(localizer / upscale);
-    let detection = peak + 2.0 * offset + f64::from(cfg.merge_radius);
+    let detection = peak + 2.0 * offset + f64::from(MERGE_RADIUS);
     // The widest orientation fit, DiskFit, reads 8.5 working pixels around the
     // corner's final position.
     let orientation = 8.5 / upscale + 1.0;
     detection.max(orientation).ceil() as usize
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::UpscaleConfig;
-    use box_image_pyramid::{build_pyramid, ImageBuffer, PyramidBuffers};
-
-    /// [`pyramid_levels`] is the number `build_pyramid` builds.
-    #[test]
-    fn level_count_is_that_of_the_built_pyramid() {
-        for (w, h) in [(1, 1), (31, 64), (64, 100), (127, 300), (257, 256)] {
-            for (levels, min_size) in [(1, 0), (2, 64), (3, 16), (5, 32), (9, 0), (255, 1)] {
-                for factor in [1, 3] {
-                    let mut cfg = DetectorConfig::chess()
-                        .with_multiscale(MultiscaleConfig::pyramid(levels, min_size, 3));
-                    if factor > 1 {
-                        cfg = cfg.with_upscale(UpscaleConfig::fixed(factor));
-                    }
-                    let k = factor as usize;
-                    let image = ImageBuffer::new(w * k, h * k);
-                    let params = cfg.coarse_to_fine_params().unwrap().pyramid;
-                    let mut buffers = PyramidBuffers::default();
-                    let built = build_pyramid(image.as_view(), &params, &mut buffers);
-                    assert_eq!(
-                        usize::from(pyramid_levels([w, h], &cfg)),
-                        built.levels.len().max(1),
-                        "{w}x{h}, {levels} levels of {min_size} px, upscaled {factor}x"
-                    );
-                }
-            }
-        }
-    }
 }

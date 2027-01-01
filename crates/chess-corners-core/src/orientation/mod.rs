@@ -18,10 +18,6 @@ mod descriptor;
 mod disk_fit;
 mod ring_fit;
 
-use crate::detect::chess::ring::ring_offsets;
-use crate::imageview::ImageView;
-use descriptor::{ring_angles, sample_ring};
-
 pub use api::{fit_axes_at_point, AxisFitResult};
 pub use descriptor::describe_corners;
 
@@ -50,12 +46,9 @@ pub enum OrientationMethod {
     /// `I(φ) = μ + A·tanh(β·sin(φ−θ₁))·tanh(β·sin(φ−θ₂))` to 16
     /// ring samples via Gauss-Newton seeded from the 2nd-harmonic
     /// orientation. Suspicious local minima are retried from a small
-    /// deterministic seed grid over the same 16 samples. When a
-    /// radius-10 detector ring is used and the fit still looks
-    /// suspicious, the canonical radius-5 ring is sampled as a cheap
-    /// safety check and used when it produces a valid contrast/residual
-    /// fit. Each axis reports the residual-scaled least-squares standard
-    /// error of this fit ([`crate::AxisEstimate::fit_std_error`]).
+    /// deterministic seed grid over the same 16 samples. Each axis reports
+    /// the residual-scaled least-squares standard error of this fit
+    /// ([`crate::AxisEstimate::fit_std_error`]).
     ///
     /// This is the **default** method: fast, and accurate enough to find a
     /// board. Overexposed squares turn its axes by about 3°.
@@ -79,38 +72,6 @@ pub enum OrientationMethod {
     /// times smaller than that of [`Self::RingFit`]
     /// ([`crate::AxisEstimate::fit_std_error`] gives gates for both).
     DiskFit,
-}
-
-use ring_fit::TwoAxisFit;
-
-/// Image-side RingFit entry point. Radius-10 detector rings sample
-/// farther from the candidate center. On very small extreme-skew corners
-/// that outer trace can cross the wrong sectors. If the outer fit already
-/// looks suspicious, retry the canonical radius-5 trace and use it as a
-/// cheap safety fallback.
-pub(crate) fn ring_fit_for_image(
-    view: ImageView<'_>,
-    cx: f32,
-    cy: f32,
-    radius: u32,
-    samples: &[f32; 16],
-    ring_phi: &[f32; 16],
-) -> TwoAxisFit {
-    let outer = ring_fit::fit_ring(samples, ring_phi);
-    if radius != 10 || !ring_fit::fit_is_suspicious(&outer) {
-        return outer;
-    }
-
-    let inner_ring = ring_offsets(5);
-    let inner_phi = ring_angles(inner_ring);
-    let inner_samples = sample_ring(view.data, view.width, view.height, cx, cy, inner_ring);
-    let inner = ring_fit::fit_ring(&inner_samples, &inner_phi);
-
-    if inner.amp >= 1.0 && inner.rms.is_finite() {
-        inner
-    } else {
-        outer
-    }
 }
 
 /// Test reference for the axis standard error, in f64: for the model

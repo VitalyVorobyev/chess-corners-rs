@@ -1,10 +1,13 @@
 # Part XIII: Migrating from 2.x to 3.0
 
-3.0 removes what 2.x deprecated. Every configuration that remains finds the same
-corners as in 2.4, bit for bit. A program that compiles against 2.4 without
-deprecation warnings and saves no configurations needs only the new version number.
-Exceptions are C and C++ programs, which must be rebuilt, and the items marked † below,
-which gave no warning.
+3.0 has one detector and a configuration of four fields. Almost every program has to
+change the lines that build its configuration ([§13.3](#133-the-configuration)), and every
+saved configuration has to be rewritten once ([§13.4](#134-saved-configurations)).
+
+The corners do not change: `fast()`, `balanced()`, `thorough()` and every other
+configuration that remains finds the same corners as in 2.4, bit for bit. A program that
+uses a preset as it is, with at most another `threshold` and no orientation fit, needs only
+the new version number (C and C++ programs must be [rebuilt](#136-c-and-c-abi-version-11)). Items marked † gave no deprecation warning in 2.4.
 
 Each table lists the old item and what to use instead.
 
@@ -44,7 +47,7 @@ equals it in the eighth with the settings below. What to use instead depends on 
 | Your images | Instead of `radon()` |
 |-------------|----------------------|
 | Chessboard, PuzzleBoard | `thorough()`. For squares below about 8 px also `threshold` 15 and refiner radius 1. On PuzzleBoard squares of 5 px, `radon()` finds 82% of the corners, `thorough()` 60%, and 94% with these two settings. |
-| Sharp ChArUco, squares of about 8 to 14 px | `thorough()` with `upscale` 4 and refiner radius 1 ([code](part-02-using-the-detector.md#212-charuco-boards-need-larger-squares)). At 11 px both find 99% of the corners; `radon()` adds 16 false corners per 100, this config 1.4. It returns more corners inside the markers, though. Use it nowhere else: it adds false corners and loses blurred ones. |
+| Sharp ChArUco, squares of about 8 to 14 px | `thorough()` with the scale `Quadruple` and refiner radius 1 ([code](part-02-using-the-detector.md#212-charuco-boards-need-larger-squares)). At 11 px both find 99% of the corners; `radon()` adds 16 false corners per 100, this config 1.4. It returns more corners inside the markers, though. Use it nowhere else: it adds false corners and loses blurred ones. |
 | Evenly blurred ChArUco without white insets | **Nothing equal**, see below. |
 | Any, with `radon_multiscale()` | `thorough()`, about as fast: 26.0 against 27.7 ms on the 2048×1536 sample image ([release 2.3.0](https://github.com/VitalyVorobyev/chess-corners-rs/blob/v2.3.0/README.md#performance)). |
 
@@ -53,7 +56,7 @@ response in the frame, such as 0.28; that of ChESS is an absolute floor, such as
 
 **Where you lose corners.** On evenly blurred ChArUco boards without white squares
 printed inside the black ones, `radon()` finds 2 to 18 points more than
-`thorough()` with `upscale` 4 and radius 1: with squares of about 11 px from a blur of σ 0.5 px on, with 15 px from
+`thorough()` with the scale `Quadruple` and radius 1: with squares of about 11 px from a blur of σ 0.5 px on, with 15 px from
 σ 1 px. This was seen with blur added to images of one board; a board with white
 insets shows the reverse. On rendered chessboards of 4 to 6 px with strong blur
 `radon()` finds more too, which photographs with added blur do not confirm. The
@@ -66,7 +69,7 @@ remedy is better focus or more pixels per square.
 | `ChessError::RadonThresholdAboveOne` | delete the match arm |
 | `diagnostics`: `radon_heatmap_u8`, `radon_heatmap_image`, and the methods `radon_heatmap` and `radon_heatmap_u8` | `response_map_u8`, `response_map` |
 | `SearchReport::removed_not_saddle`, `removed_below_frame_threshold` | nothing; they were 0 for ChESS |
-| `chess-corners-core`: `RadonDetector`, `RadonDetectorParams`, `RadonBuffers`, `RadonResponseView`, `radon_response_u8`, `detect_peaks_from_radon`, the feature `radon-sat-u32` | `ChessDetector` with `ChessParams` |
+| `chess-corners-core`: `RadonDetector`, `RadonDetectorParams`, `RadonBuffers`, `RadonResponseView`, `radon_response_u8`, `detect_peaks_from_radon`, the feature `radon-sat-u32` | `ChessDetector` |
 | `chess-corners-core`: the trait `DenseDetector` † | the same methods on `ChessDetector` itself: delete the import |
 | `DenseDetector::refine_peaks_on_image`, `refine_peaks_on_image_with_fallback` † | the functions `refine_corners_on_image`, `refine_corners_on_image_with_fallback` |
 | `DenseDetector::retain_frame_peaks` † | delete the call; it changed nothing for ChESS |
@@ -83,12 +86,168 @@ remedy is better focus or more pixels per square.
 | **C++**: `Config::radon`, `radon_multiscale` | `Config::thorough`, see above |
 | **CLI**: `"strategy": {"radon": …}` in a config file | `--level thorough`, or the configuration above |
 
-## 13.3 Other functions
+## 13.3 The configuration
+
+`strategy`, `multiscale`, `upscale`, `detection` and `merge_radius` are gone, and what
+happens to a rejected corner is a setting of the refiner. Four fields are left:
+
+| Field | Values |
+|---|---|
+| `threshold` | as before |
+| `scale` | `Half`, `Full`, `Double`, `Triple`, `Quadruple`: the resolution at which corners are searched |
+| `refiner` | `SaddlePoint` with `radius` and `on_reject`, or none |
+| `orientation` | `RingFit`, `DiskFit`, or none |
+
+```rust
+// 2.x
+let mut window = SaddlePointConfig::default();
+window.radius = 1;
+let cfg = DetectorConfig::thorough()
+    .with_upscale(UpscaleConfig::Fixed(4))
+    .with_refiner(ImageRefiner::SaddlePoint(window))
+    .with_orientation_method(OrientationMethod::DiskFit);
+
+// 3.0
+let cfg = DetectorConfig::thorough()
+    .with_scale(SearchScale::Quadruple)
+    .with_refiner(SaddlePoint::new(1).with_on_reject(OnReject::KeepCenterOfMass))
+    .with_orientation(OrientationMethod::DiskFit);
+```
+
+Three things to watch, because a program that compiles can still find other corners:
+
+- **Changing the radius of `thorough()`.** `thorough()` keeps the corners its refiner
+  rejects. In 2.x that stayed when you set another refiner. Now it is part of the refiner,
+  so a new one drops them unless you say `KeepCenterOfMass`, as above.
+- **The radius has no default.** `ImageRefiner::saddle_point()` and
+  `SaddlePointConfig::default()` had radius 2, not the 3 of `balanced()`. Write
+  `SaddlePoint::new(2)` for the same corners.
+- **Plain JavaScript ignores an old field name.** `cfg.orientationMethod = …` sets nothing;
+  the field is `cfg.orientation`. TypeScript reports it.
+
+| 2.x † | 3.0 |
+|---|---|
+| `multiscale`: single scale, or a pyramid with 1 level | delete the call |
+| `multiscale`: a pyramid | `scale` `Half`. It halves the image once, as `fast()` always did. With 3 or more levels 2.x found other corners, so compare; if `Half` finds fewer, use `Full` |
+| `upscale` 2, 3, 4 | `scale` `Double`, `Triple`, `Quadruple` |
+| `upscale` together with a pyramid | `scale` `Double`, `Triple` or `Quadruple`: at least as many corners, in more time |
+| `on_refiner_reject` of the ChESS strategy | `on_reject` of the refiner |
+| `orientation_method` | `orientation` |
+| The preset `chess()` | `balanced()` with `threshold` 30 and no refiner |
+| `strategy`, `DetectionStrategy`, `ChessConfig` | delete the call; ChESS is the only detector |
+
+These settings are constants now, with the values of `fast()`, `balanced()` and `thorough()`:
+
+| 2.x | 3.0 |
+|---|---|
+| `nms_radius`, `min_cluster_size` of `detection` | 2 and 2 |
+| `merge_radius` | 3 px |
+| `levels`, `min_size`, `refinement_radius` of the pyramid | 2, 128 px and 3 px |
+| `max_offset`, `det_margin`, `min_abs_det` of the saddle point | 1.5 px and 0.001; the third had no effect of its own |
+| `radius` of `center_of_mass` | 2 |
+| `ring` | the canonical one. In place of the broad ring lower the `threshold` |
+
+The names in each language:
+
+| 2.x † | 3.0 |
+|---|---|
+| **Rust**: `with_multiscale`, `with_upscale`, `MultiscaleConfig`, `UpscaleConfig` | `with_scale`, `SearchScale` |
+| `with_chess`, `OnRefinerReject` | `SaddlePoint::with_on_reject`, `OnReject` |
+| `with_refiner(ImageRefiner::SaddlePoint(cfg))`, `SaddlePointConfig` | `with_refiner(SaddlePoint::new(radius))` |
+| `with_orientation_method` | `with_orientation` |
+| `ChessError::Upscale`, `UpscaleError`, and the variants for removed settings | `ChessError::ImageTooLarge`; otherwise delete the match arm |
+| `chess-corners-core`: `ChessParams`, `CenterOfMassConfig`, `SaddlePointConfig`, `RefinerKind` | functions take the threshold; `SaddlePointRefiner::new(radius)`; `CenterOfMassRefiner` has no settings |
+| **Python**: `MultiscaleConfig`, `UpscaleConfig`, `with_multiscale`, `with_upscale` | `SearchScale`, `with_scale` |
+| `ImageRefiner.saddle_point(cfg)`, `SaddlePointConfig` | `SaddlePoint(radius, on_reject)` |
+| `OnRefinerReject`, `with_chess` | `OnReject`, in the refiner |
+| `with_orientation_method` | `with_orientation` |
+| `pretty()`, `print()` of a config | `to_json(indent=2)`, `print(cfg)` |
+| **JavaScript**: `MultiscaleConfig`, `UpscaleConfig`, `withMultiscale`, `withUpscale` | `SearchScale`, `withScale` |
+| `ImageRefiner.saddlePointWith(cfg)`, `SaddlePointConfig` | `new SaddlePoint(radius, onReject)` |
+| `OnRefinerReject`, `withChess`, `cfg.strategy.chess.onRefinerReject` | `OnReject`, in the refiner |
+| `orientationMethod`, `withOrientationMethod` | `orientation`, `withOrientation` |
+| **C, C++**: `multiscale`, `pyramid_levels`, `upscale_factor` | `scale`, one of `CC_SCALE_*`. None is `0`, so a `cc_config` filled with zeros is an error |
+| `refiner_radius` `0` for the default | write `2` |
+| `on_refiner_reject`, `CC_ON_REFINER_REJECT_*` | `on_reject`, `CC_ON_REJECT_*` |
+| `orientation_method` | `orientation`, with the same constants |
+| `CC_ERR_UPSCALE` | `CC_ERR_INVALID_CONFIG` for an unknown scale |
+| `cc_config_chess`, `Config::chess` | `cc_config_balanced` with `threshold` 30 and `CC_IMAGE_REFINER_NONE` |
+| **CLI**: `--upscale-factor`, `--pyramid-levels` | `--scale` |
+| `--refiner none`, `--refiner saddle_point` | `--no-refiner`, `--refiner-radius 2` |
+| `--on-refiner-reject` | `--on-reject` |
+| `--pyramid-min-size`, `--refinement-radius`, `--merge-radius`, `--chess-ring`, `--nms-radius`, `--min-cluster-size` | delete the flag |
+
+## 13.4 Saved configurations
+
+Every complete configuration file of 2.x has keys that 3.0 does not know, and 2.x wrote all
+of them. Such a file no longer loads. This is the whole change for `thorough()`:
+
+```json
+{
+  "strategy": {
+    "chess": {
+      "ring": "canonical",
+      "center_of_mass": { "radius": 2 },
+      "on_refiner_reject": "keep_center_of_mass"
+    }
+  },
+  "threshold": 30.0,
+  "detection": { "nms_radius": 2, "min_cluster_size": 2 },
+  "multiscale": "single_scale",
+  "upscale": { "fixed": 2 },
+  "refiner": {
+    "saddle_point": { "radius": 2, "det_margin": 0.001, "max_offset": 1.5, "min_abs_det": 0.0001 }
+  },
+  "orientation_method": "ring_fit",
+  "merge_radius": 3.0,
+  "uncertainty": "off"
+}
+```
+
+becomes
+
+```json
+{
+  "threshold": 30.0,
+  "scale": "double",
+  "refiner": { "saddle_point": { "radius": 2, "on_reject": "keep_center_of_mass" } },
+  "orientation": "ring_fit"
+}
+```
+
+| Key of 2.x | 3.0 |
+|---|---|
+| `threshold` | the same |
+| `strategy.chess.on_refiner_reject` | `refiner.saddle_point.on_reject`, with the same values |
+| `strategy.chess.ring`, `strategy.chess.center_of_mass` | delete |
+| `strategy.radon` | start from a new preset ([§13.2](#132-the-radon-detector)), because `threshold` and `detection` were set for Radon as well |
+| `detection`, `merge_radius` | delete |
+| `multiscale`: `"single_scale"`, or a pyramid with `levels` 1 | delete |
+| `multiscale`: `{"pyramid": …}` with more levels | `"scale": "half"`, unless `upscale` is set |
+| `upscale`: `"disabled"` | delete |
+| `upscale`: `{"fixed": 2}`, `3`, `4` | `"scale": "double"`, `"triple"`, `"quadruple"` |
+| `refiner.saddle_point.radius` | the same. It is required. Where only the radius is missing, 2.x used 2; in a file without `refiner` it used 3 |
+| `refiner.saddle_point`: `max_offset`, `det_margin`, `min_abs_det` | delete |
+| `"refiner": null` | the same |
+| `orientation_method` | `orientation`, with the same values |
+| `uncertainty` | delete |
+
+If the file came from a preset, load the preset instead. `chess()` is
+`{"threshold": 30.0, "refiner": null}`.
+
+Loading an old file fails in every binding with an error that names the first old key and
+what replaces it, such as:
+
+```text
+this is a configuration of chess-corners 2.x, which has other keys than 3.0. `multiscale`: in place of a pyramid, write `"scale": "half"`; in place of `single_scale` or a pyramid with `levels` 1, or if `upscale` is set, leave it out. For the other keys see https://vitalyvorobyev.github.io/chess-corners-rs/book/part-13-migrating-to-3.0.html
+```
+
+## 13.5 Other functions
 
 | 2.x | 3.0 |
 |---|---|
 | `chess_multiscale` in Rust, Python, C and C++, `chessMultiscale` and `ChessDetector.multiscale()` in JavaScript | `balanced`, or `fast` for chessboards with squares of 14 px or more |
-| **Rust**: `upscale_bilinear_u8`, `UpscaleBuffers`, `rescale_descriptors_to_input` | `DetectorConfig::with_upscale`, which also maps the corners back |
+| **Rust**: `upscale_bilinear_u8`, `UpscaleBuffers`, `rescale_descriptors_to_input` | `DetectorConfig::with_scale`, which also maps the corners back |
 | `chess_response_u8` of `Detector::diagnostics()` | `response_map_u8` |
 | **Python**: `Detector.chess_response` | `Detector.response_map` |
 | **JavaScript**: `diagnosticsResponse`, `diagnosticsResponseRgba` with their `Width` and `Height` | `diagnosticsResponseMap`, `diagnosticsResponseMapRgba` |
@@ -96,29 +255,12 @@ remedy is better focus or more pixels per square.
 The response map is the one that the configuration searches, so it can have another size
 than the image. Take the map's `scale` into account.
 
-## 13.4 Saved configurations
+## 13.6 C and C++: ABI version 11
 
-Two parts of the JSON form are gone, and loading one fails in every binding with an error
-that names it.
-
-**`uncertainty`.** 2.x wrote it into every file, also when it was `"off"`. Delete the key.
-
-```text
-`uncertainty` was removed in 3.0: corners have no position covariance; use one constant, about 0.05 px per axis
-```
-
-**`strategy` with `"radon"`.** Start from a new preset instead of editing the file, because
-`threshold` and `detection` were set for Radon as well.
-
-```text
-`strategy.radon` was removed in 3.0: start from the preset `thorough`; for sharp ChArUco boards with squares of 8 to 14 px, also set `upscale` to 4 and the refiner's `radius` to 1
-```
-
-## 13.5 C and C++: ABI version 11
-
-`cc_config`, `cc_corner` and `cc_result` have fewer fields, and `cc_abi_version()` returns
-11. Rebuild against the new header. A C++ program built against the 2.x header throws on
-the version check instead of reading a stale layout.
+`cc_config`, `cc_corner` and `cc_result` have fewer fields, the status codes after
+`CC_ERR_DIMENSION_MISMATCH` have other values, and `cc_abi_version()` returns 11. Rebuild
+against the new header. A C++ program built against the 2.x header throws on the version
+check instead of reading a stale layout.
 
 ---
 

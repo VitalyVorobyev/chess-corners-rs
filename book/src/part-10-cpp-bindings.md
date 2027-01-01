@@ -111,16 +111,16 @@ int main() {
 }
 ```
 
-`Config` has the same presets as the other languages: `fast()`, `balanced()`,
-`thorough()` and `chess()`. `balanced()` is for chessboard squares of 7 px and
+`Config` has the same presets as the other languages: `fast()`, `balanced()` and
+`thorough()`. `balanced()` is for chessboard squares of 7 px and
 more, PuzzleBoard squares of 20 px and more, and ChArUco squares of 40 px and more;
 [Which config do I need?](part-02-using-the-detector.md#21-which-config-do-i-need)
 lists the other cases. Its fields are public, so a preset can be changed before
 detection:
 
 ```cpp
-config.threshold = 100.0f;                        // cluttered background
-config.orientation_method = CC_ORIENTATION_NONE;  // the axes are not used
+config.threshold = 100.0f;                 // cluttered background
+config.orientation = CC_ORIENTATION_NONE;  // the axes are not used
 ```
 
 A few things the wrapper does for you:
@@ -252,48 +252,22 @@ struct layout. You can also call `chess_corners::check_abi()` once at
 startup. In plain C, compare `cc_abi_version()` against the value you
 built against and refuse to proceed if they differ.
 
-**Configuration surface.** `cc_config` (and the C++ `Config`) expose every
-`DetectorConfig` knob except the localizers' tuning, the saddle-point
-refiner's acceptance limits, and the pyramid's minimum level size and
-refinement radius, which keep the library defaults.
-These fields stay:
+**Configuration.** `cc_config` (and the C++ `Config`) holds the settings of
+[§2.2](part-02-using-the-detector.md#22-configuration-reference). Start from a preset and
+set only what you need:
 
-- `strategy`, `threshold`, `orientation_method` and `upscale_factor`.
-- `multiscale` switches the pyramid on. Start from `cc_config_fast()`, which has it
-  on with two levels.
-- `refiner`: `CC_IMAGE_REFINER_NONE` (`0`, the `chess` preset and a
-  zero-initialised `cc_config`) leaves corners at the center of mass of the response, and
-  `CC_IMAGE_REFINER_SADDLE_POINT` (every other preset) refines them on the image
-  ([Part V](part-05-refiners.md)). `refiner_radius` is the half-size of its window
-  in pixels, `1` to `255`, or `0` for the default of 2.
-- `on_refiner_reject`: `CC_ON_REFINER_REJECT_DROP` (`0`, every preset but
-  `cc_config_thorough()`, and a zero-initialised `cc_config`) drops a corner the image refiner
-  rejects, `CC_ON_REFINER_REJECT_KEEP_CENTER_OF_MASS` gives it, and a
-  corner the refiner does not converge on, its center-of-mass position.
+| Field | Values |
+|---|---|
+| `threshold` | an absolute floor on the response, `>= 0` |
+| `scale` | `CC_SCALE_HALF`, `_FULL`, `_DOUBLE`, `_TRIPLE`, `_QUADRUPLE` |
+| `refiner` | `CC_IMAGE_REFINER_SADDLE_POINT`, or `CC_IMAGE_REFINER_NONE` for the center of mass of the response |
+| `refiner_radius` | half-size of the refiner's window in pixels, `1` to `255`; ignored without a refiner |
+| `on_reject` | `CC_ON_REJECT_DROP` or `CC_ON_REJECT_KEEP_CENTER_OF_MASS`; no effect without a refiner |
+| `orientation` | `CC_ORIENTATION_RING_FIT`, `_DISK_FIT`, or `_NONE` |
 
-These are deprecated and go in 3.0; the header says so at each. Leave them at the
-values of the preset:
-`nms_radius`, `min_cluster_size`, `merge_radius`, `pyramid_levels` (`2` to `255`, or
-`0` for three levels) and `chess_ring`.
-
-Fields that do not apply are ignored: `pyramid_levels` while `multiscale` is `0`, and
-`refiner_radius` while `refiner` is `CC_IMAGE_REFINER_NONE`. So it is safe to start from
-any preset and set only what you need.
-
-**Upscaling and validation.** `upscale_factor` is `0` to disable
-upscaling (the explicit off-state), or `2`/`3`/`4` to bilinearly upscale
-the input by that factor before detection; output coordinates are rescaled
-back to the input pixel frame. Any other value (including `1`) is rejected
-with `CC_ERR_UPSCALE`. An unknown enum tag in any field, or a value that
-makes no sense (such as a negative `threshold`), is rejected with `CC_ERR_INVALID_CONFIG`. In both cases `cc_detect_u8` returns the status
-without allocating a result — invalid configuration never panics or reads
-past the struct.
-
-**Config threshold.** `cc_config` carries a single `threshold` field —
-just a `float`, with no separate kind tag and no threshold-kind
-constants. It is an absolute floor on the raw response
-(default `60`; `30` in `thorough` and `chess`). See
-[Part III §3.3.1](part-03-chess-detector.md#331-thresholding-and-nms).
+An unknown tag in any field, or a number out of range, is `CC_ERR_INVALID_CONFIG`, and
+nothing is allocated. This includes a `cc_config` filled with zeros, because no scale
+is zero.
 
 **Corner fields.** `cc_corner` (and the C++ `Corner`) mirror the Rust
 `CornerDescriptor`: a subpixel `x`, `y` in full-resolution input

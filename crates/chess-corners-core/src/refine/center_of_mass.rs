@@ -5,67 +5,24 @@
 //! built-in refiners.
 
 use super::{CornerRefiner, RefineContext, RefineResult, RefineStatus};
-use serde::{Deserialize, Serialize};
 
-/// Configuration for the [`CenterOfMassRefiner`].
-///
-/// Controls the size of the weighted-centroid window. The centroid is
-/// computed over a `(2·radius+1)²` patch on the ChESS response map
-/// centered at the rounded seed position.
-#[deprecated(
-    since = "2.4.0",
-    note = "3.0 fixes its radius at 2: where another value finds more corners on real images, it adds false ones, or another preset finds more"
-)]
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
-#[serde(default, deny_unknown_fields)]
-#[non_exhaustive]
-pub struct CenterOfMassConfig {
-    /// Half-width of the centroid window, in response-map pixels (integer
-    /// `>= 0`; the window is `(2·radius+1)²`). Default `2` (a 5×5 window);
-    /// larger values smooth single-pixel noise but may merge energy from
-    /// nearby corners.
-    ///
-    /// Advanced tuning. The default is appropriate for most scenes.
-    #[cfg_attr(feature = "schemars", schemars(range(min = 0)))]
-    #[cfg_attr(feature = "schemars", schemars(extend("x-unit" = "px")))]
-    pub radius: i32,
-}
-
-impl Default for CenterOfMassConfig {
-    fn default() -> Self {
-        Self { radius: 2 }
-    }
-}
+/// Half-width of the centroid window, in pixels of the response map.
+const RADIUS: i32 = 2;
 
 /// Center-of-mass subpixel refiner.
 ///
-/// Computes a response-weighted centroid in a `(2·radius+1)²` window
-/// around the seed position on the ChESS response map. Only positive
-/// response values contribute to the centroid; a window with no positive
-/// response returns [`RefineStatus::IllConditioned`] at the unchanged
-/// seed. The cheapest built-in refiner and the library default.
-#[derive(Debug)]
-pub struct CenterOfMassRefiner {
-    cfg: CenterOfMassConfig,
-}
-
-impl CenterOfMassRefiner {
-    /// Construct a refiner with the given configuration.
-    pub fn new(cfg: CenterOfMassConfig) -> Self {
-        Self { cfg }
-    }
-
-    /// The same configuration; the refiner has no scratch.
-    pub(crate) fn fork(&self) -> Self {
-        Self::new(self.cfg)
-    }
-}
+/// Computes a response-weighted centroid in a 5×5 window around the seed
+/// position on the ChESS response map. Only positive response values
+/// contribute to the centroid; a window with no positive response returns
+/// [`RefineStatus::IllConditioned`] at the unchanged seed. The cheapest
+/// built-in refiner.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct CenterOfMassRefiner;
 
 impl CornerRefiner for CenterOfMassRefiner {
     #[inline]
     fn radius(&self) -> i32 {
-        self.cfg.radius
+        RADIUS
     }
 
     fn refine(&mut self, seed_xy: [f32; 2], ctx: RefineContext<'_>) -> RefineResult {
@@ -78,7 +35,7 @@ impl CornerRefiner for CenterOfMassRefiner {
             .response_frame
             .to_fine(seed_xy)
             .map(|v| v.round() as i32);
-        let r = self.cfg.radius;
+        let r = RADIUS;
 
         let mut sx = 0.0;
         let mut sy = 0.0;
@@ -126,16 +83,15 @@ mod tests {
         resp.data[4 * 7 + 3] = 5.0;
         resp.data[4 * 7 + 4] = 2.0;
 
-        let mut refiner = CenterOfMassRefiner::new(CenterOfMassConfig { radius: 1 });
         let ctx = RefineContext::new(None, Some(&resp));
-        let res = refiner.refine([3.0, 3.0], ctx);
+        let res = CenterOfMassRefiner.refine([3.0, 3.0], ctx);
         assert_eq!(res.status, RefineStatus::Accepted);
 
         let mut sx = 0.0;
         let mut sy = 0.0;
         let mut sw = 0.0;
-        for dy in -1..=1 {
-            for dx in -1..=1 {
+        for dy in -2..=2 {
+            for dx in -2..=2 {
                 let xx = (3 + dx) as usize;
                 let yy = (3 + dy) as usize;
                 let w_px = resp.at(xx, yy).max(0.0);
@@ -157,9 +113,8 @@ mod tests {
         resp.data[3 * 7 + 3] = 0.0;
         resp.data[3 * 7 + 6] = 50.0;
 
-        let mut refiner = CenterOfMassRefiner::new(CenterOfMassConfig { radius: 1 });
         let ctx = RefineContext::new(None, Some(&resp));
-        let res = refiner.refine([3.2, 2.9], ctx);
+        let res = CenterOfMassRefiner.refine([3.2, 2.9], ctx);
         assert_eq!(res.status, RefineStatus::IllConditioned);
         assert_eq!([res.x, res.y], [3.2, 2.9]);
         assert_eq!(res.score, 0.0);

@@ -27,49 +27,13 @@ performance and observability, not the numerical output.
 
 ## 3.1 Rings and sampling geometry
 
-The ChESS response is built around a fixed **16‑sample ring** at a
-given radius. The core crate encodes these rings in
-`crates/chess-corners-core/src/detect/chess/ring.rs`.
-
-### 3.1.1 Canonical rings
-
-The main types are:
-
-- `RingOffsets` – an enum representing the supported ring radii
-  (`R5` and `R10`).
-- `RING5` / `RING10` – the actual offset tables for radius 5 and 10.
-- `ring_offsets(radius: u32)` – helper returning the offset table for
-  a given radius (anything other than 10 maps to 5).
-
-The 16 offsets are ordered clockwise starting at the top, and are
-derived from the FAST‑16 pattern:
-
-- `RING5` is the canonical `r = 5` ring used in the original ChESS
-  paper.
-- `RING10` is a scaled variant (`r = 10`) with the same angles, which
-  improves robustness under heavier blur at the cost of a larger
-  footprint and border margin.
-
-The exact offsets are stored as integer `(dx, dy)` pairs, so sampling
-around a pixel `(x, y)` means accessing `(x + dx, y + dy)` for each
-ring point.
-
-### 3.1.2 From parameters to rings
-
-`ChessParams` (re-exported from the `chess-corners-core` crate root)
-controls which ring to use:
-
-- `use_radius10` – when `true`, `ring_radius()` returns 10 instead of
-  5.
-
-Convenience methods:
-
-- `ring_radius()` returns the numeric radius.
-- `ring()` returns the `RingOffsets` value, which can be turned into
-  an offset table via `offsets()`.
-
-Both the response computation and descriptor estimation use `ring()`.
-Descriptors always sample at the detector ring radius.
+The ChESS response samples the image at **16 points on a ring of radius 5 px**
+around each pixel. The offsets follow the FAST-16 pattern of the original ChESS
+paper, ordered clockwise from the top
+(`crates/chess-corners-core/src/detect/chess/ring.rs`). They are integer
+`(dx, dy)` pairs, so sampling around a pixel `(x, y)` means reading
+`(x + dx, y + dy)`. The ring fit of the axes ([§3.4](#34-corner-descriptors)) reads
+the same 16 points.
 
 ---
 
@@ -78,7 +42,7 @@ Descriptors always sample at the detector ring radius.
 The main entry point in `response.rs` is:
 
 ```rust
-pub fn chess_response_u8(img: &[u8], w: usize, h: usize, params: &ChessParams) -> ResponseMap
+pub fn chess_response_u8(img: &[u8], w: usize, h: usize) -> ResponseMap
 ```
 
 This function computes the ChESS response at each pixel center whose
@@ -152,37 +116,25 @@ Regardless of the path, the function:
 
 ### 3.2.3 ROI support with `Roi`
 
-For multiscale refinement, we rarely need the response over the entire
+In the search from half resolution, we rarely need the response over the entire
 image. Instead we compute it inside small regions of interest around
 coarse corner predictions.
 
-The `Roi` struct:
-
-```rust
-pub struct Roi {
-    pub x0: usize,
-    pub y0: usize,
-    pub x1: usize,
-    pub y1: usize,
-}
-```
-
-describes an axis‑aligned rectangle in image coordinates. A
-specialized function:
+`Roi::new(x0, y0, x1, y1)` describes an axis‑aligned rectangle in image
+coordinates. A specialized function:
 
 ```rust
 pub fn chess_response_u8_patch(
     img: &[u8],
     w: usize,
     h: usize,
-    params: &ChessParams,
     roi: Roi,
 ) -> ResponseMap
 ```
 
 computes a response map only inside that ROI, treating the ROI as a
-small image with its own (0,0) origin. This is used in the multiscale
-pipeline to refine coarse corners without paying the cost of
+small image with its own (0,0) origin. This is used in the
+coarse-to-fine search to refine coarse corners without paying the cost of
 full‑frame response computation at the base resolution.
 
 ---
@@ -198,7 +150,7 @@ candidates.
 The main stages are:
 
 1. **Thresholding** – we reject responses too small to be a real
-   corner. ChESS reads the top-level `threshold` as an **absolute
+   corner. `threshold` is an **absolute
    floor** on the raw response `R`: a candidate survives only if
    `R > threshold`. Why the floor is not zero is the failure mode it
    guards against. Every textured patch — paper grain, fabric weave,
@@ -206,18 +158,17 @@ The main stages are:
    accepts thousands of those weak peaks and blankets a textured image
    in spurious corners. The default `threshold = 60` sits above that
    noise floor while staying well below the response of a well-formed
-   X-junction, which is far larger. (`thorough()` and `chess()` use `30`.)
+   X-junction, which is far larger. (`thorough()` uses `30`.)
    Useful values run roughly
    `30`–`300`, scaling with image contrast: raise it on high-contrast
    boards, lower it toward `30` on faint or low-light captures.
 2. **Non‑maximum suppression (NMS)** – in a window of radius
-   `nms_radius` around each pixel, we keep only local maxima and
-   suppress weaker neighbors. The radius is 2; the setting that changes it is
-   deprecated.
+   2 around each pixel, we keep only local maxima and suppress weaker
+   neighbors.
 3. **Cluster filtering** – we require that each surviving corner have
-   at least `min_cluster_size` positive‑response neighbors in its NMS
+   at least 2 positive‑response neighbors in that
    window. This discards isolated noisy peaks that don’t belong to a
-   structured corner. The minimum is 2; the setting is deprecated too.
+   structured corner.
 
 The result of this stage is a set of raw corner candidates, each
 carrying:
@@ -228,12 +179,10 @@ carrying:
 ### 3.3.2 Subpixel refinement
 
 Each candidate is refined from its integer peak to a subpixel
-position. By default the ChESS localizer does it: the response-weighted
-center of mass of the response map around the peak
-(`ChessConfig::center_of_mass`), a per-candidate call of a few tens of
-nanoseconds. An image refiner (`DetectorConfig::refiner`, e.g.
-`ImageRefiner::SaddlePoint`) replaces it, starting from the same integer
-peak and dropping a candidate it rejects. Both are described in
+position. The saddle-point refiner (`DetectorConfig::refiner`) fits the image
+around the peak. Without it the detector's own localizer places the corner at the
+response-weighted center of mass of the response map around the peak, a
+per-candidate call of a few tens of nanoseconds. Both are described in
 [Part V](part-05-refiners.md).
 
 The internal type representing a refined candidate is

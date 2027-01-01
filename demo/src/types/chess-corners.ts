@@ -41,7 +41,7 @@ export type Preset = "fast" | "balanced" | "thorough";
 /** Two-axis orientation-fit method. */
 export type OrientationKind = "ringFit" | "diskFit";
 
-/** UI-facing detector configuration, mapped to the typed WASM config tree. */
+/** UI-facing detector configuration, mapped to the library's `DetectorConfig`. */
 export interface DetectorSettings {
   preset: Preset;
   /** Acceptance threshold: an absolute response floor. */

@@ -1,330 +1,137 @@
-"""Type stubs for the chess_corners public surface.
-
-These stubs mirror the runtime classes exposed by the compiled
-``_native`` extension. Every public surface class lists its
-attributes, classmethod factories, and serialization helpers so IDEs
-and type checkers can offer accurate autocompletion.
-"""
+"""Type stubs for the public classes of ``chess_corners``."""
 
 from __future__ import annotations
 
 from enum import Enum
 from os import PathLike
-from typing import Any, Optional, TextIO, Union
+from typing import Any
 
 import numpy as np
-from typing_extensions import deprecated  # every type checker ships it; not needed at runtime
 
 class ConfigError(ValueError): ...
 
 # ---------------------------------------------------------------------------
-# Enums
+# Configuration
 # ---------------------------------------------------------------------------
 
-class ChessRing(Enum):
-    """.. deprecated:: 2.4.0
-        3.0 keeps ``CANONICAL`` only; for blurred boards lower the threshold
-        instead."""
+class SearchScale(Enum):
+    """Resolution at which corners are searched, relative to the image. A
+    higher one finds smaller squares and costs time in proportion to its
+    pixels."""
 
-    CANONICAL = ...
-    BROAD = ...
+    HALF = ...
+    """Search a half-resolution copy, then the full resolution in a small window
+    around each corner found there. An image whose shorter side is below 256 px
+    is searched as by ``FULL``."""
+    FULL = ...
+    DOUBLE = ...
+    TRIPLE = ...
+    QUADRUPLE = ...
 
-class OnRefinerReject(Enum):
+class OnReject(Enum):
+    """What happens to a corner the image refiner rejects or does not converge
+    on."""
+
     DROP = ...
+    """Drop a rejected corner, and keep a non-converged one at its first fit."""
     KEEP_CENTER_OF_MASS = ...
+    """Give both kinds of corner their center-of-mass position. The refiner then
+    filters no noise: on a noisy image raise the threshold."""
 
 class OrientationMethod(Enum):
+    """How the directions of the two grid axes are fitted at each corner."""
+
     RING_FIT = ...
+    """Fit a model of the corner to the 16 samples of the detector's ring."""
     DISK_FIT = ...
+    """Fit every pixel within 5.5 or 8 px. More accurate on overexposed squares,
+    unknown blur and strong perspective, at several times the cost."""
 
-# ---------------------------------------------------------------------------
-# Leaf tuning configs
-# ---------------------------------------------------------------------------
+class SaddlePoint:
+    """The saddle-point refiner, an immutable value. It fits a quadratic surface
+    to the pixels around a corner and moves the patch until the saddle point of
+    the surface lies at its centre."""
 
-class CenterOfMassConfig:
-    radius: int
-    @deprecated("3.0 fixes it at 2: where another value finds more corners on real images, it adds false ones, or another preset finds more")
-    def __init__(self) -> None: ...
-    def to_dict(self) -> dict[str, Any]: ...
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "CenterOfMassConfig": ...
-    def to_json(self, *, indent: int | None = ..., sort_keys: bool = ...) -> str: ...
-    @classmethod
-    def from_json(cls, text: str) -> "CenterOfMassConfig": ...
-    def pretty(self, *, indent: int = ..., sort_keys: bool = ...) -> str: ...
-    def print(self, *, file: TextIO | None = ..., indent: int = ..., sort_keys: bool = ...) -> None: ...
-
-class SaddlePointConfig:
-    radius: int
-    @property
-    @deprecated("3.0 fixes it at 0.001: where another value finds more corners on real images, it adds false ones, or another preset finds more")
-    def det_margin(self) -> float: ...
-    @det_margin.setter
-    @deprecated("3.0 fixes it at 0.001: where another value finds more corners on real images, it adds false ones, or another preset finds more")
-    def det_margin(self, value: float) -> None: ...
-    @property
-    @deprecated("3.0 fixes it at 1.5 px: where another value finds more corners on real images, it adds false ones, or another preset finds more")
-    def max_offset(self) -> float: ...
-    @max_offset.setter
-    @deprecated("3.0 fixes it at 1.5 px: where another value finds more corners on real images, it adds false ones, or another preset finds more")
-    def max_offset(self, value: float) -> None: ...
-    @property
-    @deprecated("3.0 fixes it at 0.0001: where another value finds more corners on real images, it adds false ones, or another preset finds more")
-    def min_abs_det(self) -> float: ...
-    @min_abs_det.setter
-    @deprecated("3.0 fixes it at 0.0001: where another value finds more corners on real images, it adds false ones, or another preset finds more")
-    def min_abs_det(self, value: float) -> None: ...
-    def __init__(self) -> None: ...
-    def to_dict(self) -> dict[str, Any]: ...
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "SaddlePointConfig": ...
-    def to_json(self, *, indent: int | None = ..., sort_keys: bool = ...) -> str: ...
-    @classmethod
-    def from_json(cls, text: str) -> "SaddlePointConfig": ...
-    def pretty(self, *, indent: int = ..., sort_keys: bool = ...) -> str: ...
-    def print(self, *, file: TextIO | None = ..., indent: int = ..., sort_keys: bool = ...) -> None: ...
-
-# ---------------------------------------------------------------------------
-# DetectionParams (NMS / clustering knobs)
-# ---------------------------------------------------------------------------
-
-class DetectionParams:
-    nms_radius: int
-    min_cluster_size: int
-    @deprecated("3.0 fixes nms_radius and min_cluster_size at 2: where another value finds more corners on real images, it adds false ones, or another preset finds more")
-    def __init__(self) -> None: ...
-    def to_dict(self) -> dict[str, Any]: ...
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "DetectionParams": ...
-    def to_json(self, *, indent: int | None = ..., sort_keys: bool = ...) -> str: ...
-    @classmethod
-    def from_json(cls, text: str) -> "DetectionParams": ...
-    def pretty(self, *, indent: int = ..., sort_keys: bool = ...) -> str: ...
-    def print(self, *, file: TextIO | None = ..., indent: int = ..., sort_keys: bool = ...) -> None: ...
-
-# ---------------------------------------------------------------------------
-# MultiscaleConfig (tagged class)
-# ---------------------------------------------------------------------------
-
-class MultiscaleConfig:
-    kind: str
-    # Pyramid-only fields raise AttributeError on the single_scale variant.
-    @property
-    @deprecated("3.0 fixes it at 2: where another value finds more corners on real images, it adds false ones, or another preset finds more; for one level use MultiscaleConfig.single_scale()")
-    def levels(self) -> int: ...
-    @levels.setter
-    @deprecated("3.0 fixes it at 2: where another value finds more corners on real images, it adds false ones, or another preset finds more; for one level use MultiscaleConfig.single_scale()")
-    def levels(self, value: int) -> None: ...
-    @property
-    @deprecated("3.0 fixes it at 128: where another value finds more corners on real images, it adds false ones, or another preset finds more")
-    def min_size(self) -> int: ...
-    @min_size.setter
-    @deprecated("3.0 fixes it at 128: where another value finds more corners on real images, it adds false ones, or another preset finds more")
-    def min_size(self, value: int) -> None: ...
-    @property
-    @deprecated("3.0 fixes it at 3: where another value finds more corners on real images, it adds false ones, or another preset finds more")
-    def refinement_radius(self) -> int: ...
-    @refinement_radius.setter
-    @deprecated("3.0 fixes it at 3: where another value finds more corners on real images, it adds false ones, or another preset finds more")
-    def refinement_radius(self, value: int) -> None: ...
-    def __init__(self) -> None: ...
-    @classmethod
-    def single_scale(cls) -> "MultiscaleConfig": ...
-    @classmethod
-    @deprecated("start from DetectorConfig.fast(), which searches a pyramid of two levels")
-    def pyramid_default(cls) -> "MultiscaleConfig":
-        """``pyramid()`` with every argument at its default."""
-        ...
-    @classmethod
-    @deprecated("start from DetectorConfig.fast(), which searches a pyramid of two levels; for one level use single_scale()")
-    def pyramid(
-        cls, *, levels: int = ..., min_size: int = ..., refinement_radius: int = ...
-    ) -> "MultiscaleConfig": ...
-    def to_dict(self) -> dict[str, Any]: ...
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "MultiscaleConfig": ...
-    def to_json(self, *, indent: int | None = ..., sort_keys: bool = ...) -> str: ...
-    @classmethod
-    def from_json(cls, text: str) -> "MultiscaleConfig": ...
-    def pretty(self, *, indent: int = ..., sort_keys: bool = ...) -> str: ...
-    def print(self, *, file: TextIO | None = ..., indent: int = ..., sort_keys: bool = ...) -> None: ...
-
-# ---------------------------------------------------------------------------
-# UpscaleConfig (tagged class)
-# ---------------------------------------------------------------------------
-
-class UpscaleConfig:
-    kind: str
-    # `factor` raises AttributeError on the disabled variant.
-    factor: int
-    def __init__(self) -> None: ...
-    @classmethod
-    def disabled(cls) -> "UpscaleConfig": ...
-    @classmethod
-    def fixed(cls, factor: int) -> "UpscaleConfig": ...
-    def to_dict(self) -> dict[str, Any]: ...
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "UpscaleConfig": ...
-    def to_json(self, *, indent: int | None = ..., sort_keys: bool = ...) -> str: ...
-    @classmethod
-    def from_json(cls, text: str) -> "UpscaleConfig": ...
-    def pretty(self, *, indent: int = ..., sort_keys: bool = ...) -> str: ...
-    def print(self, *, file: TextIO | None = ..., indent: int = ..., sort_keys: bool = ...) -> None: ...
-
-# ---------------------------------------------------------------------------
-# Image refiner (immutable tagged value)
-# ---------------------------------------------------------------------------
-
-class ImageRefiner:
-    """Subpixel refinement of each corner on the input image, replacing the
-    center of mass. An immutable value, compared by value.
-
-    It starts from the integer peak and drops corners it rejects."""
-
-    @classmethod
-    def saddle_point(cls, cfg: SaddlePointConfig | None = None) -> "ImageRefiner": ...
-    @property
-    def kind(self) -> str:
-        """``"saddle_point"``."""
+    def __init__(self, radius: int, on_reject: OnReject = ...) -> None:
+        """``on_reject`` is ``OnReject.DROP`` by default."""
         ...
     @property
-    def payload(self) -> SaddlePointConfig:
-        """A fresh ``SaddlePointConfig`` copy."""
+    def radius(self) -> int:
+        """Half-size of the patch in image pixels, ``1..=255``. The patch must
+        hold the corner and nothing else: ``3`` suits plain boards, ``2`` small
+        squares, and ``1`` sharp ChArUco boards with squares below about
+        18 px."""
         ...
-    def to_dict(self) -> dict[str, Any]:
-        """``{"saddle_point": {...}}``."""
-        ...
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "ImageRefiner":
-        """Parse a :meth:`to_dict` value. Any other shape raises
-        :class:`ConfigError`."""
-        ...
+    @property
+    def on_reject(self) -> OnReject: ...
     def __eq__(self, other: object) -> bool: ...
-
-# ---------------------------------------------------------------------------
-# Per-strategy configs
-# ---------------------------------------------------------------------------
-
-class ChessConfig:
-    @property
-    @deprecated("3.0 keeps the canonical ring only; for blurred boards lower the threshold instead")
-    def ring(self) -> ChessRing: ...
-    @ring.setter
-    @deprecated("3.0 keeps the canonical ring only; for blurred boards lower the threshold instead")
-    def ring(self, value: ChessRing) -> None: ...
-    @property
-    @deprecated("3.0 fixes its radius at 2: where another value finds more corners on real images, it adds false ones, or another preset finds more")
-    def center_of_mass(self) -> CenterOfMassConfig: ...
-    @center_of_mass.setter
-    @deprecated("3.0 fixes its radius at 2: where another value finds more corners on real images, it adds false ones, or another preset finds more")
-    def center_of_mass(self, value: CenterOfMassConfig) -> None: ...
-    on_refiner_reject: OnRefinerReject
-    def __init__(self) -> None: ...
-    def to_dict(self) -> dict[str, Any]: ...
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "ChessConfig": ...
-    def to_json(self, *, indent: int | None = ..., sort_keys: bool = ...) -> str: ...
-    @classmethod
-    def from_json(cls, text: str) -> "ChessConfig": ...
-    def pretty(self, *, indent: int = ..., sort_keys: bool = ...) -> str: ...
-    def print(self, *, file: TextIO | None = ..., indent: int = ..., sort_keys: bool = ...) -> None: ...
-
-# ---------------------------------------------------------------------------
-# Strategy dispatch
-# ---------------------------------------------------------------------------
-
-class DetectionStrategy:
-    kind: str
-    chess: ChessConfig
-    def __init__(self) -> None: ...
-    @classmethod
-    def from_chess(cls, strategy: ChessConfig) -> "DetectionStrategy": ...
-    def to_dict(self) -> dict[str, Any]: ...
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "DetectionStrategy": ...
-    def to_json(self, *, indent: int | None = ..., sort_keys: bool = ...) -> str: ...
-    @classmethod
-    def from_json(cls, text: str) -> "DetectionStrategy": ...
-    def pretty(self, *, indent: int = ..., sort_keys: bool = ...) -> str: ...
-    def print(self, *, file: TextIO | None = ..., indent: int = ..., sort_keys: bool = ...) -> None: ...
-
-# ---------------------------------------------------------------------------
-# Top-level detector config
-# ---------------------------------------------------------------------------
+    def __hash__(self) -> int: ...
 
 class DetectorConfig:
-    strategy: DetectionStrategy
+    """What to detect, and how. Start from a preset and change the fields your
+    images need, by assignment or with a ``with_*`` method, which returns a
+    changed copy.
+
+    See https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-which-config-do-i-need"""
+
     threshold: float
-    @property
-    @deprecated("3.0 fixes nms_radius and min_cluster_size at 2: where another value finds more corners on real images, it adds false ones, or another preset finds more")
-    def detection(self) -> DetectionParams: ...
-    @detection.setter
-    @deprecated("3.0 fixes nms_radius and min_cluster_size at 2: where another value finds more corners on real images, it adds false ones, or another preset finds more")
-    def detection(self, value: DetectionParams) -> None: ...
-    multiscale: MultiscaleConfig
-    upscale: UpscaleConfig
-    orientation_method: Optional[OrientationMethod]
-    @property
-    @deprecated("3.0 fixes it at 3 px: where another value finds more corners on real images, it adds false ones, or another preset finds more")
-    def merge_radius(self) -> float: ...
-    @merge_radius.setter
-    @deprecated("3.0 fixes it at 3 px: where another value finds more corners on real images, it adds false ones, or another preset finds more")
-    def merge_radius(self, value: float) -> None: ...
-    refiner: Optional[ImageRefiner]
-    def __init__(self) -> None:
-        """The default configuration, :meth:`balanced`."""
+    """A corner needs a response above it. Lower it to get fainter corners, raise
+    it to get fewer false ones."""
+    scale: SearchScale
+    refiner: SaddlePoint | None
+    """Places each corner on the image. ``None`` keeps it at the center of mass of
+    the detector's response."""
+    orientation: OrientationMethod | None
+    """``None`` skips the fit of the axes, the largest cost per corner."""
+
+    def __init__(
+        self,
+        *,
+        threshold: float = ...,
+        scale: SearchScale = ...,
+        refiner: SaddlePoint | None = ...,
+        orientation: OrientationMethod | None = ...,
+    ) -> None:
+        """An argument left out has its value in :meth:`balanced`; ``None`` is
+        none."""
         ...
     @classmethod
-    def fast(cls) -> "DetectorConfig":
-        """ChESS seeded at half resolution: the fastest level on large
-        images, for chessboard squares of 14 px and more, ChArUco squares of
-        80 px and more. See
-        https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-which-config-do-i-need"""
+    def fast(cls) -> DetectorConfig:
+        """Search at half resolution: the fastest level on large images, for
+        chessboard squares of 14 px and more, ChArUco squares of 80 px and
+        more."""
         ...
     @classmethod
-    def balanced(cls) -> "DetectorConfig":
-        """ChESS at full resolution: the default level, for chessboard squares
-        of 7 px and more, PuzzleBoard squares of 20 px and more, ChArUco
-        squares of 40 px and more."""
+    def balanced(cls) -> DetectorConfig:
+        """Search at full resolution: the default level, for chessboard squares of
+        7 px and more, PuzzleBoard squares of 20 px and more, ChArUco squares of
+        40 px and more."""
         ...
     @classmethod
-    def thorough(cls) -> "DetectorConfig":
-        """ChESS at double resolution: the slowest level, for chessboard
-        squares of 5 px and more, ChArUco squares of 20 px and more. It finds
-        smaller squares; its positions are better only beside markers and
-        dots, and on small squares."""
+    def thorough(cls) -> DetectorConfig:
+        """Search at double resolution: the slowest level, for chessboard squares
+        of 5 px and more, ChArUco squares of 20 px and more. It finds smaller
+        squares; its positions are better only beside markers and dots, and on
+        small squares."""
         ...
-    @classmethod
-    def chess(cls) -> "DetectorConfig":
-        """The ChESS detector alone: single-scale, with no image refiner."""
-        ...
-    def with_threshold(self, threshold: float) -> "DetectorConfig": ...
-    def with_multiscale(self, multiscale: MultiscaleConfig) -> "DetectorConfig": ...
-    def with_upscale(self, upscale: UpscaleConfig) -> "DetectorConfig": ...
-    def with_orientation_method(self, method: OrientationMethod) -> "DetectorConfig": ...
-    def without_orientation(self) -> "DetectorConfig": ...
-    @deprecated("3.0 fixes it at 3 px: where another value finds more corners on real images, it adds false ones, or another preset finds more")
-    def with_merge_radius(self, radius: float) -> "DetectorConfig": ...
-    def with_refiner(self, refiner: ImageRefiner) -> "DetectorConfig": ...
-    def without_refiner(self) -> "DetectorConfig": ...
-    def with_chess(self, **kwargs: Any) -> "DetectorConfig":
-        """Change ``on_refiner_reject``. The other two arguments, ``ring`` and
-        ``center_of_mass``, are deprecated and raise a ``DeprecationWarning``."""
-        ...
-    @deprecated("3.0 fixes nms_radius and min_cluster_size at 2: where another value finds more corners on real images, it adds false ones, or another preset finds more")
-    def with_detection(self, **kwargs: Any) -> "DetectorConfig": ...
+    def with_threshold(self, threshold: float) -> DetectorConfig: ...
+    def with_scale(self, scale: SearchScale) -> DetectorConfig: ...
+    def with_refiner(self, refiner: SaddlePoint) -> DetectorConfig: ...
+    def without_refiner(self) -> DetectorConfig: ...
+    def with_orientation(self, method: OrientationMethod) -> DetectorConfig: ...
+    def without_orientation(self) -> DetectorConfig: ...
     def to_dict(self) -> dict[str, Any]: ...
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "DetectorConfig": ...
+    def from_dict(cls, data: dict[str, Any]) -> DetectorConfig:
+        """Raises :class:`ConfigError` for an unknown key or value. A missing key
+        has its value in :meth:`balanced`."""
+        ...
     def to_json(self, *, indent: int | None = ..., sort_keys: bool = ...) -> str: ...
     @classmethod
-    def from_json(cls, text: str) -> "DetectorConfig": ...
+    def from_json(cls, text: str) -> DetectorConfig: ...
     @classmethod
-    def from_json_file(
-        cls, path: Union[str, PathLike[str]]
-    ) -> "DetectorConfig": ...
-    def pretty(self, *, indent: int = ..., sort_keys: bool = ...) -> str: ...
-    def print(self, *, file: TextIO | None = ..., indent: int = ..., sort_keys: bool = ...) -> None: ...
+    def from_json_file(cls, path: str | PathLike[str]) -> DetectorConfig: ...
+    def __eq__(self, other: object) -> bool: ...
 
 # ---------------------------------------------------------------------------
 # Detections
@@ -389,6 +196,7 @@ class Detector:
         """The response map the detector searches in ``image``, at
         the resolution the config searches."""
         ...
+
 # ---------------------------------------------------------------------------
 # Diagnostics
 # ---------------------------------------------------------------------------
@@ -401,20 +209,20 @@ class DetectionReport:
 
     @property
     def search(self) -> SearchReport:
-        """The search of the whole image. With a pyramid it runs on the
-        smallest level, and what it finds only says where ``window_search``
-        looks."""
+        """The search of the whole image. At ``SearchScale.HALF`` it runs
+        on the half-resolution copy, and what it finds only says where
+        ``window_search`` looks."""
         ...
     @property
     def window_search(self) -> SearchReport | None:
         """The search at full resolution, in a window around each corner that
-        ``search`` found. ``None`` without a pyramid, when the image is too
-        small for one, and when ``search`` found nothing. Neighbouring windows
+        ``search`` found. ``None`` at the other scales, when the image is too
+        small, and when ``search`` found nothing. Neighbouring windows
         overlap, so it may count a corner more than once."""
         ...
     @property
     def merged_duplicates(self) -> int:
-        """Corners dropped because a stronger one lies within ``merge_radius``."""
+        """Corners dropped because a stronger one lies within 3 px."""
         ...
     @property
     def corners(self) -> int:
@@ -437,8 +245,7 @@ class SearchReport:
         ...
     @property
     def scale(self) -> float:
-        """Pixels of the searched map per input pixel: below 1 with a pyramid,
-        above 1 with ``upscale``."""
+        """Pixels of the searched map per input pixel."""
         ...
     @property
     def strongest_response(self) -> float:
@@ -457,8 +264,7 @@ class SearchReport:
         ...
     @property
     def removed_isolated(self) -> int:
-        """Candidates dropped because fewer than ``detection.min_cluster_size``
-        neighbours have a positive response."""
+        """Candidates dropped because fewer than 2 neighbours have a positive response."""
         ...
     @property
     def removed_by_refiner(self) -> int:

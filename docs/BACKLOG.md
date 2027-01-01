@@ -13,13 +13,13 @@ Open tasks. [`ROADMAP.md`](ROADMAP.md) says which of them are next.
 | ID | Pri | Problem | Done when |
 |---|---|---|---|
 | UQ-50 | P3 | SaddlePoint rejects strongly overexposed corners. On a rendered corner (blur σ 1) whose bright squares are at 1.5× full scale, `balanced` finds it at 11 of 18 rotations and center of mass at 18; at 1.8×, 3 and 10. | Clipped pixels are treated as missing in the refiner, or the book says to lower the exposure. |
-| UQ-14 | P3 | On 5 px squares without blur, center of mass can return the whole-pixel peak as an accepted corner, because one pixel holds all the positive response. Rare: `min_cluster_size` rejects most of them. | Such a corner is rejected, or the refiner's docs state the limit. |
+| UQ-14 | P3 | On 5 px squares without blur, center of mass can return the whole-pixel peak as an accepted corner, because one pixel holds all the positive response. Rare: the minimum of two positive neighbours rejects most of them. | Such a corner is rejected, or the refiner's docs state the limit. |
 
 ## Detection
 
 | ID | Pri | Problem | Done when |
 |---|---|---|---|
-| ALGO-05 | P3 | With a pyramid, corners within about 14 px of the border at ½ and 28 px at ¼ are not seeded. Searching strips along the border at full resolution would gain `fast()` 0.6–2.9 points of recall on real images (a private measurement, not in the [report](reference/real-benchmark.md)). | They are found, at no measurable cost for the frame. |
+| ALGO-05 | P3 | At the scale `Half`, corners within about 14 px of the border are not seeded. Searching strips along the border at full resolution would gain `fast()` 0.6–2.9 points of recall on real images (a private measurement, not in the [report](reference/real-benchmark.md)). | They are found, at no measurable cost for the frame. |
 
 ## API and bindings
 
@@ -27,7 +27,6 @@ Open tasks. [`ROADMAP.md`](ROADMAP.md) says which of them are next.
 |---|---|---|---|
 | API-15 | P2 | Images with a row stride are copied first: by the caller in Rust and Python, which rejects a sliced array, and by the detector handle in C, which copies all rows even for a small ROI (1920×1080, ROI of 100 px: 56 instead of 24 µs). | The facade and the bindings accept a stride without a copy. |
 | CPP-09 | P3 | The detection report and the searched response map (`diagnostics` in Rust) are not in C. | `cc_detection_report` and its C++ wrapper return the counts, or C users do not need them. |
-| API-17 | P2 | 3.0: remove [the settings that become constants](DECISIONS.md#settings-that-never-win-become-constants-in-30) from the config, core, every binding, the CLI and the schema: `ring` with `ChessRing`, `nms_radius`, `min_cluster_size`, `merge_radius`, the pyramid's `levels`, `min_size` and `refinement_radius`, the saddle point's limits, and `center_of_mass.radius`. Everything else deprecated in 2.x is gone. | Removed, with a migration note. |
 | CPP-05 | P3 | The vcpkg port packages 1.1.0 and was never installed ([port](releasing.md#vcpkg-port)). | Installed on three systems with both linkages at the current version. |
 | PY-01 | P3 | Python has no batch call. `Detector` already keeps its buffers between frames. | A batch call beats a Python loop by a useful margin, or the row is dropped. |
 | UQ-31 | P3 | WASM `rgba_to_gray` truncates; some gray levels are one too low. | It rounds, and the changelog says that `detectRgba` output changes. |

@@ -8,8 +8,8 @@
 //! lives in the sibling `ring_fit` and `disk_fit` submodules;
 //! this file is a sampling and assembly shim.
 
-use super::{disk_fit, ring_fit_for_image, OrientationMethod};
-use crate::detect::chess::ring::ring_offsets;
+use super::{disk_fit, ring_fit, OrientationMethod};
+use crate::detect::chess::ring::RING;
 use crate::detect::{AxisEstimate, Corner, CornerDescriptor};
 use crate::imageview::ImageView;
 #[cfg(feature = "rayon")]
@@ -50,7 +50,6 @@ pub fn describe_corners(
     img: &[u8],
     w: usize,
     h: usize,
-    radius: u32,
     corners: Vec<Corner>,
     method: Option<OrientationMethod>,
 ) -> Vec<CornerDescriptor> {
@@ -74,8 +73,7 @@ pub fn describe_corners(
         }
     };
 
-    let ring = ring_offsets(radius);
-    let ring_phi = ring_angles(ring);
+    let ring_phi = ring_angles();
     // Bundle the source buffer into a zero-origin view so the per-corner
     // fit takes one argument instead of an `(img, w, h)` triple. Field
     // access (not `ImageView::sample_*`) keeps the downstream sampling
@@ -90,8 +88,8 @@ pub fn describe_corners(
     let describe = |c: Corner| -> CornerDescriptor {
         let fit = match method {
             OrientationMethod::RingFit => {
-                let samples = sample_ring(view.data, view.width, view.height, c.x, c.y, ring);
-                ring_fit_for_image(view, c.x, c.y, radius, &samples, &ring_phi)
+                let samples = sample_ring(view.data, view.width, view.height, c.x, c.y);
+                ring_fit::fit_ring(&samples, &ring_phi)
             }
             OrientationMethod::DiskFit => disk_fit::fit(view, c.x, c.y),
         };
@@ -123,31 +121,15 @@ pub fn describe_corners(
 }
 
 /// Sample the 16-point ChESS ring around `(x, y)` using bilinear interpolation.
-pub(crate) fn sample_ring(
-    img: &[u8],
-    w: usize,
-    h: usize,
-    x: f32,
-    y: f32,
-    ring: &[(i32, i32); 16],
-) -> [f32; 16] {
-    let mut samples = [0.0f32; 16];
-    for (i, &(dx, dy)) in ring.iter().enumerate() {
-        let sx = x + dx as f32;
-        let sy = y + dy as f32;
-        samples[i] = sample_bilinear(img, w, h, sx, sy);
-    }
-    samples
+pub(crate) fn sample_ring(img: &[u8], w: usize, h: usize, x: f32, y: f32) -> [f32; 16] {
+    RING.map(|(dx, dy)| sample_bilinear(img, w, h, x + dx as f32, y + dy as f32))
 }
 
 /// Angles of each ring sample in image coordinates, via `atan2(dy, dx)`.
-#[inline]
-pub(crate) fn ring_angles(ring: &[(i32, i32); 16]) -> [f32; 16] {
-    let mut out = [0.0f32; 16];
-    for (i, &(dx, dy)) in ring.iter().enumerate() {
-        out[i] = (dy as f32).atan2(dx as f32);
-    }
-    out
+pub(crate) fn ring_angles() -> [f32; 16] {
+    // Hidden from the optimizer, which would compute the angles itself and
+    // round one of them otherwise than `atan2` does in an unoptimized build.
+    std::hint::black_box(RING).map(|(dx, dy)| (dy as f32).atan2(dx as f32))
 }
 
 fn sample_bilinear(img: &[u8], w: usize, h: usize, x: f32, y: f32) -> f32 {
@@ -197,8 +179,7 @@ mod tests {
     }
 
     fn synthetic_ring(mu: f32, amp: f32, theta1: f32, theta2: f32) -> ([f32; 16], [f32; 16]) {
-        let ring = ring_offsets(5);
-        let phi = ring_angles(ring);
+        let phi = ring_angles();
         let mut samples = [0.0f32; 16];
         for i in 0..16 {
             samples[i] = eval_model(phi[i], mu, amp, theta1, theta2);
@@ -271,8 +252,7 @@ mod tests {
 
     #[test]
     fn fit_flat_ring_returns_degenerate() {
-        let ring = ring_offsets(5);
-        let phi = ring_angles(ring);
+        let phi = ring_angles();
         let samples = [77.0f32; 16];
         let fit = fit_two_axes(&samples, &phi);
         assert_eq!(fit.amp, 0.0);

@@ -61,11 +61,10 @@ fn describe_corners_none_skips_orientation_keeps_positions() {
         &img,
         w,
         h,
-        5,
         corners.clone(),
         Some(OrientationMethod::RingFit),
     );
-    let skipped = describe_corners(&img, w, h, 5, corners.clone(), None);
+    let skipped = describe_corners(&img, w, h, corners.clone(), None);
 
     assert_eq!(oriented.len(), corners.len());
     assert_eq!(skipped.len(), corners.len());
@@ -112,7 +111,7 @@ fn fit_axes_at_point_applies_view_origin() {
 
     for method in [OrientationMethod::RingFit, OrientationMethod::DiskFit] {
         let plain = ImageView::from_u8_slice(w, h, &img).unwrap();
-        let base = fit_axes_at_point(plain, cx, cy, 5, method);
+        let base = fit_axes_at_point(plain, cx, cy, method);
 
         // Same backing pixels, non-zero origin: external coordinates are
         // shifted by the origin and must land on the same samples.
@@ -121,7 +120,6 @@ fn fit_axes_at_point_applies_view_origin() {
             shifted,
             cx - origin[0] as f32,
             cy - origin[1] as f32,
-            5,
             method,
         );
 

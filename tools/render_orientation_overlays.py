@@ -60,7 +60,7 @@ def synthetic_corner(
 def detect(patch: np.ndarray, method) -> np.ndarray | None:
     """Return ``[x, y, axis0, axis1]`` of the corner closest to the patch
     center (axes in radians), or None."""
-    detector = cc.Detector(cc.DetectorConfig.balanced().with_orientation_method(method))
+    detector = cc.Detector(cc.DetectorConfig.balanced().with_orientation(method))
     corners = detector.detect(np.ascontiguousarray(patch))
     if len(corners) == 0:
         return None

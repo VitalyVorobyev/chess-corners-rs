@@ -33,8 +33,8 @@ use chess_corners_core::Corner;
 /// Storage for a dense detector response map (one score per pixel).
 pub use chess_corners_core::ResponseMap;
 
-/// Compute the dense ChESS response of an image with explicit parameters. For
-/// the map a [`Detector`] searches, use [`DetectorDiagnostics::response_map_u8`].
+/// Compute the dense ChESS response of an image at its own resolution. For the
+/// map a [`Detector`] searches, use [`DetectorDiagnostics::response_map_u8`].
 pub use chess_corners_core::chess_response_u8;
 
 use crate::error::ChessError;
@@ -54,17 +54,18 @@ use crate::Detector;
 #[derive(Clone, Debug, Default, PartialEq)]
 #[non_exhaustive]
 pub struct DetectionReport {
-    /// The search of the whole image. With a pyramid it runs on the smallest
-    /// level, and what it finds only says where
+    /// The search of the whole image. With
+    /// [`SearchScale::Half`](crate::SearchScale::Half) it runs on the
+    /// half-resolution copy, and what it finds only says where
     /// [`window_search`](Self::window_search) looks.
     pub search: SearchReport,
     /// The search at full resolution, in a window around each corner that
-    /// [`search`](Self::search) found. `None` without a pyramid, when the
-    /// image is too small for one, and when `search` found nothing.
+    /// [`search`](Self::search) found. `None` at the other scales, when the
+    /// image is too small for a half-resolution copy, and when `search` found
+    /// nothing.
     /// Neighbouring windows overlap, so it may count a corner more than once.
     pub window_search: Option<SearchReport>,
-    /// Corners dropped because a stronger one lies within
-    /// [`merge_radius`](crate::DetectorConfig::merge_radius).
+    /// Corners dropped because a stronger one lies within 3 input pixels.
     pub merged_duplicates: usize,
     /// Corners the detector returns.
     pub corners: usize,
@@ -79,8 +80,8 @@ pub struct SearchReport {
     pub width: usize,
     /// Height of the searched response map, in pixels.
     pub height: usize,
-    /// Pixels of the searched map per input pixel: below 1 with a pyramid,
-    /// above 1 with [`upscale`](crate::DetectorConfig::upscale).
+    /// Pixels of the searched map per input pixel; see
+    /// [`DetectorConfig::scale`](crate::DetectorConfig::scale).
     pub scale: f32,
     /// The strongest response anywhere in the map. When it is above the
     /// threshold without any candidate, it lies too close to the image border.
@@ -90,9 +91,8 @@ pub struct SearchReport {
     pub threshold: f32,
     /// Local maxima of the response above the threshold.
     pub candidates: usize,
-    /// Candidates dropped because fewer than
-    /// [`min_cluster_size`](crate::DetectionParams::min_cluster_size)
-    /// neighbours have a positive response.
+    /// Candidates dropped because fewer than two of the 24 pixels around them
+    /// have a positive response.
     pub removed_isolated: usize,
     /// Candidates dropped because the refiner found no corner there.
     /// `thorough()` keeps them at their center of mass
@@ -103,7 +103,7 @@ pub struct SearchReport {
     /// How many of [`found`](Self::found) the image refiner did not place,
     /// because it rejected them or did not converge. They keep a less accurate
     /// position: the center of mass
-    /// ([`OnRefinerReject::KeepCenterOfMass`](crate::OnRefinerReject)) or the
+    /// ([`OnReject::KeepCenterOfMass`](crate::OnReject::KeepCenterOfMass)) or the
     /// refiner's first fit.
     pub at_fallback_position: usize,
 }
@@ -180,8 +180,8 @@ impl fmt::Display for DetectionReport {
 /// The response map a detector searches as a whole, and where its pixels lie
 /// on the input image.
 ///
-/// With a pyramid it is the response of the smallest level, with
-/// [`upscale`](crate::DetectorConfig::upscale) that of the enlarged image.
+/// It is the response of the half-resolution or the enlarged copy when
+/// [`DetectorConfig::scale`](crate::DetectorConfig::scale) asks for one.
 /// [`DetectionReport::search`] describes the search of this map.
 #[derive(Clone, Debug)]
 #[non_exhaustive]

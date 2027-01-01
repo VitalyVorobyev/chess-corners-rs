@@ -3,7 +3,8 @@
 What the presets and settings do on photographs of calibration targets, and which settings earned their place. Synthetic
 boards have exact corners but no glare, defocus or clutter; here the corners are real, and their positions had to be
 measured first. The images are private, so there are aggregates only. The tool,
-[`tools/corner_bench`](../../tools/corner_bench/README.md), runs on any images.
+[`tools/corner_bench`](../../tools/corner_bench/README.md), runs on any images. Settings have their names of 2.4;
+[book Part XIII](../../book/src/part-13-migrating-to-3.0.md#133-the-configuration) has the new ones.
 
 ## How it was measured
 

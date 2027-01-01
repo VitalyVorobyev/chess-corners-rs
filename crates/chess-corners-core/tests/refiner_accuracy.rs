@@ -12,7 +12,7 @@
 //! ```
 
 use chess_corners_core::{
-    CornerRefiner, ImageView, RefineContext, RefineStatus, SaddlePointConfig, SaddlePointRefiner,
+    CornerRefiner, ImageView, RefineContext, RefineStatus, SaddlePointRefiner,
 };
 use chess_corners_testutil::aa_chessboard;
 
@@ -68,7 +68,7 @@ fn clean_subpixel_sweep_mean_accuracy() {
     const CENTER: f32 = 17.0;
     const N: usize = 8;
 
-    let mut saddle = SaddlePointRefiner::new(SaddlePointConfig::default());
+    let mut saddle = SaddlePointRefiner::new(2);
 
     let mut s_saddle = Stats::default();
 

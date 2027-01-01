@@ -1,179 +1,40 @@
-//! Optional pre-pipeline image upscaling.
+//! The enlarged copy of the input that [`SearchScale::Double`] and above
+//! search.
 //!
-//! Low-resolution inputs — typical of small ChArUco crops — leave
-//! target corners inside the ChESS ring margin (5 px for the canonical
-//! detector), where the response is zeroed out and corners are lost.
-//! This module adds a first-class integer upscaling stage that runs
-//! ahead of the pyramid. The detector maps every corner to input-image
-//! pixel coordinates before the image refiner runs, so callers do not need
-//! to be aware of the stage.
+//! A corner of a small square has no room for the detector's sampling ring of
+//! radius 5 px; on an enlarged copy it has.
 //!
-//! Supported factors: 2, 3, 4 (bilinear only).
+//! [`SearchScale::Double`]: crate::SearchScale::Double
 
 use chess_corners_core::ImageView;
-use serde::{Deserialize, Serialize};
 
-/// Optional pre-pipeline integer-factor upscaling.
-///
-/// JSON shape mirrors the other enum-with-payload knobs
-/// (`MultiscaleConfig`):
-///
-/// - `"disabled"` — no upscaling (default).
-/// - `{ "fixed": 2 }` — upscale by an integer factor before detection.
-///   Allowed factors: `{2, 3, 4}`. Output corner coordinates are
-///   rescaled back to the original input-pixel frame by the facade.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
-#[serde(rename_all = "snake_case")]
-#[non_exhaustive]
-pub enum UpscaleConfig {
-    /// Do not upscale.
-    #[default]
-    Disabled,
-    /// Upscale by a fixed integer factor (unitless; allowed: 2, 3, 4).
-    Fixed(#[cfg_attr(feature = "schemars", schemars(range(min = 2, max = 4)))] u32),
-}
+use crate::ChessError;
 
-impl UpscaleConfig {
-    /// Construct a disabled configuration (no upscaling).
-    pub fn disabled() -> Self {
-        Self::Disabled
-    }
-
-    /// Construct a fixed-factor configuration. Does not validate;
-    /// callers should run [`Self::validate`] before constructing a
-    /// [`crate::Detector`] (the constructor does this automatically).
-    pub fn fixed(factor: u32) -> Self {
-        Self::Fixed(factor)
-    }
-
-    /// Return the effective integer factor, or 1 when disabled.
-    #[inline]
-    pub fn effective_factor(&self) -> u32 {
-        match *self {
-            Self::Disabled => 1,
-            Self::Fixed(k) => k,
-        }
-    }
-
-    /// Validate that the configuration is well-formed.
-    pub fn validate(&self) -> Result<(), UpscaleError> {
-        match *self {
-            Self::Disabled => Ok(()),
-            Self::Fixed(2..=4) => Ok(()),
-            Self::Fixed(k) => Err(UpscaleError::InvalidFactor(k)),
-        }
-    }
-}
-
-/// Errors returned by upscaling setup or execution.
-#[derive(Debug, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum UpscaleError {
-    /// The requested factor is not in the supported set {2, 3, 4}.
-    InvalidFactor(u32),
-    /// Upscaled dimensions would overflow `usize`.
-    DimensionOverflow {
-        /// Source `(width, height)` in pixels.
-        src: (usize, usize),
-        /// Requested integer upscale factor.
-        factor: u32,
-    },
-    /// The image buffer length does not match the declared `src_w * src_h`.
-    DimensionMismatch {
-        /// Actual buffer length.
-        actual: usize,
-        /// Expected length (`src_w * src_h`).
-        expected: usize,
-    },
-}
-
-impl core::fmt::Display for UpscaleError {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            Self::InvalidFactor(k) => {
-                write!(f, "upscale factor {k} not supported (expected 2, 3, or 4)")
-            }
-            Self::DimensionOverflow { src, factor } => write!(
-                f,
-                "upscaled dimensions overflow: {}x{} * {} exceeds usize",
-                src.0, src.1, factor
-            ),
-            Self::DimensionMismatch { actual, expected } => write!(
-                f,
-                "image buffer length mismatch: expected {expected} bytes (src_w*src_h), got {actual}"
-            ),
-        }
-    }
-}
-
-impl std::error::Error for UpscaleError {}
-
-/// Reusable output buffer of the upscaling stage.
-///
-/// Reuses its allocation across frames. The buffer grows on demand
-/// when dimensions change; it never shrinks, matching the
-/// `box-image-pyramid` buffer strategy.
-#[derive(Debug, Default, Clone)]
-pub(crate) struct UpscaledImage {
-    buf: Vec<u8>,
-    w: usize,
-    h: usize,
-}
-
-impl UpscaledImage {
-    fn ensure(&mut self, w: usize, h: usize) {
-        self.w = w;
-        self.h = h;
-        let needed = w.saturating_mul(h);
-        if self.buf.len() < needed {
-            self.buf.resize(needed, 0);
-        }
-    }
-}
-
-/// Bilinear upscaling by an integer factor into the provided buffer.
+/// Bilinear upscaling by an integer factor into `buffer`, which
+/// grows on demand and keeps its allocation.
 ///
 /// Uses the half-pixel-center convention (consistent with OpenCV's
 /// `INTER_LINEAR` and `box-image-pyramid`'s downsampler).
 pub(crate) fn upscale_bilinear<'a>(
-    src: &[u8],
-    src_w: usize,
-    src_h: usize,
+    src: ImageView<'_>,
     factor: u32,
-    buffers: &'a mut UpscaledImage,
-) -> Result<ImageView<'a>, UpscaleError> {
-    if !matches!(factor, 2..=4) {
-        return Err(UpscaleError::InvalidFactor(factor));
-    }
+    buffer: &'a mut Vec<u8>,
+) -> Result<ImageView<'a>, ChessError> {
+    let (src_w, src_h, src) = (src.width(), src.height(), src.data());
     let k = factor as usize;
-    let dst_w = src_w
-        .checked_mul(k)
-        .ok_or(UpscaleError::DimensionOverflow {
-            src: (src_w, src_h),
-            factor,
-        })?;
-    let dst_h = src_h
-        .checked_mul(k)
-        .ok_or(UpscaleError::DimensionOverflow {
-            src: (src_w, src_h),
-            factor,
-        })?;
-
-    let expected = src_w * src_h;
-    if src.len() != expected {
-        return Err(UpscaleError::DimensionMismatch {
-            actual: src.len(),
-            expected,
+    let pixels = src.len().checked_mul(k * k);
+    if pixels.is_none_or(|n| n > isize::MAX as usize) {
+        return Err(ChessError::ImageTooLarge {
+            width: src_w,
+            height: src_h,
+            upscale: factor,
         });
     }
-    buffers.ensure(dst_w, dst_h);
+    let (dst_w, dst_h) = (src_w * k, src_h * k);
+    buffer.resize(dst_w * dst_h, 0);
 
-    if src_w == 0 || src_h == 0 {
-        return Ok(
-            ImageView::from_u8_slice(dst_w, dst_h, &buffers.buf[..dst_w * dst_h])
-                .expect("dims match"),
-        );
+    if src.is_empty() {
+        return Ok(ImageView::from_u8_slice(dst_w, dst_h, &[]).expect("dims match"));
     }
 
     let inv_k = 1.0f32 / factor as f32;
@@ -213,143 +74,53 @@ pub(crate) fn upscale_bilinear<'a>(
             let v = top + (bot - top) * wy;
             // Round-half-away-from-zero then clamp to u8.
             let rounded = v + 0.5;
-            buffers.buf[dst_row + x_out] = rounded.clamp(0.0, 255.0) as u8;
+            buffer[dst_row + x_out] = rounded.clamp(0.0, 255.0) as u8;
         }
     }
 
-    let slice = &buffers.buf[..dst_w * dst_h];
-    Ok(ImageView::from_u8_slice(dst_w, dst_h, slice).expect("dims match"))
+    Ok(ImageView::from_u8_slice(dst_w, dst_h, buffer).expect("dims match"))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn config_default_is_disabled() {
-        let cfg = UpscaleConfig::default();
-        assert_eq!(cfg, UpscaleConfig::Disabled);
-        assert_eq!(cfg.effective_factor(), 1);
-        assert!(cfg.validate().is_ok());
+    fn upscale(src: &[u8], w: usize, h: usize, factor: u32) -> (usize, usize, Vec<u8>) {
+        let mut buffer = Vec::new();
+        let src = ImageView::from_u8_slice(w, h, src).unwrap();
+        let view = upscale_bilinear(src, factor, &mut buffer).unwrap();
+        (view.width(), view.height(), view.data().to_vec())
     }
 
     #[test]
-    fn config_rejects_invalid_factors() {
-        for bad in [0u32, 1, 5, 8] {
-            let cfg = UpscaleConfig::fixed(bad);
-            assert_eq!(cfg.validate(), Err(UpscaleError::InvalidFactor(bad)));
+    fn a_uniform_image_stays_uniform() {
+        for (w, h) in [(8, 6), (1, 1), (0, 3)] {
+            for factor in 2..=4 {
+                let k = factor as usize;
+                let expected = (w * k, h * k, vec![42; w * h * k * k]);
+                assert_eq!(upscale(&vec![42; w * h], w, h, factor), expected);
+            }
         }
     }
 
     #[test]
-    fn config_accepts_valid_factors() {
-        for good in [2u32, 3, 4] {
-            let cfg = UpscaleConfig::fixed(good);
-            assert!(cfg.validate().is_ok());
-            assert_eq!(cfg.effective_factor(), good);
+    fn a_gradient_stays_monotonic() {
+        let src: Vec<u8> = (0..3).flat_map(|_| (0..8).map(|i| i * 10)).collect();
+        let (w, _, out) = upscale(&src, 8, 3, 2);
+        for row in out.chunks(w) {
+            assert!(row.is_sorted(), "{row:?}");
         }
     }
 
     #[test]
-    fn disabled_round_trips_through_serde() {
-        let cfg = UpscaleConfig::Disabled;
-        let json = serde_json::to_string(&cfg).expect("serialize disabled");
-        assert!(json.contains("disabled"));
-        let decoded: UpscaleConfig = serde_json::from_str(&json).expect("deserialize disabled");
-        assert_eq!(decoded, cfg);
-    }
-
-    #[test]
-    fn fixed_round_trips_through_serde() {
-        let cfg = UpscaleConfig::Fixed(3);
-        let json = serde_json::to_string(&cfg).expect("serialize fixed");
-        assert!(json.contains("fixed"));
-        let decoded: UpscaleConfig = serde_json::from_str(&json).expect("deserialize fixed");
-        assert_eq!(decoded, cfg);
-    }
-
-    #[test]
-    fn upscale_bilinear_reports_dimension_mismatch() {
-        let src = vec![0u8; 10]; // not 4*4
-        let mut buffers = UpscaledImage::default();
-        let err = upscale_bilinear(&src, 4, 4, 2, &mut buffers).unwrap_err();
-        assert_eq!(
-            err,
-            UpscaleError::DimensionMismatch {
-                expected: 16,
-                actual: 10,
-            }
-        );
-    }
-
-    #[test]
-    fn upscale_factor_2_uniform_image_is_uniform() {
-        let src = vec![42u8; 8 * 6];
-        let mut buffers = UpscaledImage::default();
-        let view = upscale_bilinear(&src, 8, 6, 2, &mut buffers).unwrap();
-        assert_eq!(view.width(), 16);
-        assert_eq!(view.height(), 12);
-        assert!(view.data().iter().all(|&v| v == 42));
-    }
-
-    #[test]
-    fn upscale_factor_2_of_1x1_fills_buffer() {
-        let src = [77u8];
-        let mut buffers = UpscaledImage::default();
-        let view = upscale_bilinear(&src, 1, 1, 2, &mut buffers).unwrap();
-        assert_eq!(view.width(), 2);
-        assert_eq!(view.height(), 2);
-        assert!(view.data().iter().all(|&v| v == 77));
-    }
-
-    #[test]
-    fn upscale_preserves_linear_gradient_factor_2() {
-        // Horizontal ramp: src[i] = i * 10 for i in 0..8.
-        let src: Vec<u8> = (0..8).map(|i| i * 10).collect();
-        let src = {
-            let mut row = Vec::with_capacity(8 * 3);
-            for _ in 0..3 {
-                row.extend_from_slice(&src);
-            }
-            row
+    fn the_buffer_is_reused_across_calls() {
+        let mut buffer = Vec::new();
+        let mut address = |value: u8| {
+            let src = [value; 16];
+            let src = ImageView::from_u8_slice(4, 4, &src).unwrap();
+            let view = upscale_bilinear(src, 2, &mut buffer).unwrap();
+            view.data().as_ptr()
         };
-        let mut buffers = UpscaledImage::default();
-        let view = upscale_bilinear(&src, 8, 3, 2, &mut buffers).unwrap();
-        // The upscaled image should stay monotonic along each row.
-        for r in 0..view.height() {
-            let row = &view.data()[r * view.width()..(r + 1) * view.width()];
-            for w in row.windows(2) {
-                assert!(w[1] >= w[0].saturating_sub(1), "non-monotonic row: {row:?}");
-            }
-        }
-    }
-
-    #[test]
-    fn upscale_factor_3_doubles_dimensions_correctly() {
-        let src = vec![128u8; 5 * 4];
-        let mut buffers = UpscaledImage::default();
-        let view = upscale_bilinear(&src, 5, 4, 3, &mut buffers).unwrap();
-        assert_eq!(view.width(), 15);
-        assert_eq!(view.height(), 12);
-        assert_eq!(view.data().len(), 180);
-    }
-
-    #[test]
-    fn buffers_are_reused_across_calls() {
-        let src1 = vec![10u8; 4 * 4];
-        let src2 = vec![200u8; 4 * 4];
-        let mut buffers = UpscaledImage::default();
-        let _ = upscale_bilinear(&src1, 4, 4, 2, &mut buffers).unwrap();
-        let cap1 = buffers.buf.capacity();
-        let _ = upscale_bilinear(&src2, 4, 4, 2, &mut buffers).unwrap();
-        assert_eq!(buffers.buf.capacity(), cap1, "buffer should be reused");
-    }
-
-    #[test]
-    fn rejects_invalid_factor_at_runtime() {
-        let src = vec![0u8; 4];
-        let mut buffers = UpscaledImage::default();
-        let err = upscale_bilinear(&src, 2, 2, 5, &mut buffers).unwrap_err();
-        assert_eq!(err, UpscaleError::InvalidFactor(5));
+        assert_eq!(address(10), address(200));
     }
 }

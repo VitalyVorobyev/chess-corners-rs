@@ -9,8 +9,8 @@
 //! is reported in seeds/second.
 
 use chess_corners_core::{
-    chess_response_u8, detect_corners_from_response, CenterOfMassRefiner, ChessParams,
-    CornerRefiner, ImageView, RefineContext, Refiner, RefinerKind, ResponseMap, SaddlePointConfig,
+    chess_response_u8, detect_corners_from_response, CenterOfMassRefiner, CornerRefiner, ImageView,
+    RefineContext, Refiner, ResponseMap, SaddlePointRefiner,
 };
 use chess_corners_testutil::aa_chessboard;
 use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion, Throughput};
@@ -32,10 +32,9 @@ fn build_scene(side: usize, cell: usize) -> Scene {
         30,
         230,
     );
-    let params = ChessParams::default();
-    let resp = chess_response_u8(&img, side, side, &params);
+    let resp = chess_response_u8(&img, side, side);
     // Use the existing default detector to harvest a stable seed list.
-    let corners = detect_corners_from_response(&resp, &params);
+    let corners = detect_corners_from_response(&resp, 0.0);
     let seeds: Vec<[f32; 2]> = corners.iter().map(|c| [c.x.round(), c.y.round()]).collect();
     Scene {
         img,
@@ -72,10 +71,10 @@ fn bench_refiners(c: &mut Criterion) {
         type Build = fn() -> Refiner;
         let cases: [(&str, Build); 2] = [
             ("center_of_mass", || {
-                Refiner::CenterOfMass(CenterOfMassRefiner::new(Default::default()))
+                Refiner::CenterOfMass(CenterOfMassRefiner)
             }),
             ("saddle_point", || {
-                Refiner::from_kind(RefinerKind::SaddlePoint(SaddlePointConfig::default()))
+                Refiner::SaddlePoint(SaddlePointRefiner::new(2))
             }),
         ];
 

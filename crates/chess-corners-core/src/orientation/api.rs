@@ -9,8 +9,7 @@
 //! module's own unit tests.
 
 use super::descriptor::{ring_angles, sample_ring};
-use super::{disk_fit, ring_fit, ring_fit_for_image, OrientationMethod};
-use crate::detect::chess::ring::ring_offsets;
+use super::{disk_fit, ring_fit, OrientationMethod};
 use crate::imageview::ImageView;
 
 /// Result of a two-axis orientation fit at a single corner.
@@ -54,9 +53,8 @@ impl From<ring_fit::TwoAxisFit> for AxisFitResult {
 
 /// Run the chosen orientation method at `(cx, cy)`.
 ///
-/// [`OrientationMethod::RingFit`] samples the 16-point ChESS ring of
-/// `radius`; [`OrientationMethod::DiskFit`] chooses its own support and
-/// ignores `radius`.
+/// [`OrientationMethod::RingFit`] samples the 16-point ChESS ring;
+/// [`OrientationMethod::DiskFit`] chooses its own support.
 ///
 /// `(cx, cy)` are in the view's external frame — the view's origin is
 /// applied before sampling, matching [`ImageView::sample_bilinear`].
@@ -67,7 +65,6 @@ pub fn fit_axes_at_point(
     view: ImageView<'_>,
     cx: f32,
     cy: f32,
-    radius: u32,
     method: OrientationMethod,
 ) -> AxisFitResult {
     // Fold the origin into the center and continue on a zero-origin
@@ -81,10 +78,8 @@ pub fn fit_axes_at_point(
     };
     match method {
         OrientationMethod::RingFit => {
-            let ring = ring_offsets(radius);
-            let ring_phi = ring_angles(ring);
-            let samples = sample_ring(view.data, view.width, view.height, cx, cy, ring);
-            ring_fit_for_image(view, cx, cy, radius, &samples, &ring_phi).into()
+            let samples = sample_ring(view.data, view.width, view.height, cx, cy);
+            ring_fit::fit_ring(&samples, &ring_angles()).into()
         }
         OrientationMethod::DiskFit => disk_fit::fit(view, cx, cy).into(),
     }
@@ -115,8 +110,8 @@ pub(crate) fn fit_axes_from_samples(
 // API stay in `tests/orientation_ring_fit.rs`.
 #[cfg(test)]
 mod tests {
-    use super::{fit_axes_at_point, fit_axes_from_samples};
-    use crate::detect::chess::ring::ring_offsets;
+    use super::{fit_axes_at_point, fit_axes_from_samples, ring_angles};
+    use crate::detect::chess::ring::RING;
     use crate::imageview::ImageView;
     use crate::orientation::reference_std_errors;
     use crate::OrientationMethod;
@@ -130,17 +125,8 @@ mod tests {
         mu + amp * h1 * h2
     }
 
-    fn ring_angles(ring: &[(i32, i32); 16]) -> [f32; 16] {
-        let mut out = [0.0f32; 16];
-        for (i, &(dx, dy)) in ring.iter().enumerate() {
-            out[i] = (dy as f32).atan2(dx as f32);
-        }
-        out
-    }
-
     fn synthetic_ring(mu: f32, amp: f32, theta1: f32, theta2: f32) -> ([f32; 16], [f32; 16]) {
-        let ring = ring_offsets(5);
-        let phi = ring_angles(ring);
+        let phi = ring_angles();
         let mut samples = [0.0f32; 16];
         for i in 0..16 {
             samples[i] = eval_model(phi[i], mu, amp, theta1, theta2);
@@ -211,8 +197,7 @@ mod tests {
         // 2nd-harmonic-only seed converged to the wrong basin by ~62° on
         // this trace even though the 16 bilinear samples contain the correct
         // two-axis model.
-        let ring = ring_offsets(5);
-        let phi = ring_angles(ring);
+        let phi = ring_angles();
         let samples = [
             0.485009_f32,
             0.230703,
@@ -277,8 +262,7 @@ mod tests {
 
     #[test]
     fn ring_fit_flat_ring_returns_degenerate() {
-        let ring = ring_offsets(5);
-        let phi = ring_angles(ring);
+        let phi = ring_angles();
         let samples = [77.0f32; 16];
         let fit = fit_axes_from_samples(&samples, &phi, OrientationMethod::RingFit);
         assert_eq!(fit.amp, 0.0);
@@ -328,8 +312,7 @@ mod tests {
         let cx = 20i32;
         let cy = 20i32;
         let mut img = vec![0u8; w * h];
-        let ring = ring_offsets(5);
-        for (i, &(dx, dy)) in ring.iter().enumerate() {
+        for (i, &(dx, dy)) in RING.iter().enumerate() {
             let px = (cx + dx) as usize;
             let py = (cy + dy) as usize;
             let q = samples[i].round().clamp(0.0, 255.0) as u8;
@@ -338,61 +321,11 @@ mod tests {
 
         let from_samples = fit_axes_from_samples(&samples, &phi, OrientationMethod::RingFit);
         let view = ImageView::from_u8_slice(w, h, &img).expect("view dims match buffer");
-        let from_image =
-            fit_axes_at_point(view, cx as f32, cy as f32, 5, OrientationMethod::RingFit);
+        let from_image = fit_axes_at_point(view, cx as f32, cy as f32, OrientationMethod::RingFit);
 
         assert!((from_samples.theta1 - from_image.theta1).abs() < 1e-2);
         assert!((from_samples.theta2 - from_image.theta2).abs() < 1e-2);
         assert!(from_image.amp > 0.0);
-    }
-
-    #[test]
-    fn ring_fit_radius10_uses_radius5_safety_when_outer_ring_is_suspicious() {
-        let w = 41usize;
-        let h = 41usize;
-        let cx = 20i32;
-        let cy = 20i32;
-        let mut img = vec![128u8; w * h];
-
-        // Deliberately make the radius-10 trace a high-contrast, nearly
-        // parallel-axis pattern. That outer trace is a valid local model but
-        // suspicious as a chess-grid orientation. The canonical radius-5
-        // trace carries the intended local axes and should be used instead.
-        let outer_ring = ring_offsets(10);
-        let outer_phi = ring_angles(outer_ring);
-        for (i, &(dx, dy)) in outer_ring.iter().enumerate() {
-            let q = eval_model(
-                outer_phi[i],
-                128.0,
-                80.0,
-                0.0_f32.to_radians(),
-                25.0_f32.to_radians(),
-            )
-            .round()
-            .clamp(0.0, 255.0) as u8;
-            img[(cy + dy) as usize * w + (cx + dx) as usize] = q;
-        }
-
-        let inner_t1 = 25.0_f32.to_radians();
-        let inner_t2 = 115.0_f32.to_radians();
-        let inner_ring = ring_offsets(5);
-        let inner_phi = ring_angles(inner_ring);
-        for (i, &(dx, dy)) in inner_ring.iter().enumerate() {
-            let q = eval_model(inner_phi[i], 128.0, 80.0, inner_t1, inner_t2)
-                .round()
-                .clamp(0.0, 255.0) as u8;
-            img[(cy + dy) as usize * w + (cx + dx) as usize] = q;
-        }
-
-        let view = ImageView::from_u8_slice(w, h, &img).expect("view dims match buffer");
-        let fit = fit_axes_at_point(view, cx as f32, cy as f32, 10, OrientationMethod::RingFit);
-        let err = axis_pair_err(fit.theta1, fit.theta2, inner_t1, inner_t2);
-        assert!(
-            err < 2.0_f32.to_radians(),
-            "radius-10 safety err {} deg for fit {:?}",
-            err.to_degrees(),
-            fit
-        );
     }
 
     // -----------------------------------------------------------------------
@@ -493,8 +426,7 @@ mod tests {
 
     #[test]
     fn parity_degenerate_flat_input() {
-        let ring = ring_offsets(5);
-        let phi = ring_angles(ring);
+        let phi = ring_angles();
         let samples = [77.0_f32; 16];
         let fit = fit_axes_from_samples(&samples, &phi, OrientationMethod::RingFit);
 
@@ -562,8 +494,7 @@ mod tests {
 
     #[test]
     fn ring_fit_std_error_matches_reference_formula() {
-        let ring = ring_offsets(5);
-        let phi = ring_angles(ring);
+        let phi = ring_angles();
         // Board rotations × axis separations (the axis-swap branch of
         // canonicalisation is covered in `ring_fit::solver`).
         let cases = (0..12).flat_map(|r| {
@@ -593,8 +524,7 @@ mod tests {
 
     #[test]
     fn degenerate_fit_remains_degenerate() {
-        let ring = ring_offsets(5);
-        let phi = ring_angles(ring);
+        let phi = ring_angles();
         let samples = [77.0f32; 16];
         let fit = fit_axes_from_samples(&samples, &phi, OrientationMethod::RingFit);
 

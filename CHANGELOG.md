@@ -13,17 +13,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   core crate, the facade, the CLI output and every binding. Positions, responses, axes and
   `fit_std_error` are unchanged, bit for bit. To weight corners, use one constant: about 0.05 px
   per axis. [Migration](book/src/part-13-migrating-to-3.0.md#131-position-covariance-and-noise-estimate).
+- Every setting that no image needed at another value, with `strategy` and the preset `chess()`.
+  [Migration](book/src/part-13-migrating-to-3.0.md#133-the-configuration).
 - The Radon detector with its presets, settings, heatmaps and the feature `radon-sat-u32`, in the core
   crate, the facade and every binding. Use `thorough()`; on evenly blurred ChArUco boards without white
   insets nothing equals it. [Migration](book/src/part-13-migrating-to-3.0.md#132-the-radon-detector).
 - What 2.2 and 2.3 deprecated: the `chess_multiscale` presets, the stand-alone upscaling functions and the
   `chess_response` maps; and the core trait `DenseDetector`, whose methods are now on `ChessDetector`.
-  [Migration](book/src/part-13-migrating-to-3.0.md#133-other-functions).
+  [Migration](book/src/part-13-migrating-to-3.0.md#135-other-functions).
 
 ### Changed
 
-- **A saved config with the key `uncertainty` or the strategy `radon` no longer loads.** 2.x wrote
-  `uncertainty` into every file; delete it. The error names the setting and says what to do.
+- **`DetectorConfig` has four fields in every language**: `threshold`, `scale`, `refiner` and `orientation`.
+  `scale` (`Half`, `Full`, `Double`, `Triple`, `Quadruple`) replaces `multiscale` and `upscale`, and
+  `on_reject` of the refiner replaces `on_refiner_reject`. The presets find the same corners, bit for bit.
+  A new refiner on `thorough()` now drops the corners it rejects unless you set `on_reject`.
+- **Saved 2.x configs no longer load.** The error says what to do;
+  [the book](book/src/part-13-migrating-to-3.0.md#134-saved-configurations) lists every key.
 - C ABI version 11: `cc_config`, `cc_corner` and `cc_result` have fewer fields. Rebuild C and C++
   programs.
 

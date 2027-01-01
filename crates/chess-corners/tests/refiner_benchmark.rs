@@ -11,7 +11,7 @@
 //! cargo test -p chess-corners --test refiner_benchmark -- --nocapture
 //! ```
 
-use chess_corners_core::{chess_response_u8, ChessParams, ImageView};
+use chess_corners_core::{chess_response_u8, ImageView};
 use chess_corners_testutil::{aa_chessboard, add_gaussian_noise, gaussian_blur};
 
 #[path = "common/refiner_harness.rs"]
@@ -110,8 +110,6 @@ fn run_sweep(label: &str, blur_sigma: f32, noise_sigma: f32, cell: usize, noise_
     let mut center_stats = Stats::default();
     let mut saddle_stats = Stats::default();
 
-    let params = ChessParams::default();
-
     for kx in 0..N {
         for ky in 0..N {
             let ox = CENTER + kx as f32 / N as f32;
@@ -122,7 +120,7 @@ fn run_sweep(label: &str, blur_sigma: f32, noise_sigma: f32, cell: usize, noise_
             let view = ImageView::from_u8_slice(SIZE, SIZE, &img).unwrap();
             let seed = [ox.round(), oy.round()];
 
-            let response = chess_response_u8(&img, SIZE, SIZE, &params);
+            let response = chess_response_u8(&img, SIZE, SIZE);
 
             bench_refiner(
                 &mut classic.center,

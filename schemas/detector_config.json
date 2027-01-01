@@ -1,117 +1,14 @@
 {
   "$defs": {
-    "CenterOfMassConfig": {
-      "additionalProperties": false,
-      "deprecated": true,
-      "description": "Configuration for the `CenterOfMassRefiner`.\n\nControls the size of the weighted-centroid window. The centroid is\ncomputed over a `(2·radius+1)²` patch on the ChESS response map\ncentered at the rounded seed position.",
-      "properties": {
-        "radius": {
-          "default": 2,
-          "description": "Half-width of the centroid window, in response-map pixels (integer\n`>= 0`; the window is `(2·radius+1)²`). Default `2` (a 5×5 window);\nlarger values smooth single-pixel noise but may merge energy from\nnearby corners.\n\nAdvanced tuning. The default is appropriate for most scenes.",
-          "format": "int32",
-          "minimum": 0,
-          "type": "integer",
-          "x-unit": "px"
-        }
-      },
-      "type": "object"
-    },
-    "ChessConfig": {
-      "additionalProperties": false,
-      "description": "Settings of the ChESS detector, in `crate::DetectionStrategy::Chess`.\n\nIts setting is `on_refiner_reject`, which\ncan give the corners an image refiner rejects or does not converge on their\ncenter-of-mass position. The other two become constants in 3.0.",
-      "properties": {
-        "center_of_mass": {
-          "$ref": "#/$defs/CenterOfMassConfig",
-          "default": {
-            "radius": 2
-          },
-          "deprecated": true,
-          "description": "ChESS's subpixel localizer: the response-weighted center of mass of\nthe response map around each integer peak. It gives every corner its\nfinal position unless an image refiner\n(`DetectorConfig::refiner`) is set;\nthe image refiner then starts from the integer peak instead."
-        },
-        "on_refiner_reject": {
-          "$ref": "#/$defs/OnRefinerReject",
-          "description": "What happens to a corner the image refiner\n(`DetectorConfig::refiner`) rejects\nor does not converge on. Ignored when no image refiner is set.\nDefault `OnRefinerReject::Drop`, which serializes as an absent key\nso a default config stays readable by loaders that predate the field."
-        },
-        "ring": {
-          "$ref": "#/$defs/ChessRing",
-          "default": "canonical",
-          "deprecated": true,
-          "description": "Detector ring radius. `Canonical` selects the paper's `r=5`,\n`Broad` selects `r=10`. Descriptors sample at this same radius."
-        }
-      },
-      "type": "object"
-    },
-    "ChessRing": {
-      "deprecated": true,
-      "description": "ChESS sampling ring radius. Selects the `r=5` (canonical) or `r=10`\n(broad) ring used by the dense response kernel.",
-      "enum": [
-        "canonical",
-        "broad"
-      ],
-      "oneOf": [
-        {
-          "const": "canonical",
-          "description": "Paper-default radius-5 ring (16 samples).",
-          "type": "string"
-        },
-        {
-          "const": "broad",
-          "description": "Radius-10 ring. Larger support window for callers that want the\ndetector to sample farther from the candidate center.",
-          "type": "string"
-        }
-      ],
-      "type": "string"
-    },
-    "DetectionParams": {
-      "additionalProperties": false,
-      "deprecated": true,
-      "description": "Non-maximum-suppression and peak-clustering thresholds, in pixels of the\nsearched image. Tune them through `DetectorConfig::with_detection`.",
-      "properties": {
-        "min_cluster_size": {
-          "default": 2,
-          "description": "Minimum number of positive-response neighbours within the NMS\nwindow that a candidate must have to be accepted (integer `>= 0`,\nat most the window's `(2·nms_radius + 1)² − 1` neighbours).\nIncrease to suppress isolated noise peaks, at the cost of possibly\nmissing weak corners near image boundaries.",
-          "format": "uint32",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "nms_radius": {
-          "default": 2,
-          "description": "Non-maximum-suppression half-radius, in pixels\n(integer `>= 0`). Only the highest-response pixel within this radius\nis kept: reduce when corners are packed closer than `2·nms_radius`\npixels, increase to suppress near-duplicates on blurry images. `0`\nturns suppression off and requires `min_cluster_size = 0`.",
-          "format": "uint32",
-          "minimum": 0,
-          "type": "integer",
-          "x-unit": "px"
-        }
-      },
-      "type": "object"
-    },
-    "DetectionStrategy": {
-      "description": "The detector and its settings. ChESS is the only one.",
-      "oneOf": [
-        {
-          "additionalProperties": false,
-          "description": "The ChESS detector.",
-          "properties": {
-            "chess": {
-              "$ref": "#/$defs/ChessConfig"
-            }
-          },
-          "required": [
-            "chess"
-          ],
-          "type": "object"
-        }
-      ]
-    },
     "ImageRefiner": {
-      "description": "The optional image-refinement stage\n(`DetectorConfig::refiner`).\n\nWithout it, every corner lies at the center of mass of the detector's\nresponse\n(`ChessConfig::center_of_mass`).\nAn image refiner replaces the center of mass: it starts from the\ninteger response peak and reads only the input image around it. A corner\nit rejects is dropped unless\n`ChessConfig::on_refiner_reject`\nkeeps it.",
+      "description": "A method that places a corner on the input image, more accurately than the\ncenter of mass of the detector's response (`DetectorConfig::refiner`).",
       "oneOf": [
         {
           "additionalProperties": false,
-          "description": "Quadratic surface fit to the image patch at the saddle point,\nre-centred until it converges. Usually more accurate than the\ncenter of mass, most of all under lens blur and board\nrotation; on cells of about 4 px its fit window spans the\nneighbouring corners.",
+          "description": "The saddle point of a quadratic surface fitted to the pixels around the\ncorner.",
           "properties": {
             "saddle_point": {
-              "$ref": "#/$defs/SaddlePointConfig"
+              "$ref": "#/$defs/SaddlePoint"
             }
           },
           "required": [
@@ -121,63 +18,8 @@
         }
       ]
     },
-    "MultiscaleConfig": {
-      "description": "Coarse-to-fine multiscale configuration.\n\nJSON shape mirrors `crate::UpscaleConfig`:\n\n- `\"single_scale\"` — run the detector once on the full image.\n- `{ \"pyramid\": { \"levels\": 3, \"min_size\": 128, \"refinement_radius\": 3 } }`\n  — build an image pyramid, detect seeds on the coarsest level, and\n  refine each seed into the base image.\n\nThe three numbers become constants in 3.0. To search a pyramid, start from\n`DetectorConfig::fast`.",
-      "oneOf": [
-        {
-          "const": "single_scale",
-          "description": "Single-scale detection (no pyramid).",
-          "type": "string"
-        },
-        {
-          "additionalProperties": false,
-          "description": "Coarse-to-fine pyramid detection.",
-          "properties": {
-            "pyramid": {
-              "additionalProperties": false,
-              "properties": {
-                "levels": {
-                  "deprecated": false,
-                  "description": "Number of pyramid levels (integer `>= 1`, at most 255). Level 0\nis the base image; each subsequent level is a 2× box-filter\ndownsample.",
-                  "format": "uint8",
-                  "maximum": 255,
-                  "minimum": 1,
-                  "type": "integer"
-                },
-                "min_size": {
-                  "deprecated": false,
-                  "description": "Minimum short-edge length of a pyramid level, in pixels. The\npyramid stops once the next level would fall below this size.\nAn image with no room for a second level is detected at full\nresolution, as under `SingleScale`.",
-                  "format": "uint",
-                  "minimum": 0,
-                  "type": "integer",
-                  "x-unit": "px"
-                },
-                "refinement_radius": {
-                  "deprecated": false,
-                  "description": "ROI half-radius at the coarse level used to refine each seed\ninto the base image, in coarse-level pixels (integer `>= 0`).\nSmall values are raised to keep a few base-image pixels of search\naround the seed.",
-                  "format": "uint32",
-                  "minimum": 0,
-                  "type": "integer",
-                  "x-unit": "px"
-                }
-              },
-              "required": [
-                "levels",
-                "min_size",
-                "refinement_radius"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "pyramid"
-          ],
-          "type": "object"
-        }
-      ]
-    },
-    "OnRefinerReject": {
-      "description": "What a ChESS detection does with a corner the image refiner rejects or\ndoes not converge on (see `ChessConfig::on_refiner_reject`).\n\nThe image refiner rejects a peak whose patch it cannot fit — not a clear\nsaddle, a fit that leaves its window, a seed too close to the border. It\ndoes not converge on a peak whose re-centred fit does not settle; that\ncorner gets the less accurate integer-grid fit. On a clean board both are\nrare; on a cluttered or blurred one they include real corners the center\nof mass localizes.",
+    "OnReject": {
+      "description": "What happens to a corner the image refiner rejects or does not converge on\n(`SaddlePoint::on_reject`).\n\nThe refiner rejects a corner when the patch around it is not a clear saddle,\nwhen the saddle lies more than 1.5 px away, or when the patch leaves the\nimage. It does not converge when moving the patch does not settle; that\ncorner has the less accurate position of the first fit. On a clean board\nboth are rare; on a cluttered or blurred one they include real corners that\nthe center of mass can place.",
       "enum": [
         "drop",
         "keep_center_of_mass"
@@ -185,12 +27,12 @@
       "oneOf": [
         {
           "const": "drop",
-          "description": "Drop a rejected corner and keep a non-converged one at its\ninteger-grid fit: every reported corner was localized by the image\nrefiner.",
+          "description": "Drop a rejected corner, and keep a non-converged one at its first fit.",
           "type": "string"
         },
         {
           "const": "keep_center_of_mass",
-          "description": "Give the corner its ChESS center-of-mass position; a corner the center\nof mass cannot localize either is treated as under `Drop`. The corners\nthe image refiner converges on are unchanged, so a detection returns the\n`Drop` corners, with the non-converged ones moved to their center-of-mass\nposition, plus the rejected corners the center of mass localizes.\n\nThe refiner then filters nothing: image noise and texture above\n`DetectorConfig::threshold` stay,\nas they do without an image refiner, and nothing in the output marks\nthem. On a noisy image raise the threshold; `Drop` removes only some\nof them.",
+          "description": "Give both kinds of corner their center-of-mass position.\n\nThe refiner then filters nothing: image noise and texture above\n`DetectorConfig::threshold` stay, and nothing in the output marks\nthem. On a noisy image raise the threshold.",
           "type": "string"
         }
       ],
@@ -205,7 +47,7 @@
       "oneOf": [
         {
           "const": "ring_fit",
-          "description": "Fit the parametric two-axis chessboard intensity model\n`I(φ) = μ + A·tanh(β·sin(φ−θ₁))·tanh(β·sin(φ−θ₂))` to 16\nring samples via Gauss-Newton seeded from the 2nd-harmonic\norientation. Suspicious local minima are retried from a small\ndeterministic seed grid over the same 16 samples. When a\nradius-10 detector ring is used and the fit still looks\nsuspicious, the canonical radius-5 ring is sampled as a cheap\nsafety check and used when it produces a valid contrast/residual\nfit. Each axis reports the residual-scaled least-squares standard\nerror of this fit (`crate::AxisEstimate::fit_std_error`).\n\nThis is the **default** method: fast, and accurate enough to find a\nboard. Overexposed squares turn its axes by about 3°.",
+          "description": "Fit the parametric two-axis chessboard intensity model\n`I(φ) = μ + A·tanh(β·sin(φ−θ₁))·tanh(β·sin(φ−θ₂))` to 16\nring samples via Gauss-Newton seeded from the 2nd-harmonic\norientation. Suspicious local minima are retried from a small\ndeterministic seed grid over the same 16 samples. Each axis reports\nthe residual-scaled least-squares standard error of this fit\n(`crate::AxisEstimate::fit_std_error`).\n\nThis is the **default** method: fast, and accurate enough to find a\nboard. Overexposed squares turn its axes by about 3°.",
           "type": "string"
         },
         {
@@ -216,38 +58,17 @@
       ],
       "type": "string"
     },
-    "SaddlePointConfig": {
+    "SaddlePoint": {
       "additionalProperties": false,
-      "description": "Configuration for the `SaddlePointRefiner`.\n\nAll thresholds below are advanced tuning knobs. The defaults are\nappropriate for most scenes; adjust only if you observe excessive\nrejection or acceptance of clearly-wrong refinements.",
+      "description": "The saddle-point refiner.\n\nIt fits a quadratic surface to a square patch of the image and moves the\npatch until the surface's saddle point lies at its centre.",
       "properties": {
-        "det_margin": {
-          "default": 0.001,
-          "deprecated": true,
-          "description": "Margin on the Hessian determinant of the fitted quadratic\n(unitless, `>= 0`): a saddle is confirmed only when\n`det(H) < -det_margin`. Increase to require a sharper saddle.\n\nAdvanced tuning.",
-          "format": "float",
-          "minimum": 0.0,
-          "type": "number"
-        },
-        "max_offset": {
-          "default": 1.5,
-          "deprecated": true,
-          "description": "Maximum displacement from the seed to the fitted stationary point,\nin pixels (`>= 0`); refinements that move farther are rejected.\nThe effective bound is also capped at `radius + 0.5`.\n\nAdvanced tuning.",
-          "format": "float",
-          "minimum": 0.0,
-          "type": "number",
-          "x-unit": "px"
-        },
-        "min_abs_det": {
-          "default": 0.0001,
-          "deprecated": true,
-          "description": "Minimum absolute value of `det(H)` (unitless, `>= 0`). Rejects\nnear-flat surfaces whose determinant is too close to zero to be\nmeaningful.\n\nAdvanced tuning.",
-          "format": "float",
-          "minimum": 0.0,
-          "type": "number"
+        "on_reject": {
+          "$ref": "#/$defs/OnReject",
+          "default": "drop",
+          "description": "What happens to a corner the refiner cannot place."
         },
         "radius": {
-          "default": 2,
-          "description": "Half-size of the image patch used for the surface fit, in image\npixels (integer in `1..=255`; the patch is `(2·radius+1)²`). Default\n`2` (5×5 patch). Use `1` on sharp ChArUco boards with squares below\nabout 18 px, whose markers lie inside a larger patch.\n\nAdvanced tuning.",
+          "description": "Half-size of the patch in input pixels (`1..=255`): the patch has\n`2·radius + 1` pixels on a side and must hold the corner and nothing\nelse. `3` suits plain boards, `2` small squares, and `1` sharp ChArUco\nboards with squares below about 18 px, whose markers lie inside a larger\npatch. A larger patch averages out more noise and blur.",
           "format": "int32",
           "maximum": 255,
           "minimum": 1,
@@ -255,63 +76,55 @@
           "x-unit": "px"
         }
       },
+      "required": [
+        "radius"
+      ],
       "type": "object"
     },
-    "UpscaleConfig": {
-      "description": "Optional pre-pipeline integer-factor upscaling.\n\nJSON shape mirrors the other enum-with-payload knobs\n(`MultiscaleConfig`):\n\n- `\"disabled\"` — no upscaling (default).\n- `{ \"fixed\": 2 }` — upscale by an integer factor before detection.\n  Allowed factors: `{2, 3, 4}`. Output corner coordinates are\n  rescaled back to the original input-pixel frame by the facade.",
+    "SearchScale": {
+      "description": "Resolution at which corners are searched, relative to the input image\n(`DetectorConfig::scale`).\n\nThe ChESS ring has a radius of 5 pixels, and a square must be larger than\nthat to be seen. A higher resolution finds smaller squares and costs time in\nproportion to its pixels.",
+      "enum": [
+        "half",
+        "full",
+        "double",
+        "triple",
+        "quadruple"
+      ],
       "oneOf": [
         {
-          "const": "disabled",
-          "description": "Do not upscale.",
+          "const": "half",
+          "description": "Search a half-resolution copy, then the full resolution in a small\nwindow around each corner found there. An image whose shorter side is\nbelow 256 px is searched as by `Full`.",
           "type": "string"
         },
         {
-          "additionalProperties": false,
-          "description": "Upscale by a fixed integer factor (unitless; allowed: 2, 3, 4).",
-          "properties": {
-            "fixed": {
-              "format": "uint32",
-              "maximum": 4,
-              "minimum": 2,
-              "type": "integer"
-            }
-          },
-          "required": [
-            "fixed"
-          ],
-          "type": "object"
+          "const": "full",
+          "description": "Search the image as it is.",
+          "type": "string"
+        },
+        {
+          "const": "double",
+          "description": "Search a copy enlarged 2 times.",
+          "type": "string"
+        },
+        {
+          "const": "triple",
+          "description": "Search a copy enlarged 3 times.",
+          "type": "string"
+        },
+        {
+          "const": "quadruple",
+          "description": "Search a copy enlarged 4 times.",
+          "type": "string"
         }
-      ]
+      ],
+      "type": "string"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "High-level detection configuration.\n\nBuild one with a preset and tweak only the fields you need:\n\n- `fast`, `balanced`\n  (the default) and `thorough` are the ChESS\n  detector at three levels. [Which config do I need?][guide] says which one an\n  image needs.\n- `chess` is the ChESS detector with its own\n  subpixel localizer and nothing else.\n\n[guide]: https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-which-config-do-i-need\n\nThe detector translates the config into the low-level `ChessParams`\nconsumed by `chess-corners-core` at the detection boundary.\n\n# Common knobs\n\nThese fields are the primary surface for most callers:\n\n- `threshold` — control how many corners are\n  returned: lower → more candidates, higher → fewer and stronger.\n- `multiscale` — search a half-resolution\n  copy first. On in `fast`, off (`SingleScale`)\n  in the other levels.\n- `upscale` — pre-pipeline integer bilinear\n  upscaling for low-resolution inputs where corners have fewer than 5 px\n  of ring support. `Disabled` by default.\n- `refiner` — an optional image refiner that\n  improves on the detector's own subpixel localizer. Every preset but\n  `chess` sets the saddle-point one.\n- `orientation_method` — how corner\n  axis orientations are estimated when building descriptors.\n- `strategy` — what happens to a corner the\n  refiner rejects (`ChessConfig::on_refiner_reject`).\n\n# Deserialization\n\nAn omitted key takes its value from `DetectorConfig::default`, which is\n`balanced`, so `{}` is that config. In\nparticular an omitted `\"refiner\"` is the saddle-point refiner with radius 3,\nand `\"refiner\": null` is none. An unknown key is an error that names it, at\nevery level of the tree; for a key of an older version the error says what\nto do instead.",
+  "description": "What to detect, and how.\n\nStart from a preset and change the fields your images need:\n\n- `fast`, `balanced`\n  (the default) and `thorough` search at half,\n  full and double resolution. [Which config do I need?][guide] says which\n  one an image needs.\n- `threshold`: lower it to get fainter\n  corners, raise it to get fewer false ones.\n- `scale`: raise it for small squares.\n- `refiner`: make its radius smaller when\n  something else, such as a marker, lies close to the corners.\n- `orientation`: choose the accurate fit of\n  the axes, or none.\n\n```\nuse chess_corners::{DetectorConfig, SaddlePoint};\n\nlet cfg = DetectorConfig::balanced()\n    .with_threshold(100.0)\n    .with_refiner(SaddlePoint::new(2))\n    .without_orientation();\n```\n\n[guide]: https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-which-config-do-i-need\n\n# Deserialization\n\nAn omitted key takes its value from `DetectorConfig::default`, so `{}` is\n`balanced`. In particular an omitted `\"refiner\"`\nis the saddle-point refiner with radius 3, and `\"refiner\": null` is none. An\nunknown key is an error that names it; for a key of an older version the\nerror says what to do instead.",
   "properties": {
-    "detection": {
-      "$ref": "#/$defs/DetectionParams",
-      "default": {
-        "min_cluster_size": 2,
-        "nms_radius": 2
-      },
-      "deprecated": true,
-      "description": "Non-maximum-suppression and peak-clustering thresholds. See\n`DetectionParams`."
-    },
-    "merge_radius": {
-      "default": 3.0,
-      "deprecated": true,
-      "description": "Advanced tuning. Merge radius for cross-level and cross-seed\nduplicate suppression, in pixels of the input image, also under\n`upscale` (`>= 0`, default `3.0`). Any two final positions within this\nradius are merged into one corner: increase if you see duplicates of\nthe same physical corner, decrease if distinct corners get merged.\nBoards with squares of about 3 px need a radius of half a square.\n`0` turns merging off.",
-      "format": "float",
-      "minimum": 0.0,
-      "type": "number",
-      "x-unit": "px"
-    },
-    "multiscale": {
-      "$ref": "#/$defs/MultiscaleConfig",
-      "default": "single_scale",
-      "description": "Coarse-to-fine multiscale configuration. `SingleScale` skips\nthe pyramid entirely; `Pyramid` detects seeds on a coarse level and\nrefines them into the base image. For a pyramid start from\n`fast`."
-    },
-    "orientation_method": {
+    "orientation": {
       "anyOf": [
         {
           "$ref": "#/$defs/OrientationMethod"
@@ -321,7 +134,7 @@
         }
       ],
       "default": "ring_fit",
-      "description": "Orientation-fit method used when building corner descriptors, or\n`None` to skip the per-corner fit entirely. When `None`, every\ndescriptor carries `axes: None`; positions and responses are\nunaffected. Skipping orientation is the cheaper path for consumers\nthat derive board geometry themselves."
+      "description": "How the directions of the two grid axes are fitted at each corner, or\n`None` to skip the fit. Every descriptor then carries `axes: None`;\npositions and responses are unaffected. The fit is the largest cost per\ncorner, so skip it when you do not use the axes."
     },
     "refiner": {
       "anyOf": [
@@ -334,37 +147,23 @@
       ],
       "default": {
         "saddle_point": {
-          "det_margin": 0.001,
-          "max_offset": 1.5,
-          "min_abs_det": 0.0001,
+          "on_reject": "drop",
           "radius": 3
         }
       },
-      "description": "Image-refinement stage, or `None` to keep every corner at the center of\nmass of the detector's response. See `ImageRefiner` for where a\nrefiner starts and what it does with a corner it cannot refine. The\ndefault is the saddle-point refiner with radius 3."
+      "description": "The image refiner that places each corner, or `None` to keep every\ncorner at the center of mass of the detector's response. The default is\nthe saddle-point refiner with radius 3."
     },
-    "strategy": {
-      "$ref": "#/$defs/DetectionStrategy",
-      "default": {
-        "chess": {
-          "center_of_mass": {
-            "radius": 2
-          },
-          "ring": "canonical"
-        }
-      },
-      "description": "The detector with its settings."
+    "scale": {
+      "$ref": "#/$defs/SearchScale",
+      "default": "full",
+      "description": "Resolution at which corners are searched, relative to the input.\nPositions are in input pixels at every scale, and\n`refiner`, when set, fits the input's own pixels."
     },
     "threshold": {
       "default": 60.0,
-      "description": "Acceptance threshold (`>= 0`): an absolute floor on the raw response\n`R = SR − DR − 16·MR`. A candidate is kept when `R` exceeds it.\nUseful floors run roughly `30..=300` depending on image contrast.\nThe default is `60`, which suppresses texture while keeping\nwell-formed corners; `thorough` and\n`chess` use `30`, which also keeps faint ones.",
+      "description": "Acceptance threshold (`>= 0`): an absolute floor on the raw response\n`R = SR − DR − 16·MR`. A candidate is kept when `R` exceeds it.\nUseful floors run roughly `30..=300` depending on image contrast.\nThe default is `60`, which suppresses texture while keeping\nwell-formed corners; `thorough` uses `30`, which also\nkeeps faint ones.",
       "format": "float",
       "minimum": 0.0,
       "type": "number"
-    },
-    "upscale": {
-      "$ref": "#/$defs/UpscaleConfig",
-      "default": "disabled",
-      "description": "Pre-pipeline integer bilinear upscaling for low-resolution inputs.\n`Disabled` skips the stage; `Fixed(k)` upscales by the unitless\nfactor `k` in `{2, 3, 4}`. Output coordinates stay in input pixels,\nand `refiner`, when set, fits the input's own pixels."
     }
   },
   "title": "DetectorConfig",

@@ -42,7 +42,7 @@ stands for two configs. It also refuses a reference that was made from other inp
 rest is on disk, so more configs or images do not need more. A run that is stopped leaves `.part`
 files, which nothing reads; start it again and it continues with the configs that are not complete.
 What a thread needs depends on the detector. On images of 3 and 12 megapixels, `thorough()` takes
-about 0.13 and 0.5 GB, and with `upscale` 4 0.5 and 1.9 GB. Set `RAYON_NUM_THREADS` so that this fits.
+about 0.13 and 0.5 GB, and with the scale `quadruple` 0.5 and 1.9 GB. Set `RAYON_NUM_THREADS` so that this fits.
 The scorer loads all configs of a command: compare a few at a time.
 
 The runner is not part of the repository's workspace: it takes calib-targets from crates.io,

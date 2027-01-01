@@ -48,7 +48,7 @@ fn worst_error(img: &[u8], lattice: &Lattice, margin: f32, method: OrientationMe
     corners
         .iter()
         .map(|&(x, y)| {
-            let fit = fit_axes_at_point(view, x, y, 5, method);
+            let fit = fit_axes_at_point(view, x, y, method);
             pair_err(fit.theta1, fit.theta2, t1, t2).to_degrees()
         })
         .fold(0.0, f32::max)
@@ -111,7 +111,7 @@ fn disk_fit_handles_black_and_white_images() {
             }
             let view = ImageView::from_u8_slice(SIZE, SIZE, &img).unwrap();
             for (x, y) in lattice.corners_within(SIZE, 10.0) {
-                let fit = fit_axes_at_point(view, x, y, 5, OrientationMethod::DiskFit);
+                let fit = fit_axes_at_point(view, x, y, OrientationMethod::DiskFit);
                 let se = fit.fit_std_error_theta1.max(fit.fit_std_error_theta2);
                 assert!(se < 0.1, "{cell} px, {rotation}°: standard error {se}");
             }
@@ -172,7 +172,7 @@ fn disk_fit_works_at_the_image_border() {
     let lattice = Lattice::new(24.0, (3.3, 2.7)).rotated(8f32.to_radians());
     let img = optical_chessboard(SIZE, &lattice, 0.8, 40, 215);
     let view = ImageView::from_u8_slice(SIZE, SIZE, &img).unwrap();
-    let fit = fit_axes_at_point(view, 3.3, 2.7, 5, OrientationMethod::DiskFit);
+    let fit = fit_axes_at_point(view, 3.3, 2.7, OrientationMethod::DiskFit);
     let err = pair_err(
         fit.theta1,
         fit.theta2,
@@ -188,7 +188,7 @@ fn disk_fit_reports_no_information_without_a_corner() {
     let img = vec![90u8; SIZE * SIZE];
     let view = ImageView::from_u8_slice(SIZE, SIZE, &img).unwrap();
     for (x, y) in [(60.0, 60.0), (-3.0, 60.0), (60.0, 1e9), (f32::NAN, 60.0)] {
-        let fit = fit_axes_at_point(view, x, y, 5, OrientationMethod::DiskFit);
+        let fit = fit_axes_at_point(view, x, y, OrientationMethod::DiskFit);
         assert_eq!(fit.amp, 0.0, "at ({x}, {y})");
         assert_eq!(fit.fit_std_error_theta1, core::f32::consts::PI);
         assert_eq!(fit.fit_std_error_theta2, core::f32::consts::PI);
@@ -209,9 +209,9 @@ fn axes_do_not_depend_on_the_other_corners() {
         .collect();
     assert!(corners.len() > 100);
     for method in [OrientationMethod::RingFit, OrientationMethod::DiskFit] {
-        let all = describe_corners(&img, SIZE, SIZE, 5, corners.clone(), Some(method));
+        let all = describe_corners(&img, SIZE, SIZE, corners.clone(), Some(method));
         for (corner, together) in corners.iter().zip(&all) {
-            let alone = describe_corners(&img, SIZE, SIZE, 5, vec![corner.clone()], Some(method));
+            let alone = describe_corners(&img, SIZE, SIZE, vec![corner.clone()], Some(method));
             let angles = |d: &chess_corners_core::CornerDescriptor| {
                 d.axes.unwrap().map(|a| a.angle.to_bits())
             };
@@ -227,7 +227,6 @@ fn canonical_axes_match_across_methods() {
     let size = 41usize;
     let cx = 20.0f32;
     let cy = 20.0f32;
-    let radius = 5u32;
     let width = 0.7f32;
 
     // Axis-0 sweeps the full directional cycle (mod π); a few separations
@@ -241,8 +240,8 @@ fn canonical_axes_match_across_methods() {
             let img = synthetic_corner(size, theta0, theta1, width);
             let view = ImageView::from_u8_slice(size, size, &img).expect("view dims match buffer");
 
-            let ring = fit_axes_at_point(view, cx, cy, radius, OrientationMethod::RingFit);
-            let disk = fit_axes_at_point(view, cx, cy, radius, OrientationMethod::DiskFit);
+            let ring = fit_axes_at_point(view, cx, cy, OrientationMethod::RingFit);
+            let disk = fit_axes_at_point(view, cx, cy, OrientationMethod::DiskFit);
 
             // (1) Same unordered axis set (mod π).
             let set_err = pair_err(disk.theta1, disk.theta2, ring.theta1, ring.theta2);

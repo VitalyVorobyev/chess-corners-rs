@@ -1,9 +1,7 @@
 // Typed wrapper over the raw @vitavision/chess-corners WASM API.
 //
-// A single persistent `ChessDetector` is reused across frames so its pyramid
-// scratch buffers survive (the multiscale path reallocates only when the
-// multiscale settings change). Each detect rebuilds a typed `DetectorConfig`
-// from the UI settings and commits it via `applyConfig`.
+// One `ChessDetector` serves all frames, so that its buffers are reused. Each
+// detect builds a `DetectorConfig` from the UI settings and applies it.
 
 import init, {
   ChessDetector,
@@ -60,7 +58,7 @@ export function defaultSettings(): DetectorSettings {
 function buildConfig(s: DetectorSettings): DetectorConfig {
   return DetectorConfig[s.preset]()
     .withThreshold(s.threshold)
-    .withOrientationMethod(s.orientation === "diskFit" ? OrientationMethod.DiskFit : OrientationMethod.RingFit);
+    .withOrientation(s.orientation === "diskFit" ? OrientationMethod.DiskFit : OrientationMethod.RingFit);
 }
 
 // ---------------------------------------------------------------------------

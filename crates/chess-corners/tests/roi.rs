@@ -1,48 +1,38 @@
 //! Detection in a region of interest returns the corners that detection on
 //! the whole image returns there.
 
-// An ROI returns the corners of the whole image under deprecated settings too.
-#![allow(deprecated)]
-
 use chess_corners::{
-    ChessRing, CornerDescriptor, Detector, DetectorConfig, ImageRefiner, MultiscaleConfig,
-    OrientationMethod, Roi, SaddlePointConfig,
+    CornerDescriptor, Detector, DetectorConfig, OrientationMethod, Roi, SaddlePoint, SearchScale,
 };
 use chess_corners_testutil::{
     add_gaussian_noise, gaussian_blur, rotated_chessboard, textured_image,
 };
 use image::GrayImage;
 
-/// Every preset, and settings that widen what a corner depends on.
-fn configs() -> [(&'static str, DetectorConfig); 8] {
-    let mut wide = SaddlePointConfig::default();
-    (wide.radius, wide.max_offset) = (6, 6.0);
-    let small = DetectorConfig::chess()
-        .with_detection(|d| d.nms_radius = 1)
-        .with_orientation_method(OrientationMethod::DiskFit)
-        .with_merge_radius(0.0);
+/// Every preset, and settings that change what a corner depends on.
+fn configs() -> [(&'static str, DetectorConfig); 7] {
+    let plain = DetectorConfig::balanced()
+        .with_threshold(30.0)
+        .without_refiner();
+    let wide = SaddlePoint::new(6);
     [
         ("fast", DetectorConfig::fast()),
         ("balanced", DetectorConfig::balanced()),
         ("thorough", DetectorConfig::thorough()),
-        ("chess", DetectorConfig::chess()),
+        ("no refiner", plain),
         (
-            "four levels",
-            DetectorConfig::balanced().with_multiscale(MultiscaleConfig::pyramid(4, 32, 5)),
+            "half scale, wide refiner",
+            DetectorConfig::fast().with_refiner(wide),
         ),
         (
-            "wide windows",
-            DetectorConfig::balanced()
-                .with_chess(|c| c.ring = ChessRing::Broad)
-                .with_refiner(ImageRefiner::SaddlePoint(wide))
-                .with_merge_radius(8.0),
-        ),
-        (
-            "disk fit",
-            DetectorConfig::balanced().with_orientation_method(OrientationMethod::DiskFit),
+            "triple scale",
+            DetectorConfig::balanced().with_scale(SearchScale::Triple),
         ),
         // The orientation fit reads farther than this detector.
-        ("small windows, disk fit", small),
+        (
+            "no refiner, disk fit",
+            plain.with_orientation(OrientationMethod::DiskFit),
+        ),
     ]
 }
 

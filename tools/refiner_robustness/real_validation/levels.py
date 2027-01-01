@@ -51,14 +51,9 @@ def configs() -> dict:
         "fast": cc.DetectorConfig.fast(),
         "balanced": cc.DetectorConfig.balanced(),
         "thorough": cc.DetectorConfig.thorough(),
-        "chess": cc.DetectorConfig.chess(),
-        "chess_multiscale": cc.DetectorConfig.chess().with_multiscale(
-            cc.MultiscaleConfig.pyramid_default()
-        ),
+        "chess": cc.DetectorConfig(threshold=30.0, refiner=None),
     }
-    small_window = cc.SaddlePointConfig()
-    small_window.radius = 1
-    named["thorough, refiner radius 1"] = named["thorough"].with_refiner(cc.ImageRefiner.saddle_point(small_window))
+    named["thorough, refiner radius 1"] = named["thorough"].with_refiner(cc.SaddlePoint(1, cc.OnReject.KEEP_CENTER_OF_MASS))
     return {name: cc.Detector(cfg.without_orientation()) for name, cfg in named.items()}
 
 

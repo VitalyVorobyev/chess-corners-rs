@@ -1,16 +1,14 @@
 //! Corner detection utilities built on top of the dense ChESS response map.
-// The settings that become constants keep working until 3.0.
-#![allow(deprecated)]
 
-use super::neighbors::{count_positive_neighbors, is_local_max};
 use super::response::chess_response_u8;
+use super::ring::RING_RADIUS;
 use crate::detect::{Corner, CornerDescriptor};
 use crate::imageview::ImageView;
-use crate::orientation::describe_corners;
+use crate::orientation::{describe_corners, OrientationMethod};
 use crate::refine::{
     refine_each, CenterOfMassRefiner, CornerRefiner, RefineContext, RefineResult, RefineStatus,
 };
-use crate::{ChessParams, ResponseMap};
+use crate::ResponseMap;
 
 #[cfg(feature = "tracing")]
 use tracing::instrument;
@@ -19,12 +17,23 @@ use tracing::instrument;
 /// against the threshold together: it skips a block with none above.
 const SCAN_BLOCK: usize = 32;
 
+/// Half-width of the non-maximum suppression window, in pixels.
+pub(crate) const NMS_RADIUS: usize = 2;
+
+/// Fewest positive neighbours in that window a peak needs: an isolated
+/// positive pixel is noise.
+const MIN_CLUSTER_SIZE: usize = 2;
+
 /// Compute corners starting from an 8-bit grayscale image.
 ///
 /// This is a convenience that combines:
 /// - chess_response_u8 (dense response map)
 /// - thresholding + NMS
-/// - the center-of-mass localizer configured by [`ChessParams::center_of_mass`]
+/// - the center-of-mass localizer
+/// - the fit of the two grid axes with `orientation`, or none
+///
+/// `threshold` is an absolute floor on the raw response: a corner needs a
+/// response above it, and above 0.
 ///
 /// # Panics
 ///
@@ -33,7 +42,8 @@ pub fn find_corners_u8(
     img: &[u8],
     w: usize,
     h: usize,
-    params: &ChessParams,
+    threshold: f32,
+    orientation: Option<OrientationMethod>,
 ) -> Vec<CornerDescriptor> {
     assert_eq!(
         img.len(),
@@ -42,40 +52,23 @@ pub fn find_corners_u8(
         img.len(),
         w * h,
     );
-    let mut refiner = CenterOfMassRefiner::new(params.center_of_mass);
-    find_corners_u8_with_refiner(img, w, h, params, &mut refiner)
-}
-
-/// Compute corners starting from an 8-bit grayscale image using the given refiner.
-pub(crate) fn find_corners_u8_with_refiner(
-    img: &[u8],
-    w: usize,
-    h: usize,
-    params: &ChessParams,
-    refiner: &mut dyn CornerRefiner,
-) -> Vec<CornerDescriptor> {
-    let resp = chess_response_u8(img, w, h, params);
-    let image =
-        ImageView::from_u8_slice(w, h, img).expect("image dimensions must match buffer length");
-    let corners = detect_corners_from_response_with_refiner(&resp, params, Some(image), refiner);
-    let desc_radius = params.ring_radius();
-    describe_corners(img, w, h, desc_radius, corners, params.orientation_method)
+    let resp = chess_response_u8(img, w, h);
+    let corners = detect_corners_from_response(&resp, threshold);
+    describe_corners(img, w, h, corners, orientation)
 }
 
 /// Core detector: run NMS + the center-of-mass localizer on an existing
 /// response map.
 ///
-/// Useful if you want to reuse the response map for debugging or tuning. Honors
-/// the absolute response threshold, enforces the configurable NMS radius, and
-/// rejects isolated responses via `min_cluster_size`.
-pub fn detect_corners_from_response(resp: &ResponseMap, params: &ChessParams) -> Vec<Corner> {
-    let mut refiner = CenterOfMassRefiner::new(params.center_of_mass);
-    detect_corners_from_response_with_refiner(resp, params, None, &mut refiner)
+/// Useful if you want to reuse the response map for debugging or tuning. A
+/// corner is the maximum of its 5×5 neighbourhood, has a response above
+/// `threshold` and above 0, and has at least two neighbours there with a
+/// positive response.
+pub fn detect_corners_from_response(resp: &ResponseMap, threshold: f32) -> Vec<Corner> {
+    detect_corners_from_response_with_refiner(resp, threshold, None, &mut CenterOfMassRefiner)
 }
 
-/// Detector variant that localizes the peaks with `refiner` — the
-/// center-of-mass localizer or an image refiner — instead of
-/// [`ChessParams::center_of_mass`].
+/// [`detect_corners_from_response`] with the peaks localized by `refiner`.
 ///
 /// Wires [`detect_peaks_from_response_with_refine_radius`] (stage 1:
 /// threshold + NMS + cluster-filter on the response map) into
@@ -84,11 +77,11 @@ pub fn detect_corners_from_response(resp: &ResponseMap, params: &ChessParams) ->
 /// that want to inspect or replace either half.
 pub fn detect_corners_from_response_with_refiner(
     resp: &ResponseMap,
-    params: &ChessParams,
+    threshold: f32,
     image: Option<ImageView<'_>>,
     refiner: &mut dyn CornerRefiner,
 ) -> Vec<Corner> {
-    let peaks = detect_peaks_from_response_with_refine_radius(resp, params, refiner.radius());
+    let peaks = detect_peaks_from_response_with_refine_radius(resp, threshold, refiner.radius());
     refine_corners_on_image(peaks, image, Some(resp), refiner)
 }
 
@@ -100,7 +93,7 @@ pub fn detect_corners_from_response_with_refiner(
 /// this stage — image-domain subpixel refinement runs separately in
 /// [`refine_corners_on_image`].
 ///
-/// A peak keeps a margin of the NMS radius plus `refine_radius` pixels to
+/// A peak keeps a margin of the NMS radius (2) plus `refine_radius` pixels to
 /// the part of the map that holds responses, so its whole NMS window is
 /// evaluated and a refiner with that patch half-width can operate on it.
 /// Pass `refine_radius = 0` when no refiner needs the extra border. In a
@@ -113,21 +106,32 @@ pub fn detect_corners_from_response_with_refiner(
 /// variant that combines both stages.
 #[cfg_attr(
     feature = "tracing",
-    instrument(level = "debug", skip(resp, params), fields(w = resp.w, h = resp.h))
+    instrument(level = "debug", skip(resp), fields(w = resp.w, h = resp.h))
 )]
 pub fn detect_peaks_from_response_with_refine_radius(
     resp: &ResponseMap,
-    params: &ChessParams,
+    threshold: f32,
     refine_radius: i32,
 ) -> Vec<Corner> {
-    search_peaks(resp, params, refine_radius).0
+    search_peaks(resp, threshold, refine_radius).0
+}
+
+/// The rows of the suppression window around `(x, y)`, which must lie inside
+/// the map.
+// An inclusive range costs 3% of a frame.
+#[inline]
+fn window(resp: &ResponseMap, x: usize, y: usize) -> impl Iterator<Item = &[f32]> {
+    (y - NMS_RADIUS..y + NMS_RADIUS + 1).map(move |row| {
+        let start = row * resp.w + x - NMS_RADIUS;
+        &resp.data[start..start + 2 * NMS_RADIUS + 1]
+    })
 }
 
 /// [`detect_peaks_from_response_with_refine_radius`] and the number of
 /// candidates it dropped for having too few positive neighbours.
 pub(crate) fn search_peaks(
     resp: &ResponseMap,
-    params: &ChessParams,
+    threshold: f32,
     refine_radius: i32,
 ) -> (Vec<Corner>, usize) {
     let w = resp.w;
@@ -137,24 +141,19 @@ pub(crate) fn search_peaks(
         return (Vec::new(), 0);
     }
 
-    // Absolute response floor. The paper's acceptance criterion is
-    // "R > 0", so we use a strict comparison below; the default
-    // `threshold = 0.0` reduces to "accept any strictly positive
-    // response", the paper's contract.
-    let thr = params.threshold.max(0.0);
-
-    let nms_r = params.nms_radius as i32;
-    let ring_r = params.ring_radius() as usize;
+    // The paper accepts `R > 0`: the comparison below is strict, and a
+    // negative threshold accepts no more than 0 does.
+    let thr = threshold.max(0.0);
 
     // Stay far enough inside the responses to have a full NMS window and a
     // full refinement window.
     let [vx0, vy0, vx1, vy1] = resp.valid.unwrap_or([
-        ring_r,
-        ring_r,
-        w.saturating_sub(ring_r),
-        h.saturating_sub(ring_r),
+        RING_RADIUS,
+        RING_RADIUS,
+        w.saturating_sub(RING_RADIUS),
+        h.saturating_sub(RING_RADIUS),
     ]);
-    let margin = nms_r.saturating_add(refine_radius).max(0) as usize;
+    let margin = NMS_RADIUS + refine_radius.max(0) as usize;
     let xs = vx0 + margin..vx1.saturating_sub(margin);
     let ys = vy0 + margin..vy1.saturating_sub(margin);
     if xs.is_empty() {
@@ -177,16 +176,15 @@ pub(crate) fn search_peaks(
                 }
                 let x = xs.start + block * SCAN_BLOCK + i;
 
-                // Local maximum in NMS window
-                if !is_local_max(resp.data(), resp.w, resp.h, x, y, nms_r, v) {
+                if window(resp, x, y).any(|row| row.iter().any(|&other| other > v)) {
                     continue;
                 }
-
-                // Reject isolated pixels: require a minimum number of positive
-                // neighbors in the same NMS window.
-                let cluster_size =
-                    count_positive_neighbors(resp.data(), resp.w, resp.h, x, y, nms_r);
-                if cluster_size < params.min_cluster_size {
+                let positive = window(resp, x, y)
+                    .flatten()
+                    .filter(|&&other| other > 0.0)
+                    .count();
+                // `v` itself is not a neighbour.
+                if positive - usize::from(v > 0.0) < MIN_CLUSTER_SIZE {
                     isolated += 1;
                     continue;
                 }
@@ -303,9 +301,7 @@ mod tests {
     use crate::detect::chess::response::{
         chess_response_u8_into, chess_response_u8_patch, chess_response_u8_patch_into, Roi,
     };
-    use crate::refine::{
-        CenterOfMassConfig, CenterOfMassRefiner, RefineContext, RefineStatus, Refiner,
-    };
+    use crate::refine::{RefineContext, RefineStatus, SaddlePointRefiner};
     use image::{GrayImage, Luma};
 
     fn make_quadrant_corner(size: u32, dark: u8, bright: u8) -> GrayImage {
@@ -335,11 +331,8 @@ mod tests {
             state ^= state << 17;
             state >> 32
         };
-        let params = ChessParams {
-            threshold: 30.0,
-            ..ChessParams::default()
-        };
-        let border = (params.ring_radius() + params.nms_radius) as usize;
+        const THRESHOLD: f32 = 30.0;
+        let border = RING_RADIUS + NMS_RADIUS;
         let mut found = 0;
         for one_in in [1, 4, 40, 400] {
             for w in 2 * border + 1..2 * border + 2 * SCAN_BLOCK + 3 {
@@ -355,18 +348,20 @@ mod tests {
                 for y in border..h - border {
                     for x in border..w - border {
                         let v = resp.at(x, y);
-                        let r = params.nms_radius as i32;
-                        let above = v > params.threshold || v.is_nan();
-                        if above
-                            && is_local_max(resp.data(), w, h, x, y, r, v)
-                            && count_positive_neighbors(resp.data(), w, h, x, y, r)
-                                >= params.min_cluster_size
-                        {
+                        let (mut maximum, mut cluster) = (true, 0);
+                        for (dx, dy) in (0..25).map(|i| (i % 5, i / 5)).filter(|&d| d != (2, 2)) {
+                            let other = resp.at(x + dx - 2, y + dy - 2);
+                            if other > v {
+                                maximum = false;
+                            }
+                            cluster += i32::from(other > 0.0);
+                        }
+                        if (v > THRESHOLD || v.is_nan()) && maximum && cluster >= 2 {
                             expected.push([x as f32, y as f32, v].map(f32::to_bits));
                         }
                     }
                 }
-                let peaks = detect_peaks_from_response_with_refine_radius(&resp, &params, 0);
+                let peaks = detect_peaks_from_response_with_refine_radius(&resp, THRESHOLD, 0);
                 let peaks: Vec<_> = peaks
                     .iter()
                     .map(|c| [c.x, c.y, c.strength].map(f32::to_bits))
@@ -384,9 +379,8 @@ mod tests {
     fn reused_maps_give_the_peaks_of_fresh_maps() {
         let (w, h) = (96, 80);
         let img = chess_corners_testutil::textured_image(w, h, 3);
-        let params = ChessParams::default();
         let peaks = |resp: &ResponseMap| -> Vec<[u32; 3]> {
-            detect_peaks_from_response_with_refine_radius(resp, &params, 0)
+            detect_peaks_from_response_with_refine_radius(resp, 0.0, 0)
                 .iter()
                 .map(|c| [c.x, c.y, c.strength].map(f32::to_bits))
                 .collect()
@@ -402,13 +396,13 @@ mod tests {
         let mut found = 0;
         for (x0, y0, x1, y1) in rois {
             let roi = Roi::new(x0, y0, x1, y1).unwrap();
-            chess_response_u8_patch_into(&img, w, h, &params, roi, &mut map);
-            let fresh = chess_response_u8_patch(&img, w, h, &params, roi);
+            chess_response_u8_patch_into(&img, w, h, roi, &mut map);
+            let fresh = chess_response_u8_patch(&img, w, h, roi);
             assert_eq!(peaks(&map), peaks(&fresh), "{roi:?}");
             found += peaks(&map).len();
 
-            chess_response_u8_into(&img, w, h, &params, &mut map);
-            let fresh = chess_response_u8(&img, w, h, &params);
+            chess_response_u8_into(&img, w, h, &mut map);
+            let fresh = chess_response_u8(&img, w, h);
             assert_eq!(peaks(&map), peaks(&fresh), "whole image after {roi:?}");
             found += peaks(&map).len();
         }
@@ -419,16 +413,12 @@ mod tests {
     /// it rejects gets the fallback's.
     #[test]
     fn rejected_peaks_fall_back_and_accepted_peaks_are_unchanged() {
-        use crate::refine::{SaddlePointConfig, SaddlePointRefiner};
-
         let size = 32u32;
         let img = make_quadrant_corner(size, 20, 220);
         let view = ImageView::from_u8_slice(size as usize, size as usize, img.as_raw()).unwrap();
-        let params = ChessParams::default();
-        let resp = chess_response_u8(img.as_raw(), size as usize, size as usize, &params);
+        let resp = chess_response_u8(img.as_raw(), size as usize, size as usize);
         let peaks = vec![Corner::new(16.0, 16.0, 1.0)];
-        let saddle = || SaddlePointRefiner::new(SaddlePointConfig::default());
-        let com = || CenterOfMassRefiner::new(Default::default());
+        let saddle = || SaddlePointRefiner::new(2);
 
         // Accepted by the primary: the fallback changes nothing.
         let primary =
@@ -439,40 +429,31 @@ mod tests {
             Some(view),
             Some(&resp),
             &mut saddle(),
-            &mut com(),
+            &mut CenterOfMassRefiner,
         );
         assert_eq!(bits(&with_fallback), bits(&primary));
 
         // Rejected by the primary (a radius-0 fit rejects every seed): the
         // fallback's position, where dropping would lose the corner.
-        let cfg = SaddlePointConfig {
-            radius: 0,
-            ..Default::default()
-        };
-        let rejecting = || SaddlePointRefiner::new(cfg);
+        let rejecting = || SaddlePointRefiner::new(0);
         let dropped =
             refine_corners_on_image(peaks.clone(), Some(view), Some(&resp), &mut rejecting());
         assert!(dropped.is_empty());
-        let fallback_only =
-            refine_corners_on_image(peaks.clone(), Some(view), Some(&resp), &mut com());
+        let fallback_only = refine_corners_on_image(
+            peaks.clone(),
+            Some(view),
+            Some(&resp),
+            &mut CenterOfMassRefiner,
+        );
         assert_eq!(fallback_only.len(), 1);
         let kept = refine_corners_on_image_with_fallback(
             peaks,
             Some(view),
             Some(&resp),
             &mut rejecting(),
-            &mut com(),
+            &mut CenterOfMassRefiner,
         );
         assert_eq!(bits(&kept), bits(&fallback_only));
-    }
-
-    /// The saddle-point image refiner and the center-of-mass fallback.
-    fn refiners() -> (Refiner, Refiner) {
-        use crate::refine::RefinerKind;
-        (
-            Refiner::from_kind(RefinerKind::SaddlePoint(Default::default())),
-            Refiner::CenterOfMass(CenterOfMassRefiner::new(Default::default())),
-        )
     }
 
     /// Position bits of each corner.
@@ -492,9 +473,9 @@ mod tests {
         gaussian_blur(&mut img, SIZE, 2.5);
         add_gaussian_noise(&mut img, 10.0, 255);
         let view = ImageView::from_u8_slice(SIZE, SIZE, &img).unwrap();
-        let resp = chess_response_u8(&img, SIZE, SIZE, &ChessParams::default());
+        let resp = chess_response_u8(&img, SIZE, SIZE);
         let peaks = vec![Corner::new(15.0, 15.0, 1.0)];
-        let (mut saddle, mut com) = refiners();
+        let (mut saddle, mut com) = (SaddlePointRefiner::new(2), CenterOfMassRefiner);
 
         let primary = saddle.refine([15.0, 15.0], RefineContext::new(Some(view), None));
         assert_eq!(primary.status, RefineStatus::Accepted);
@@ -526,9 +507,9 @@ mod tests {
         let mut img = aa_chessboard(SIZE, 10, (1.7, 10.4), 40, 200);
         gaussian_blur(&mut img, SIZE, 0.8);
         let view = ImageView::from_u8_slice(SIZE, SIZE, &img).unwrap();
-        let resp = chess_response_u8(&img, SIZE, SIZE, &ChessParams::default());
+        let resp = chess_response_u8(&img, SIZE, SIZE);
         let peaks = vec![Corner::new(2.0, 10.0, 1.0)];
-        let (mut saddle, mut com) = refiners();
+        let (mut saddle, mut com) = (SaddlePointRefiner::new(2), CenterOfMassRefiner);
 
         let ctx = RefineContext::new(Some(view), Some(&resp));
         let primary = saddle.refine([2.0, 10.0], ctx);
@@ -553,8 +534,7 @@ mod tests {
     #[should_panic(expected = "find_corners_u8: img.len()")]
     fn find_corners_u8_panics_on_dimension_mismatch() {
         let img = vec![0u8; 10];
-        let params = ChessParams::default();
-        let _ = find_corners_u8(&img, 4, 4, &params);
+        let _ = find_corners_u8(&img, 4, 4, 0.0, None);
     }
 
     #[test]
@@ -562,10 +542,13 @@ mod tests {
         use core::f32::consts::{FRAC_PI_2, PI};
 
         let size = 32u32;
-        let params = ChessParams::default();
 
         let img = make_quadrant_corner(size, 20, 220);
-        let corners = find_corners_u8(img.as_raw(), size as usize, size as usize, &params);
+        let detect = |img: &GrayImage| {
+            let side = size as usize;
+            find_corners_u8(img, side, side, 0.0, Some(OrientationMethod::RingFit))
+        };
+        let corners = detect(&img);
         assert!(!corners.is_empty(), "expected at least one descriptor");
 
         let best = corners
@@ -607,8 +590,7 @@ mod tests {
             p[0] = p[0].saturating_add(5);
         }
 
-        let brighter_corners =
-            find_corners_u8(brighter.as_raw(), size as usize, size as usize, &params);
+        let brighter_corners = detect(&brighter);
         assert!(!brighter_corners.is_empty());
         let best_brighter = brighter_corners
             .iter()
@@ -639,45 +621,14 @@ mod tests {
         resp.data[(cy + 1) * w + cx] = 5.0;
         resp.data[(cy + 1) * w + (cx + 1)] = 4.0;
 
-        let params = ChessParams::default();
-
-        let mut refiner = CenterOfMassRefiner::new(CenterOfMassConfig::default());
         let ctx = RefineContext::new(None, Some(&resp));
-        let expected = refiner.refine([cx as f32, cy as f32], ctx);
+        let expected = CenterOfMassRefiner.refine([cx as f32, cy as f32], ctx);
         assert_eq!(expected.status, RefineStatus::Accepted);
 
-        let corners = detect_corners_from_response(&resp, &params);
+        let corners = detect_corners_from_response(&resp, 0.0);
         assert_eq!(corners.len(), 1);
         let c = &corners[0];
         assert!((c.x - expected.x).abs() < 1e-6);
         assert!((c.y - expected.y).abs() < 1e-6);
-    }
-
-    #[test]
-    fn center_of_mass_radius_controls_margin() {
-        let mut resp = ResponseMap::new(30, 30, vec![0.0; 30 * 30]);
-
-        let cx = 10usize;
-        let cy = 10usize;
-        let w = resp.w;
-
-        resp.data[cy * w + cx] = 10.0;
-        resp.data[cy * w + (cx + 1)] = 1.0;
-        resp.data[(cy + 1) * w + cx] = 1.0;
-
-        let mut params = ChessParams {
-            threshold: 0.5,
-            ..Default::default()
-        };
-
-        let baseline = detect_corners_from_response(&resp, &params);
-        assert_eq!(baseline.len(), 1, "expected baseline detection");
-
-        params.center_of_mass = CenterOfMassConfig { radius: 4 };
-        let shrunk = detect_corners_from_response(&resp, &params);
-        assert!(
-            shrunk.is_empty(),
-            "larger center-of-mass radius should increase border and skip the corner"
-        );
     }
 }

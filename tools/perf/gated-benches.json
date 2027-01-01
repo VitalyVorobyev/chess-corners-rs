@@ -10,7 +10,7 @@
     "back-to-back runs, so a 2% gate does not false-fail on them. Sub-millisecond",
     "and allocation-bound microbenches were EXCLUDED because their scheduling /",
     "allocator jitter exceeds 2% even with same-runner comparison:",
-    "  - nms_scaling/radius_1, radius_2  (<0.4 ms, +3..10% no-op jitter)",
+    "  - nms_scaling/*                   (<0.4 ms, +3..10% no-op jitter)",
     "  - pyramid .../fresh_buffers/*      (per-iter alloc, +11% no-op jitter)",
     "  - orientation_fit/*                (single-corner, ns..us scale)",
     "Whole targets excluded as too coarse/variable for a 2% gate: refiners",
@@ -61,16 +61,6 @@
         "chess_response_kernel/256x256",
         "chess_response_kernel/512x512",
         "chess_response_kernel/1024x1024"
-      ]
-    },
-    {
-      "crate": "chess-corners-core",
-      "bench": "nms_scaling",
-      "features": ["simd"],
-      "filter": "nms_scaling/radius_(4|8)",
-      "ids": [
-        "nms_scaling/radius_4",
-        "nms_scaling/radius_8"
       ]
     },
     {

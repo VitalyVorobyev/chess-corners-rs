@@ -26,9 +26,10 @@ TRUTH = np.array([24.30, 23.80])
 SQUARE_PX, ROTATION_DEG, LENS_BLUR_PX, NOISE = 8.0, 20.0, 1.5, 2.0
 DRAWS = 600
 HALF_RANGE_PX = 0.2
+UNREFINED = cc.DetectorConfig(threshold=30.0, refiner=None)
 LOCALIZERS = [
-    ("Center of mass", cc.DetectorConfig.chess(), AQUA),
-    ("SaddlePoint", cc.DetectorConfig.chess().with_refiner(cc.ImageRefiner.saddle_point()), BLUE),
+    ("Center of mass", UNREFINED, AQUA),
+    ("SaddlePoint", UNREFINED.with_refiner(cc.SaddlePoint(2)), BLUE),
 ]
 
 

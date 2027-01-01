@@ -91,8 +91,9 @@ import init, { ChessDetector, DetectorConfig } from '@vitavision/chess-corners';
 
 await init();
 
-// Seeded at half resolution, which saves time on large frames, for chessboard
-// squares of 14 px and more (ChArUco: 80 px), and without the axes. Drop withoutOrientation() if you use them.
+// Searched at half resolution, which saves time on large frames, for chessboard
+// squares of 14 px and more (ChArUco: 80 px), and without the axes. Drop
+// withoutOrientation() if you use them.
 const cfg = DetectorConfig.fast().withoutOrientation();
 const detector = ChessDetector.withConfig(cfg);
 
@@ -142,18 +143,16 @@ ctx.putImageData(out, 0, 0);
 
 The book [reads two reports line by line](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#reading-the-report).
 
-## Typed configuration
+## Configuration
 
-Every detector knob is reachable through a typed `DetectorConfig` tree.
-Construct one with a preset and tweak only the fields you need:
+A `DetectorConfig` has four fields. Start from a preset:
 
-| Preset | Searches | Chessboard squares | ChArUco squares |
-|--------|----------|-------------------:|----------------:|
-| `fast()` | half resolution first | 14 px and more | 80 px and more |
+| Preset | Searches at | Chessboard squares | ChArUco squares |
+|--------|-------------|-------------------:|----------------:|
+| `fast()` | half resolution | 14 px and more | 80 px and more |
 | `balanced()` (the default) | full resolution | 7 px and more | 40 px and more |
 | `thorough()` | double resolution | 5 px and more | 20 px and more |
 
-`chess()` has no image refiner: its corners are the centers of mass of the response.
 `fast()` saves time on large images; on small ones with many corners it can be
 slower than `balanced()`. PuzzleBoard squares below 20 px need `thorough()`.
 
@@ -161,8 +160,10 @@ slower than `balanced()`. PuzzleBoard squares below 20 px need `thorough()`.
 import init, {
   ChessDetector,
   DetectorConfig,
-  ImageRefiner,
-  SaddlePointConfig,
+  OnReject,
+  OrientationMethod,
+  SaddlePoint,
+  SearchScale,
 } from '@vitavision/chess-corners';
 
 await init();
@@ -172,46 +173,32 @@ const cfg = DetectorConfig.balanced();
 cfg.threshold = 100.0; // cluttered background
 const video = DetectorConfig.fast().withoutOrientation();
 
-// The saddle-point refiner with a wider window, for defocused images.
-const sp = new SaddlePointConfig();
-sp.radius = 5;
-const defocused = DetectorConfig.balanced().withRefiner(ImageRefiner.saddlePointWith(sp));
+// All four fields. This is thorough():
+const thorough = new DetectorConfig()
+  .withThreshold(30.0)
+  .withScale(SearchScale.Double)
+  .withRefiner(new SaddlePoint(2, OnReject.KeepCenterOfMass))
+  .withOrientation(OrientationMethod.RingFit);
 
 const detector = ChessDetector.withConfig(cfg);
 ```
 
+| Field | Values |
+|-------|--------|
+| `threshold` | The absolute response a corner must exceed. Higher gives fewer corners. |
+| `scale` | `SearchScale.Half`, `Full`, `Double`, `Triple` or `Quadruple`. Positions are in input pixels at every scale. |
+| `refiner` | `new SaddlePoint(radius, onReject)`, or `undefined` to leave corners at the center of mass of the detector's response. `onReject` is `OnReject.Drop` when left out. |
+| `orientation` | `OrientationMethod.RingFit` or `DiskFit`, or `undefined` to skip the fit |
+
 The [configuration reference](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#22-configuration-reference)
-gives the unit of every field and says which ones to leave alone.
+says what each field does and when to change it.
 
-`ImageRefiner` is an immutable value: `ImageRefiner.saddlePoint()` (default
-tuning, radius 2, while `fast()` and `balanced()` use 3) or `ImageRefiner.saddlePointWith(cfg)` (a copy of a
-`SaddlePointConfig`). Its `kind` is `"saddle_point"`; `saddlePointConfig`
-returns a copy of the payload. `cfg.refiner` is the current refiner or
-`undefined`. The refiner replaces the center of mass of the detector response,
-starts from the integer response peak and drops the corners it rejects, unless
-`cfg.strategy.chess.onRefinerReject = OnRefinerReject.KeepCenterOfMass` gives
-them, and the corners it does not converge on, their center-of-mass position.
-JSON: `"refiner"` is `null` for none, or `{"saddle_point": {...}}`; an absent key
-is the default, a saddle-point refiner with radius 3.
-
-### Nested edits propagate
-
-Getters return wrappers that share storage with the parent, so chained
-mutation works without a round-trip:
+`getConfig()` returns a copy. Changes reach the detector with `applyConfig()`:
 
 ```ts
-cfg.strategy.chess.onRefinerReject = OnRefinerReject.KeepCenterOfMass;
-cfg.multiscale = MultiscaleConfig.singleScale();
-```
-
-`getConfig()` returns an independent snapshot whose cells are detached
-from the live detector. Use `applyConfig()` to commit edits made on the
-snapshot:
-
-```ts
-const snapshot = detector.getConfig();
-snapshot.threshold = 100.0;
-detector.applyConfig(snapshot);
+const copy = detector.getConfig();
+copy.threshold = 100.0;
+detector.applyConfig(copy);
 ```
 
 ### JSON configuration and schema
@@ -222,22 +209,18 @@ schema-driven settings form. The package ships the JSON Schema
 descriptions, defaults and numeric bounds come from the Rust docs.
 
 ```ts
-import init, { DetectorConfig, ChessDetector, default_detector_config_json } from '@vitavision/chess-corners';
-
-await init();
-const json = JSON.parse(default_detector_config_json()); // plain object, snake_case keys
-json.threshold = 100.0;
-json.orientation_method = null;                           // skip the orientation fit
-const cfg = DetectorConfig.fromJson(JSON.stringify(json)); // throws Error on bad JSON
-const detector = ChessDetector.withConfig(cfg);
-const roundTrip = JSON.parse(cfg.toJson());
+const cfg = DetectorConfig.fromJson(`{
+  "threshold": 30.0,
+  "scale": "double",
+  "refiner": { "saddle_point": { "radius": 2, "on_reject": "keep_center_of_mass" } },
+  "orientation": null
+}`); // throws Error on bad JSON
+const text = cfg.toJson();
 ```
 
-Every key is optional; omitted fields take their defaults, so `'{}'` is
-`DetectorConfig.balanced()`.
-An unknown key at any level throws an `Error` that names it
-(``unknown field `treshold`, ...``); for a setting of an older version the message
-says what to do instead. In a bundler the schema file can be imported from
+An absent key takes the value of `balanced()`, and `null` is none. An unknown
+key throws an `Error` that names it (``unknown field `treshold`, ...``). In a
+bundler the schema file can be imported from
 `@vitavision/chess-corners/schemas/detector_config.json`; the package has
 no `exports` map, so any deep import path works.
 
@@ -248,7 +231,7 @@ no `exports` map, so any deep import path works.
 | Method | Description |
 |--------|-------------|
 | `new ChessDetector()` | Create detector with the default config, `DetectorConfig.balanced()` |
-| `ChessDetector.withConfig(cfg)` | Create detector seeded from a typed `DetectorConfig` |
+| `ChessDetector.withConfig(cfg)` | Create detector from a `DetectorConfig` |
 | `detector.getConfig()` | Snapshot the live configuration as a `DetectorConfig` |
 | `detector.applyConfig(cfg)` | Replace the configuration with the given `DetectorConfig` |
 | `detect(pixels, w, h)` | Detect corners from grayscale `Uint8Array` |
@@ -266,13 +249,6 @@ no `exports` map, so any deep import path works.
 | `diagnosticsResponseMapRgba(pixels, w, h)` | The same for RGBA pixels |
 
 A map position `p` is the input position `origin + p / scale`, in x and in y.
-
-### Deprecated
-
-These settings become constants, and work until then; the type declarations give
-the value of each: `mergeRadius`, `detection`, the numbers of the pyramid,
-`strategy.chess.ring` and `strategy.chess.centerOfMass`, and `detMargin`,
-`maxOffset` and `minAbsDet` of `SaddlePointConfig`.
 
 ### Output format
 
@@ -294,7 +270,7 @@ The orientation fit is the dominant per-corner cost, and it is optional. When it
 
 ## Binary size
 
-~311 KB raw, ~127 KB gzipped (no parallelism, no SIMD; default features; includes the JSON config path). Reproduce with:
+~227 KB raw, ~102 KB gzipped (no parallelism, no SIMD; default features; includes the JSON config path). Reproduce with:
 
 ```bash
 wasm-pack build crates/chess-corners-wasm --target web --release

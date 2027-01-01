@@ -49,18 +49,15 @@
 //!     --out raw.json
 //! ```
 
-// It reads the deprecated `merge_radius`.
-#![allow(deprecated)]
-
 use std::hint::black_box;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use chess_corners::{DetectorConfig, ImageRefiner, OrientationMethod};
+use chess_corners::{DetectorConfig, ImageRefiner, OrientationMethod, SaddlePoint};
 use chess_corners_core::{
     chess_response_u8, describe_corners, detect_peaks_from_response_with_refine_radius,
     merge_corners_simple, refine_corners_on_image, CenterOfMassRefiner, CornerDescriptor,
-    CornerRefiner, ImageView, Refiner, RefinerKind,
+    CornerRefiner, ImageView, Refiner, SaddlePointRefiner,
 };
 use image::{imageops::FilterType, ImageReader, Rgb, RgbImage};
 use serde_json::json;
@@ -79,6 +76,9 @@ const ORIENTATIONS: [&str; 3] = ["ring_fit", "disk_fit", "off"];
 
 /// The config whose corners the overlay shows.
 const OVERLAY_ID: &str = "center_of_mass__ring_fit";
+
+/// Corners closer than this are merged, as the facade does, px.
+const MERGE_RADIUS: f32 = 3.0;
 
 /// Previews wider than this are downscaled for the committed PNG; the
 /// detector still runs on the full-resolution image.
@@ -160,10 +160,10 @@ struct ConfigSpec {
 /// Apply the requested orientation variant to a base config.
 fn with_orientation(cfg: DetectorConfig, orientation: &str) -> DetectorConfig {
     match orientation {
-        "disk_fit" => cfg.with_orientation_method(OrientationMethod::DiskFit),
+        "disk_fit" => cfg.with_orientation(OrientationMethod::DiskFit),
         "off" => cfg.without_orientation(),
         // "ring_fit" (and any unexpected value) → explicit RingFit.
-        _ => cfg.with_orientation_method(OrientationMethod::RingFit),
+        _ => cfg.with_orientation(OrientationMethod::RingFit),
     }
 }
 
@@ -172,11 +172,12 @@ fn build_specs() -> Vec<ConfigSpec> {
     let mut specs = Vec::with_capacity(6);
     let refiners: [(&str, Option<ImageRefiner>); 2] = [
         ("center_of_mass", None),
-        ("saddle_point", Some(ImageRefiner::saddle_point())),
+        ("saddle_point", Some(SaddlePoint::new(2).into())),
     ];
     for (refiner, image_refiner) in refiners {
         for orientation in ORIENTATIONS {
-            let mut cfg = with_orientation(DetectorConfig::chess(), orientation);
+            let mut cfg =
+                with_orientation(DetectorConfig::balanced(), orientation).with_threshold(30.0);
             cfg.refiner = image_refiner;
             specs.push(ConfigSpec {
                 id: format!("{refiner}__{orientation}"),
@@ -200,34 +201,33 @@ fn measure(
     warmup: usize,
     reps: usize,
 ) -> (Vec<CornerDescriptor>, StageTimes) {
-    let params = cfg.chess_params();
-    let method = cfg.orientation_method;
-    let desc_radius = params.ring_radius();
-    let merge_radius = cfg.merge_radius;
+    let (threshold, method) = (cfg.threshold, cfg.orientation);
 
     // The image refiner replaces the center of mass, as in the facade.
     let mut refiner = match cfg.refiner {
-        Some(ImageRefiner::SaddlePoint(c)) => Refiner::from_kind(RefinerKind::SaddlePoint(c)),
-        _ => Refiner::CenterOfMass(CenterOfMassRefiner::new(params.center_of_mass)),
+        Some(ImageRefiner::SaddlePoint(c)) => {
+            Refiner::SaddlePoint(SaddlePointRefiner::new(c.radius))
+        }
+        _ => Refiner::CenterOfMass(CenterOfMassRefiner),
     };
     let refine_border = refiner.radius();
 
     // Canonical artifacts threaded between stages and used for the final
     // descriptor count / overlay.
-    let resp = chess_response_u8(data, w, h, &params);
-    let peaks = detect_peaks_from_response_with_refine_radius(&resp, &params, refine_border);
+    let resp = chess_response_u8(data, w, h);
+    let peaks = detect_peaks_from_response_with_refine_radius(&resp, threshold, refine_border);
     let refined = refine_corners_on_image(peaks.clone(), Some(view), Some(&resp), &mut refiner);
     let mut refined_for_merge = refined.clone();
-    let merged = merge_corners_simple(&mut refined_for_merge, merge_radius);
-    let descriptors = describe_corners(data, w, h, desc_radius, merged.clone(), method);
+    let merged = merge_corners_simple(&mut refined_for_merge, MERGE_RADIUS);
+    let descriptors = describe_corners(data, w, h, merged.clone(), method);
 
     let t_response = time_stage(warmup, reps, || {
-        black_box(chess_response_u8(data, w, h, &params));
+        black_box(chess_response_u8(data, w, h));
     });
     let t_detection = time_stage(warmup, reps, || {
         black_box(detect_peaks_from_response_with_refine_radius(
             &resp,
-            &params,
+            threshold,
             refine_border,
         ));
     });
@@ -240,7 +240,7 @@ fn measure(
         ));
     });
     let t_orientation = time_stage_owned(warmup, reps, &merged, |m| {
-        black_box(describe_corners(data, w, h, desc_radius, m, method));
+        black_box(describe_corners(data, w, h, m, method));
     });
 
     (

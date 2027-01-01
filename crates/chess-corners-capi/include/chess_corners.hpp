@@ -77,105 +77,37 @@ private:
     cc_status status_;
 };
 
-/// Flat detector configuration mirroring `cc_config`.
+/// Detector configuration: a `cc_config` whose fields are set.
 ///
-/// Start from a preset (`Config::fast()`, `Config::thorough()`, ...) and tweak the
-/// public members. The default-constructed `Config` is `Config::balanced()`.
-///
-/// `multiscale` switches coarse-to-fine detection on. Start from
-/// `Config::fast()`, which has it on with two levels.
-///
-/// `refiner` is one of the `CC_IMAGE_REFINER_*` tags; `CC_IMAGE_REFINER_NONE`
-/// leaves corners at the center of mass of the response. `refiner_radius` is the half-size of the
-/// saddle-point window in pixels, `1` to `255`, or `0` for its default (`2`);
-/// it has no effect without a refiner.
-///
-/// `on_refiner_reject` is one of the `CC_ON_REFINER_REJECT_*` tags: what the
-/// detector does with a corner the image refiner rejects or does not
-/// converge on. Every preset but `Config::thorough()` selects
-/// `CC_ON_REFINER_REJECT_DROP`.
-///
-/// Deprecated, because 3.0 fixes them at the values of the presets:
-/// `nms_radius` (2), `min_cluster_size` (2), `merge_radius` (3 px),
-/// `pyramid_levels` (2) and `chess_ring` (canonical).
-struct Config {
-    cc_strategy_t strategy;
-    float threshold;
-    std::uint32_t nms_radius;
-    std::uint32_t min_cluster_size;
-    cc_image_refiner_t refiner;
-    cc_orientation_method_t orientation_method;
-    std::uint32_t multiscale;
-    float merge_radius;
-    std::uint32_t upscale_factor;
-    cc_chess_ring_t chess_ring;
-    cc_on_refiner_reject_t on_refiner_reject;
-    std::uint32_t pyramid_levels;
-    std::uint32_t refiner_radius;
-
-    /// The default configuration, `Config::balanced()`.
-    Config() noexcept : Config(from_c(cc_config_default())) {}
+/// Start from a preset (`Config::fast()`, `Config::thorough()`, ...) and change
+/// the fields your images need; `cc_config` describes them. The
+/// default-constructed `Config` is `Config::balanced()`.
+struct Config : cc_config {
+    Config() noexcept : cc_config(cc_config_default()) {}
 
     /// Wrap a C-level configuration.
-    static Config from_c(const cc_config& c) noexcept {
-        Config out{Uninit{}};
-        out.strategy = c.strategy;
-        out.threshold = c.threshold;
-        out.nms_radius = c.nms_radius;
-        out.min_cluster_size = c.min_cluster_size;
-        out.refiner = c.refiner;
-        out.orientation_method = c.orientation_method;
-        out.multiscale = c.multiscale;
-        out.merge_radius = c.merge_radius;
-        out.upscale_factor = c.upscale_factor;
-        out.chess_ring = c.chess_ring;
-        out.on_refiner_reject = c.on_refiner_reject;
-        out.pyramid_levels = c.pyramid_levels;
-        out.refiner_radius = c.refiner_radius;
-        return out;
-    }
+    static Config from_c(const cc_config& c) noexcept { return Config(c); }
 
-    /// Lower to the C-level configuration consumed by `cc_detect_u8`.
-    [[nodiscard]] cc_config to_c() const noexcept {
-        cc_config c;
-        c.strategy = strategy;
-        c.threshold = threshold;
-        c.nms_radius = nms_radius;
-        c.min_cluster_size = min_cluster_size;
-        c.refiner = refiner;
-        c.orientation_method = orientation_method;
-        c.multiscale = multiscale;
-        c.merge_radius = merge_radius;
-        c.upscale_factor = upscale_factor;
-        c.chess_ring = chess_ring;
-        c.on_refiner_reject = on_refiner_reject;
-        c.pyramid_levels = pyramid_levels;
-        c.refiner_radius = refiner_radius;
-        return c;
-    }
+    /// The C-level configuration.
+    [[nodiscard]] cc_config to_c() const noexcept { return *this; }
 
     /// Default configuration: `balanced()`.
-    static Config default_() noexcept { return from_c(cc_config_default()); }
-    /// ChESS seeded at half resolution: the fastest level on large images,
-    /// for chessboard squares of 14 px and more, ChArUco squares of 80 px and more.
-    static Config fast() noexcept { return from_c(cc_config_fast()); }
-    /// ChESS at full resolution: the default level, for chessboard squares of
+    static Config default_() noexcept { return Config(); }
+    /// Search at half resolution: the fastest level on large images, for
+    /// chessboard squares of 14 px and more, ChArUco squares of 80 px and more.
+    static Config fast() noexcept { return Config(cc_config_fast()); }
+    /// Search at full resolution: the default level, for chessboard squares of
     /// 7 px and more, PuzzleBoard squares of 20 px and more, ChArUco squares of
     /// 40 px and more.
-    static Config balanced() noexcept { return from_c(cc_config_balanced()); }
-    /// ChESS at double resolution: the slowest level, for chessboard squares
+    static Config balanced() noexcept { return Config(cc_config_balanced()); }
+    /// Search at double resolution: the slowest level, for chessboard squares
     /// of 5 px and more, ChArUco squares of 20 px and more. It finds smaller
     /// squares; its positions are better only beside markers and dots, and on
     /// small squares.
-    static Config thorough() noexcept { return from_c(cc_config_thorough()); }
-    /// The ChESS detector alone: single-scale, with no image refiner.
-    static Config chess() noexcept { return from_c(cc_config_chess()); }
+    static Config thorough() noexcept { return Config(cc_config_thorough()); }
 
 private:
-    // Tag used by the default constructor to build an uninitialized aggregate
-    // before copying preset fields in, without recursing into `Config()`.
-    struct Uninit {};
-    explicit Config(Uninit) noexcept {}
+    explicit Config(const cc_config& c) noexcept : cc_config(c) {}
 };
 
 /// Throw unless the linked library's ABI matches this header.

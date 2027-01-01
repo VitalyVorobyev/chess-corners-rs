@@ -76,7 +76,6 @@ fn bench_descriptor_fit(c: &mut Criterion) {
                         &img,
                         W,
                         H,
-                        5,
                         corners,
                         Some(OrientationMethod::RingFit),
                     ))
@@ -90,7 +89,6 @@ fn bench_descriptor_fit(c: &mut Criterion) {
 
 /// Single-corner two-axis fit.
 fn bench_orientation_fit(c: &mut Criterion) {
-    const RADIUS: u32 = 5;
     let dim = ORIENT_DIM;
     let (cx, cy) = ORIENT_CORNER;
 
@@ -131,7 +129,6 @@ fn bench_orientation_fit(c: &mut Criterion) {
                     black_box(view),
                     black_box(x),
                     black_box(y),
-                    RADIUS,
                     method,
                 ))
             });

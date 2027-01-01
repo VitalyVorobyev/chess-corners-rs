@@ -3,9 +3,6 @@ import pytest
 
 import chess_corners
 
-# The deprecated settings keep working until 3.0.
-pytestmark = pytest.mark.filterwarnings("ignore:.* (is|are) deprecated:DeprecationWarning")
-
 
 def _checkerboard(square_size: int = 16, squares: int = 8) -> np.ndarray:
     grid = (np.indices((squares, squares)).sum(axis=0) % 2).astype(np.uint8)
@@ -17,7 +14,6 @@ def test_detector_basic():
     img = _checkerboard(square_size=16, squares=8)
     cfg = chess_corners.DetectorConfig()
     cfg.threshold = 0.1
-    cfg.detection.min_cluster_size = 1
 
     detector = chess_corners.Detector(cfg)
     result = detector.detect(img)
@@ -35,7 +31,6 @@ def test_detect_without_orientation_yields_nan_axes():
     img = _checkerboard(square_size=16, squares=8)
     base = chess_corners.DetectorConfig()
     base.threshold = 0.1
-    base.detection.min_cluster_size = 1
 
     # Orientation on: angles and fit_std_errors are finite (N, 2) arrays.
     on = chess_corners.Detector(base).detect(img)
@@ -65,71 +60,9 @@ def test_detector_rejects_wrong_dtype():
         detector.detect(img)
 
 
-def test_image_refiner_variant_and_payload():
-    """ImageRefiner is a tagged value; `payload` returns the active tuning."""
-
-    scfg = chess_corners.SaddlePointConfig()
-    scfg.max_offset = 2.0
-    refiner = chess_corners.ImageRefiner.saddle_point(scfg)
-    assert refiner.kind == "saddle_point"
-    assert isinstance(refiner.payload, chess_corners.SaddlePointConfig)
-    assert refiner.payload.max_offset == pytest.approx(2.0)
-
-    assert refiner != chess_corners.ImageRefiner.saddle_point()
-    assert chess_corners.ImageRefiner.saddle_point() == chess_corners.ImageRefiner.saddle_point()
-
-
-def test_image_refiner_is_settable():
-    assert chess_corners.DetectorConfig().refiner.payload.radius == 3
-    cfg = chess_corners.DetectorConfig.chess()
-    assert cfg.refiner is None
-    cfg = cfg.with_refiner(chess_corners.ImageRefiner.saddle_point())
-    assert cfg.refiner.kind == "saddle_point"
-    cfg.refiner = None
-    assert cfg.refiner is None
-    assert cfg.with_refiner(chess_corners.ImageRefiner.saddle_point()).without_refiner().refiner is None
-
-
-def test_chess_center_of_mass_is_mutated_in_place():
-    cfg = chess_corners.DetectorConfig()
-    cfg.strategy.chess.center_of_mass.radius = 3
-    assert cfg.strategy.chess.center_of_mass.radius == 3
-    back = chess_corners.DetectorConfig.from_json(cfg.to_json())
-    assert back.strategy.chess.center_of_mass.radius == 3
-
-
-def test_config_roundtrip_and_print_helpers():
-    cfg = chess_corners.DetectorConfig.fast()
-    cfg.strategy.chess.ring = chess_corners.ChessRing.BROAD
-    cfg.threshold = 4.5
-    saddle = chess_corners.SaddlePointConfig()
-    saddle.max_offset = 2.0
-    cfg.refiner = chess_corners.ImageRefiner.saddle_point(saddle)
-
-    encoded = cfg.to_json()
-    decoded = chess_corners.DetectorConfig.from_json(encoded)
-
-    assert decoded.to_dict() == cfg.to_dict()
-    assert "threshold" in str(cfg)
-    assert "_native" not in chess_corners.__all__
-
-
-def test_detector_constructor_signature():
-    import inspect
-
-    sig = inspect.signature(chess_corners.Detector)
-    assert "cfg" in sig.parameters
-
-    cfg = chess_corners.DetectorConfig()
-    assert isinstance(cfg.strategy.chess, chess_corners.ChessConfig)
-    assert isinstance(
-        cfg.strategy.chess.center_of_mass, chess_corners.CenterOfMassConfig
-    )
-
-
 def test_detection_report_matches_detect():
     img = _checkerboard(square_size=16, squares=20)
-    for preset in ("fast", "balanced", "thorough", "chess"):
+    for preset in ("fast", "balanced", "thorough"):
         detector = chess_corners.Detector(getattr(chess_corners.DetectorConfig, preset)())
         report = detector.detection_report(img)
         assert report.corners == len(detector.detect(img)) > 0, preset
@@ -165,97 +98,18 @@ def test_response_map_is_the_searched_one():
         assert search.strongest_response == response.map.max(), preset
 
 
-def test_typed_config_passes_through_ffi_directly():
-    """Native typed `DetectorConfig` reaches the detector without JSON serialization."""
-
-    img = _checkerboard(square_size=16, squares=8)
-    cfg = chess_corners.DetectorConfig()
-    cfg.threshold = 0.1
-    scfg = chess_corners.SaddlePointConfig()
-    scfg.max_offset = 1.75
-    cfg.refiner = chess_corners.ImageRefiner.saddle_point(scfg)
-
-    result = chess_corners.Detector(cfg).detect(img)
-    assert isinstance(result, chess_corners.Detections)
-    assert result.xy.dtype == np.float32
-
-
 def test_invalid_cfg_type_raises_type_error():
     with pytest.raises(TypeError):
         # Plain dicts aren't accepted at the FFI boundary; they must
         # be converted to a DetectorConfig first via DetectorConfig.from_dict().
-        chess_corners.Detector({"merge_radius": 2.0})
-
-
-def test_unknown_top_level_keys_rejected():
-    with pytest.raises(chess_corners.ConfigError, match="unknown keys"):
-        chess_corners.DetectorConfig.from_dict({"unexpected": 1})
-
-
-def test_descriptor_mode_on_top_level_rejected():
-    with pytest.raises(chess_corners.ConfigError, match="descriptor_mode"):
-        chess_corners.DetectorConfig.from_dict(
-            {"descriptor_mode": "canonical"}
-        )
-
-
-def test_refiner_on_top_level_rejects_non_image_refiners():
-    with pytest.raises(chess_corners.ConfigError, match="refiner"):
-        chess_corners.DetectorConfig.from_dict(
-            {"refiner": {"center_of_mass": {}}}
-        )
-
-
-def test_detection_strategy_factory_and_accessor():
-    chess = chess_corners.ChessConfig()
-    chess.on_refiner_reject = chess_corners.OnRefinerReject.KEEP_CENTER_OF_MASS
-    cfg = chess_corners.DetectorConfig()
-    cfg.strategy = chess_corners.DetectionStrategy.from_chess(chess)
-
-    assert cfg.strategy.kind == "chess"
-    assert cfg.strategy.chess.on_refiner_reject == chess.on_refiner_reject
-
-
-def test_multiscale_tagged_class_single_scale():
-    cfg = chess_corners.DetectorConfig.chess()
-    ms = cfg.multiscale
-    assert ms.kind == "single_scale"
-    with pytest.raises(AttributeError):
-        _ = ms.levels
-    with pytest.raises(AttributeError):
-        _ = ms.min_size
-
-
-def test_multiscale_tagged_class_pyramid():
-    """Multiscale pyramid variant exposes its tuning fields."""
-
-    cfg = chess_corners.DetectorConfig.fast()
-    ms = cfg.multiscale
-    assert ms.kind == "pyramid"
-    assert ms.levels == 2
-    assert ms.min_size == 128
-    assert ms.refinement_radius == 3
-
-
-def test_multiscale_factories():
-    single = chess_corners.MultiscaleConfig.single_scale()
-    assert single.kind == "single_scale"
-
-    pyramid = chess_corners.MultiscaleConfig.pyramid(
-        levels=4, min_size=96, refinement_radius=2
-    )
-    assert pyramid.kind == "pyramid"
-    assert pyramid.levels == 4
-    assert pyramid.min_size == 96
-    assert pyramid.refinement_radius == 2
+        chess_corners.Detector({"threshold": 2.0})
 
 
 def test_detector_config_roundtrip():
     """config() / apply_config() round-trip and buffer reuse."""
     img = _checkerboard(square_size=16, squares=8)
 
-    cfg = chess_corners.DetectorConfig.chess()
-    cfg.threshold = 0.1
+    cfg = chess_corners.DetectorConfig(threshold=0.1)
     detector = chess_corners.Detector(cfg)
 
     # Snapshot the live config and verify it reflects the applied threshold.
