@@ -87,6 +87,10 @@ jobs:
           node-version: "24"
           registry-url: "https://registry.npmjs.org"
 
+      - name: Smoke test
+        # Also fails if the module was built without SIMD.
+        run: node crates/chess-corners-wasm/tests/smoke.mjs crates/chess-corners-wasm/pkg
+
       - name: Publish to npm
         working-directory: crates/chess-corners-wasm/pkg
         # Trusted publishing via GitHub OIDC; no long-lived npm token required.

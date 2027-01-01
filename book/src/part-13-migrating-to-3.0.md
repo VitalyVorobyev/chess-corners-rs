@@ -251,6 +251,11 @@ this is a configuration of chess-corners 2.x, which has other keys than 3.0. `mu
 The response map is the one that the configuration searches, so it can have another size
 than the image. Take the map's `scale` into account.
 
+The npm package uses WebAssembly SIMD and needs Chrome 91, Firefox 89, Safari 16.4, Node 16.4 or newer.
+In an older browser `init()` rejects with a `WebAssembly.CompileError`. Its
+[README](https://github.com/VitalyVorobyev/chess-corners-rs/blob/main/crates/chess-corners-wasm/README.md)
+says how to build a package without SIMD.
+
 ## 13.6 C and C++: ABI version 11
 
 `cc_config`, `cc_corner` and `cc_result` have fewer fields, the status codes after

@@ -261,6 +261,12 @@ shipped once: mirroring Rust's internal structs leaked their layout, and Python
 dataclasses with JSON across the boundary duplicated the validation. `test_stub_parity.py`
 keeps the type stub equal to the runtime.
 
+### The npm package needs WebAssembly `simd128`
+It makes a `balanced()` frame 2.8–4.3× faster in Node on x86-64 and M4 Pro, with bit-identical corners on 303 images
+and 2.7% more gzipped bytes. It excludes browsers before Chrome 91, Firefox 89 and Safari 16.4.
+Rejected: a second package without it, because nobody asked and one flag builds it from source.
+Reopens if a user has to support an older browser.
+
 ### Config wrappers are written by hand in each binding
 Four flat fields are one file per binding; a generator would cost more than it saves. The config holds
 plain values, so nothing is shared between a config and its parts. Reopens if config changes keep missing a

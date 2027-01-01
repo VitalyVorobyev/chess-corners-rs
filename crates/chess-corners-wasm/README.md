@@ -14,6 +14,15 @@ WebAssembly bindings for the [ChESS corner detector](https://github.com/VitalyVo
 npm install @vitavision/chess-corners
 ```
 
+Needs Chrome 91, Firefox 89, Safari 16.4, Node 16.4 or newer, because the module uses
+WebAssembly SIMD. In an older browser `init()` rejects with a `WebAssembly.CompileError`, and
+nothing else works. To support one, build without SIMD. It finds the same corners, but a `balanced()`
+frame takes 2.8 to 4.3 times as long in Node:
+
+```bash
+RUSTFLAGS="-C target-feature=-simd128" wasm-pack build crates/chess-corners-wasm --target web
+```
+
 ## Building from source
 
 Requires [wasm-pack](https://rustwasm.github.io/wasm-pack/installer/):
@@ -270,7 +279,7 @@ The orientation fit is the dominant per-corner cost, and it is optional. When it
 
 ## Binary size
 
-~227 KB raw, ~102 KB gzipped (no parallelism, no SIMD; default features; includes the JSON config path). Reproduce with:
+~250 KB raw, ~104 KB gzipped (one thread, SIMD; includes the JSON config path). Reproduce with:
 
 ```bash
 wasm-pack build crates/chess-corners-wasm --target web --release

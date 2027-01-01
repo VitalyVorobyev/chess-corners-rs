@@ -269,9 +269,9 @@ jobs:
         with:
           node-version: "24"
 
-      - name: JSON config smoke test (node)
-        # Runs the built package under Node: fromJson / toJson round trips,
-        # defaults, f32 formatting and error messages.
+      - name: Smoke test (node)
+        # Runs the built package under Node, and fails if it was built without
+        # SIMD.
         run: node crates/chess-corners-wasm/tests/smoke.mjs crates/chess-corners-wasm/pkg
 
       - name: npm pack dry-run lists the schema

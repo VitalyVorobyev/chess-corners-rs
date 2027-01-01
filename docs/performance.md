@@ -43,8 +43,8 @@ tables, and `scripts/gen-perf-data.sh` the data of the performance page.
 - Keep `f32` out of the integer loops. A fused loop is as fast on NEON, but has 4 lanes
   instead of 8 on SSE2.
 
-In WebAssembly it
-is 4× faster with `simd128`, which the npm build does not enable.
+WebAssembly is vectorized only with `simd128`, which `.cargo/config.toml` sets. It makes a
+`balanced()` frame 2.8–4.3× faster in Node.
 
 **Pyramid** (`downsample_row`). The plain loop over blocks of 16 outputs is vectorized on NEON,
 SSE2 and Rust 1.91. A loop over the whole row is 3–6× slower on baseline x86-64. Full pyramid with reused buffers, in µs (M4 Pro, and the range over four

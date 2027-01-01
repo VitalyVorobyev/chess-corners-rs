@@ -39,6 +39,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   A new refiner on `thorough()` now drops the corners it rejects unless you set `on_reject`.
 - **Saved 2.x configs no longer load.** The error says what to do;
   [the book](book/src/part-13-migrating-to-3.0.md#134-saved-configurations) lists every key.
+- The npm package uses WebAssembly SIMD: a `balanced()` frame is 2.8 to 4.3 times as fast in Node, with the same
+  corners. It needs Chrome 91, Firefox 89, Safari 16.4, Node 16.4 or newer. For older ones build it with
+  `RUSTFLAGS="-C target-feature=-simd128"`.
 - C ABI version 11: `cc_config`, `cc_corner` and `cc_result` have fewer fields. Rebuild C and C++
   programs.
 

@@ -23,7 +23,49 @@ const {
   default_detector_config_json,
   defaultDetectorConfigJson,
 } = mod;
-await init({ module_or_path: readFileSync(path.join(pkg, "chess_corners_wasm_bg.wasm")) });
+const wasm = readFileSync(path.join(pkg, "chess_corners_wasm_bg.wasm"));
+
+/** Whether a function of the module has a local variable of the vector type. */
+function usesSimd(module) {
+  let at = 8; // behind the magic number and the version
+  const number = () => {
+    let value = 0;
+    for (let unit = 1; ; unit *= 128) {
+      const byte = module[at++];
+      value += (byte & 127) * unit;
+      if (byte < 128) return value;
+    }
+  };
+  while (at < module.length) {
+    const section = module[at++];
+    const size = number();
+    if (section !== 10) {
+      at += size;
+      continue;
+    }
+    // The code section: for each function its size, its groups of locals as
+    // (count, type), and its instructions.
+    for (let functions = number(); functions > 0; functions--) {
+      const bodySize = number();
+      const end = at + bodySize;
+      for (let groups = number(); groups > 0; groups--) {
+        number();
+        if (module[at++] === 0x7b) return true; // v128
+      }
+      at = end;
+    }
+  }
+  return false;
+}
+
+// Without SIMD the package is several times slower and otherwise the same, so
+// no other test notices.
+assert.ok(
+  usesSimd(wasm),
+  "the module has no SIMD: was RUSTFLAGS set? It replaces the flags in .cargo/config.toml",
+);
+
+await init({ module_or_path: wasm });
 
 const throwsWith = (fn, needle) => {
   assert.throws(fn, (e) => {

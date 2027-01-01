@@ -32,7 +32,14 @@ export default function App() {
     if (isReady()) return;
     initialize()
       .then(() => setReady(true))
-      .catch((e: unknown) => setInitError(e instanceof Error ? e.message : String(e)));
+      .catch((e: unknown) => {
+        // A browser without WebAssembly SIMD cannot compile the module.
+        if (e instanceof WebAssembly.CompileError) {
+          setInitError("This browser is too old. Use Chrome 91, Firefox 89, Safari 16.4 or newer.");
+        } else {
+          setInitError(e instanceof Error ? e.message : String(e));
+        }
+      });
   }, []);
 
   if (initError) {
