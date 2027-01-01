@@ -71,8 +71,8 @@ fn window(resp: &ResponseMap, x: usize, y: usize) -> impl Iterator<Item = &[f32]
 }
 
 /// The peaks of `resp`, on integer pixels and in scan order, and the number of
-/// local maxima above the threshold that are dropped because fewer than
-/// [`MIN_CLUSTER_SIZE`] neighbours have a positive response.
+/// local maxima above the threshold that are dropped because fewer than two
+/// neighbours have a positive response.
 ///
 /// A peak keeps a margin of [`NMS_RADIUS`] plus `refine_radius` pixels to
 /// the part of the map that holds responses, so that its suppression window is
