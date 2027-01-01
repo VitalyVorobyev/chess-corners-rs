@@ -79,7 +79,8 @@ when to set 2.
 The corners are lost because the first fit on the smaller window is noisier and lands beyond `max_offset`, 1.5 px.
 Reopens with a larger or radius-dependent `max_offset`, tested on real images at radius 2. On the synthetic boards
 2.5 px finds 99.6% and 74.6% of those corners, but `small.png` then returns 114 corners inside markers instead of 32.
-`max_offset` still becomes a constant: 3.0 can choose its value without a change of the API.
+`max_offset` still goes as a setting: 3.0 can choose its value, or derive it from the radius, without a change of the
+API. A fixed 1.5 px is too small at radius 4 on a 2× upscaled image, which calibration-rs uses.
 Evidence: [refiner and radius](reference/real-benchmark.md#refiner-and-radius). [UQ-51]
 
 ### The default ChESS threshold is 60; `thorough()` and `chess()` keep 30
