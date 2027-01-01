@@ -184,6 +184,7 @@ fn environment() -> Value {
         ("image", cfg!(feature = "image")),
         ("rayon", cfg!(feature = "rayon")),
         ("simd", cfg!(feature = "simd")),
+        ("par_pyramid", cfg!(feature = "par_pyramid")),
         ("tracing", cfg!(feature = "tracing")),
     ]
     .into_iter()

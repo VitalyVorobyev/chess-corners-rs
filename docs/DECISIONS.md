@@ -229,7 +229,7 @@ The rule, fixed before measuring: a path stays only if it beats the plain loop b
 1920×1080 or 4032×3024 on aarch64 or x86-64. `std::simd`, which gathered lane by lane, was 7–16×
 slower everywhere. `rayon` gains 18–31% at 4032×3024 on x86-64. On smaller levels it ranges from
 about 13% faster to several times slower, depending on the machine, so only levels from a million
-pixels use it. `rayon` alone switches this on: a separate feature for it did nothing without `rayon`.
+pixels use it. Whether the threads stay is open again (PERF-25).
 Evidence: [performance](performance.md#findings-that-still-hold).
 
 ### Published wheels are built without `rayon`

@@ -194,7 +194,7 @@ fn downsample_2x_box(src: ImageView<'_>, dst: &mut ImageBuffer) {
 
     // On smaller levels, threads range from about 13% faster to several times
     // slower, depending on the machine.
-    #[cfg(feature = "rayon")]
+    #[cfg(all(feature = "par_pyramid", feature = "rayon"))]
     if dst.data.len() >= 1 << 20 {
         use rayon::prelude::*;
 
@@ -303,7 +303,7 @@ mod tests {
         }
     }
 
-    /// Large enough for the parallel path, when the feature enables it.
+    /// Large enough for the parallel path, when the features enable it.
     #[test]
     fn large_level_matches_reference() {
         let base = noise(2051, 2049);

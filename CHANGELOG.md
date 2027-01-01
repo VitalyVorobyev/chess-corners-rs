@@ -25,8 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - From `chess-corners-core`, everything but one function per stage (`chess_response_u8`, `find_corners`,
   `describe_corners`) and its types; from `box-image-pyramid`, `ImageBuffer` and the fields of `ImageView`,
   now methods. [Migration](book/src/part-13-migrating-to-3.0.md#137-chess-corners-core-and-box-image-pyramid).
-- The features `par_pyramid` (`rayon` now does what both did), `simd` of `box-image-pyramid` and `std` of
-  `chess-corners-core`. [Migration](book/src/part-13-migrating-to-3.0.md#138-cargo-features).
+- The features `simd` of `box-image-pyramid` and `std` of `chess-corners-core`, which did nothing.
+  [Migration](book/src/part-13-migrating-to-3.0.md#138-cargo-features).
 - The vcpkg port. CMake can build the library from a git tag
   ([book](book/src/part-10-cpp-bindings.md#102-installing)).
 

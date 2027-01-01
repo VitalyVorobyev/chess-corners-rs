@@ -114,11 +114,13 @@
 //!
 //! - `image` *(default)* – enables [`Detector::detect`] and
 //!   `image::GrayImage` integration.
-//! - `rayon` – splits the response and the half-resolution copy of a large
-//!   image, and the work on many corners, over threads.
+//! - `rayon` – splits the response of a large image, and the work on many
+//!   corners, over threads.
 //! - `simd` – an explicit portable-SIMD response kernel (requires a nightly
 //!   compiler). Without it the compiler already vectorizes the ChESS
 //!   response, so measure before switching toolchains for it.
+//! - `par_pyramid` – together with `rayon`, builds the pyramid of images
+//!   above about 4 megapixels in parallel.
 //! - `tracing` – emits structured spans for multiscale detection,
 //!   suitable for use with `tracing-subscriber` or JSON tracing from
 //!   the CLI.

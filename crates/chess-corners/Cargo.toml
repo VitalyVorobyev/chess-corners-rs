@@ -34,6 +34,7 @@ tracing = ["chess-corners-core/tracing", "dep:tracing", "box-image-pyramid/traci
 # Opt-in: derive `schemars::JsonSchema` for `DetectorConfig` and every type
 # reachable from it (forwards to `chess-corners-core/schemars`).
 schemars = ["dep:schemars", "chess-corners-core/schemars"]
+par_pyramid = ["box-image-pyramid/par_pyramid"]
 # The CLI decodes arbitrary user-supplied files and writes PNG overlays,
 # so it — not the library — owns the codec set.
 cli = [

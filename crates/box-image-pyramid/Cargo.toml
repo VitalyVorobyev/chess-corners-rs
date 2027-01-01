@@ -19,8 +19,9 @@ path = "src/lib.rs"
 [features]
 default = []
 tracing = ["dep:tracing"]
-# Levels of a million pixels or more are computed in parallel.
+# Together: levels of a million pixels or more are computed in parallel.
 rayon = ["dep:rayon"]
+par_pyramid = []
 
 [dependencies]
 rayon = { workspace = true, optional = true }

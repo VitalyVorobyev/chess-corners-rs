@@ -130,7 +130,7 @@ The downsampling kernel is a simple 2×2 **box filter**:
 - write the result into the next level’s buffer.
 
 The kernel is one plain loop that the compiler vectorizes, on stable Rust
-too. With the feature `rayon`, a level of a
+too. With the features `par_pyramid` and `rayon` together, a level of a
 million pixels or more is split over threads. Below that, threads range from
 about 13% faster to several times slower, depending on the machine. The
 result is the same bit for bit.

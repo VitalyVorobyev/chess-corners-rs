@@ -287,7 +287,6 @@ Cargo reports an error for a feature that no longer exists. Results never depend
 
 | 2.x | 3.0 |
 |---|---|
-| `chess-corners`, `box-image-pyramid`: `par_pyramid` | delete; `rayon` alone now builds large pyramid levels in parallel |
 | `box-image-pyramid`: `simd` | delete; it did nothing |
 | `chess-corners-core`: `std` | delete; it did nothing |
 
