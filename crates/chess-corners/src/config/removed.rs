@@ -1,8 +1,9 @@
 //! The error for a configuration of an older version.
 
+use chess_corners_core::OrientationMethod;
 use serde::{de::Error, Deserialize, Deserializer, Serialize, Serializer};
 
-use super::DetectorConfig;
+use super::{DetectorConfig, ImageRefiner, SearchScale};
 
 /// Each key that only 2.x configurations have, and what to write instead. The
 /// one list behind the errors of every binding.
@@ -55,9 +56,22 @@ const REMOVED: &[(&str, &str)] = &[
 const GUIDE: &str =
     "https://vitalyvorobyev.github.io/chess-corners-rs/book/part-13-migrating-to-3.0.html";
 
+/// What the derives make of [`DetectorConfig`], as functions of a private type.
+/// On `DetectorConfig` itself they would be public, and a call such as
+/// `DetectorConfig::deserialize(…)` would reach them instead of the traits.
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "DetectorConfig", rename = "DetectorConfig")]
+#[serde(default = "DetectorConfig::default", deny_unknown_fields)]
+struct Derived {
+    threshold: f32,
+    scale: SearchScale,
+    refiner: Option<ImageRefiner>,
+    orientation: Option<OrientationMethod>,
+}
+
 impl Serialize for DetectorConfig {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        Self::serialize(self, serializer)
+        Derived::serialize(self, serializer)
     }
 }
 
@@ -65,7 +79,7 @@ impl Serialize for DetectorConfig {
 /// of an older version.
 impl<'de> Deserialize<'de> for DetectorConfig {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        Self::deserialize(deserializer).map_err(|error| {
+        Derived::deserialize(deserializer).map_err(|error| {
             let message = error.to_string();
             let unknown = message.split_once("unknown field `");
             let key = unknown.and_then(|(_, rest)| rest.split('`').next());

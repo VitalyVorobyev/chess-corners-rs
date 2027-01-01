@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check documented `chess-corners` dependency versions.
+"""Check documented `chess-corners` versions.
 
 The workspace version is the source of truth. Public install snippets
 should use the semver-compatible `major.minor` form:
@@ -7,8 +7,12 @@ should use the semver-compatible `major.minor` form:
     chess-corners = "0.11"
 
 That avoids patch-release churn while still forcing docs to update for
-minor releases. Historical changelogs and proposal documents are not
-checked.
+minor releases. A snippet that names a git tag needs the full version:
+
+    GIT_TAG v0.11.2
+    git clone --branch v0.11.2
+
+Historical changelogs and proposal documents are not checked.
 """
 
 from __future__ import annotations
@@ -20,7 +24,8 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-DEP_RE = re.compile(r'(chess-corners\s*=\s*")([0-9]+\.[0-9]+(?:\.[0-9]+)?)(")')
+DEP_RE = re.compile(r'(chess-corners\s*=\s*")([0-9]+\.[0-9]+(?:\.[0-9]+)?)(?=")')
+TAG_RE = re.compile(r"((?:GIT_TAG|--branch)\s+v)([0-9]+(?:\.[0-9]+)*)")
 
 
 def workspace_version() -> str:
@@ -62,7 +67,7 @@ def active_doc_paths() -> list[Path]:
     )
 
 
-def check_file(path: Path, expected: str, fix: bool) -> list[tuple[int, str]]:
+def check_file(path: Path, pattern: re.Pattern[str], expected: str, fix: bool) -> list[tuple[int, str]]:
     text = path.read_text(encoding="utf-8")
     problems: list[tuple[int, str]] = []
 
@@ -71,9 +76,9 @@ def check_file(path: Path, expected: str, fix: bool) -> list[tuple[int, str]]:
         if found != expected:
             line = text.count("\n", 0, match.start()) + 1
             problems.append((line, found))
-        return f"{match.group(1)}{expected}{match.group(3)}"
+        return f"{match.group(1)}{expected}"
 
-    updated = DEP_RE.sub(replace, text)
+    updated = pattern.sub(replace, text)
     if fix and updated != text:
         path.write_text(updated, encoding="utf-8")
     return problems
@@ -84,24 +89,25 @@ def main() -> int:
     parser.add_argument("--fix", action="store_true", help="rewrite stale snippets in active docs")
     args = parser.parse_args()
 
-    expected = doc_version(workspace_version())
-    failures: list[tuple[Path, int, str]] = []
+    version = workspace_version()
+    failures: list[tuple[Path, int, str, str]] = []
 
-    for path in active_doc_paths():
-        for line, found in check_file(path, expected, args.fix):
-            failures.append((path, line, found))
+    for pattern, expected in [(DEP_RE, doc_version(version)), (TAG_RE, version)]:
+        for path in active_doc_paths():
+            for line, found in check_file(path, pattern, expected, args.fix):
+                failures.append((path, line, found, expected))
 
     if failures:
         action = "Updated" if args.fix else "Found"
-        print(f"{action} documented chess-corners version drift; expected {expected}:")
-        for path, line, found in failures:
+        print(f"{action} documented chess-corners version drift:")
+        for path, line, found, expected in failures:
             rel = path.relative_to(ROOT)
-            print(f"  {rel}:{line}: chess-corners = {found!r}")
+            print(f"  {rel}:{line}: {found}, expected {expected}")
         if not args.fix:
             print("\nRun: python3 tools/check_doc_versions.py --fix")
             return 1
 
-    print(f"documented chess-corners dependency snippets match {expected}")
+    print(f"documented chess-corners versions match {version}")
     return 0
 
 

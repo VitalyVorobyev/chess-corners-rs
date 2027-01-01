@@ -39,22 +39,21 @@ use crate::ChessError;
 ///
 /// An omitted key takes its value from [`DetectorConfig::default`], so `{}` is
 /// [`balanced`](DetectorConfig::balanced). In particular an omitted `"refiner"`
-/// is the saddle-point refiner with radius 3, and `"refiner": null` is none. An
-/// unknown key is an error that names it; for a key of an older version the
-/// error says what to do instead.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
-// `remote` makes the derives inherent functions, which the trait
-// implementations in `removed` wrap.
-#[serde(remote = "Self", default, deny_unknown_fields)]
+/// is the default refiner, and `"refiner": null` is none. An unknown key is an
+/// error that names it; for a key of an older version the error says what to do
+/// instead.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(
+    feature = "schemars",
+    derive(schemars::JsonSchema),
+    schemars(default, deny_unknown_fields)
+)]
 #[non_exhaustive]
 pub struct DetectorConfig {
     /// Acceptance threshold (`>= 0`): an absolute floor on the raw response
     /// `R = SR − DR − 16·MR`. A candidate is kept when `R` exceeds it.
-    /// Useful floors run roughly `30..=300` depending on image contrast.
-    /// The default is `60`, which suppresses texture while keeping
-    /// well-formed corners; [`thorough`](Self::thorough) uses `30`, which also
-    /// keeps faint ones.
+    /// Useful floors run roughly `30..=300` depending on image contrast:
+    /// `30` keeps faint corners, `60` finds fewer false ones on texture.
     #[cfg_attr(feature = "schemars", schemars(range(min = 0.0)))]
     pub threshold: f32,
     /// Resolution at which corners are searched, relative to the input.
@@ -62,8 +61,7 @@ pub struct DetectorConfig {
     /// [`refiner`](Self::refiner), when set, fits the input's own pixels.
     pub scale: SearchScale,
     /// The image refiner that places each corner, or `None` to keep every
-    /// corner at the center of mass of the detector's response. The default is
-    /// the saddle-point refiner with radius 3.
+    /// corner at the center of mass of the detector's response.
     pub refiner: Option<ImageRefiner>,
     /// How the directions of the two grid axes are fitted at each corner, or
     /// `None` to skip the fit. Every descriptor then carries `axes: None`;
@@ -78,7 +76,7 @@ pub struct DetectorConfig {
 /// The ChESS ring has a radius of 5 pixels, and a square must be larger than
 /// that to be seen. A higher resolution finds smaller squares and costs time in
 /// proportion to its pixels.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
@@ -112,7 +110,7 @@ impl SearchScale {
 
 /// A method that places a corner on the input image, more accurately than the
 /// center of mass of the detector's response ([`DetectorConfig::refiner`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
@@ -126,7 +124,7 @@ pub enum ImageRefiner {
 ///
 /// It fits a quadratic surface to a square patch of the image and moves the
 /// patch until the surface's saddle point lies at its centre.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 #[non_exhaustive]
@@ -176,7 +174,7 @@ impl From<SaddlePoint> for ImageRefiner {
 /// corner has the less accurate position of the first fit. On a clean board
 /// both are rare; on a cluttered or blurred one they include real corners that
 /// the center of mass can place.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
@@ -233,7 +231,8 @@ impl DetectorConfig {
     /// 40 px and more.
     ///
     /// Corners are found on the image as it is and refined by the saddle-point
-    /// refiner (radius 3).
+    /// refiner (radius 3). Their axes are fitted by
+    /// [`OrientationMethod::RingFit`], as at every level.
     ///
     /// The [`threshold`](Self::threshold) of `60` keeps out about half of the
     /// false corners that `30` gives on texture and on the edges of a board. On

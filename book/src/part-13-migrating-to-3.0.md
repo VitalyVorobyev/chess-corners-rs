@@ -228,6 +228,11 @@ becomes
 | `orientation_method` | `orientation`, with the same values |
 | `uncertainty` | delete |
 
+A partial file without any of the deleted keys still loads, and by itself it means the same. Laid over
+another configuration it can mean something else, because a `refiner` now carries `on_reject`:
+`{"refiner": {"saddle_point": {"radius": 2}}}` over `thorough()` kept its rejected corners in 2.x and
+drops them now. Write `on_reject` in such a file.
+
 If the file came from a preset, load the preset instead. `chess()` is
 `{"threshold": 30.0, "refiner": null}`.
 

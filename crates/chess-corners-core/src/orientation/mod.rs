@@ -10,9 +10,8 @@ pub use ring_fit::TwoAxisFit;
 
 /// Method used to fit the two grid axes at a detected corner.
 ///
-/// [`Self::RingFit`] is the default. [`Self::DiskFit`] reads every pixel
-/// around the corner instead of 16 samples; it is more accurate and costs
-/// more time.
+/// [`Self::DiskFit`] reads every pixel around the corner, [`Self::RingFit`]
+/// 16 samples. `DiskFit` is more accurate and costs more time.
 ///
 /// All variants emit `axes[0]` and `axes[1]` under the same canonical
 /// convention documented on [`crate::CornerDescriptor`]:
@@ -21,10 +20,9 @@ pub use ring_fit::TwoAxisFit;
 /// sector of the corner. Downstream consumers can therefore compare
 /// `axes[0]` slot parity between corners regardless of which method
 /// produced them.
-//
-// `f32` payloads disqualify the enum from `Eq` derive; we keep
-// `PartialEq` only and rely on the manual variants for matching.
-#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[non_exhaustive]
 #[serde(rename_all = "snake_case")]
@@ -37,8 +35,8 @@ pub enum OrientationMethod {
     /// the residual-scaled least-squares standard error of this fit
     /// ([`crate::AxisEstimate::fit_std_error`]).
     ///
-    /// This is the **default** method: fast, and accurate enough to find a
-    /// board. Overexposed squares turn its axes by about 3°.
+    /// It is fast, and accurate enough to find a board. Overexposed squares
+    /// turn its axes by about 3°.
     #[default]
     RingFit,
     /// Fit a model of the blurred corner to every pixel within 5.5 px, and

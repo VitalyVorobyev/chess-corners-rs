@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `Eq` and `Hash` for the enums and `SaddlePoint` of a `DetectorConfig`.
+
 ### Removed
 
 - The position covariance with its `Uncertainty` setting, and the image noise estimate, in the
