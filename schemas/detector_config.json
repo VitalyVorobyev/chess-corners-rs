@@ -204,7 +204,7 @@
         },
         {
           "const": "keep_center_of_mass",
-          "description": "Give the corner its ChESS center-of-mass position; a corner the center\nof mass cannot localize either is treated as under `Drop`. The corners\nthe image\nrefiner converges on are unchanged, so a detection returns the `Drop`\ncorners, with the non-converged ones moved to their center-of-mass\nposition, plus the rejected corners the center of mass localizes.\n\nThe refiner then filters nothing: image noise and texture above\n`DetectorConfig::threshold` stay,\nas they do without an image refiner, and nothing in the output marks\nthem. On a noisy image raise the threshold; `Drop` removes only some\nof them.",
+          "description": "Give the corner its ChESS center-of-mass position; a corner the center\nof mass cannot localize either is treated as under `Drop`. The corners\nthe image refiner converges on are unchanged, so a detection returns the\n`Drop` corners, with the non-converged ones moved to their center-of-mass\nposition, plus the rejected corners the center of mass localizes.\n\nThe refiner then filters nothing: image noise and texture above\n`DetectorConfig::threshold` stay,\nas they do without an image refiner, and nothing in the output marks\nthem. On a noisy image raise the threshold; `Drop` removes only some\nof them.",
           "type": "string"
         }
       ],
