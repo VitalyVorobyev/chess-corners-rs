@@ -136,7 +136,9 @@ pub struct DetectionDump {
 pub fn run_detection(cfg: DetectionConfig, report: bool) -> Result<()> {
     let mut detector = Detector::new(cfg.detector).context("invalid detector config")?;
 
-    let img = ImageReader::open(&cfg.image)?.decode()?.to_luma8();
+    let image = || format!("reading image {}", cfg.image.display());
+    let img = ImageReader::open(&cfg.image).with_context(image)?;
+    let img = img.decode().with_context(image)?.to_luma8();
 
     info!("image refiner: {:?}", cfg.detector.refiner);
     let corners = detector.detect(&img)?;
@@ -144,14 +146,8 @@ pub fn run_detection(cfg: DetectionConfig, report: bool) -> Result<()> {
         println!("{}", detector.diagnostics().report(&img)?);
     }
 
-    let multiscale_active = cfg.detector.scale == SearchScale::Half;
-    let json_out = cfg.output_json.clone().unwrap_or_else(|| {
-        if multiscale_active {
-            cfg.image.with_extension("multiscale.corners.json")
-        } else {
-            cfg.image.with_extension("corners.json")
-        }
-    });
+    let beside_image = |extension| cfg.image.with_extension(extension);
+    let json_out = (cfg.output_json.clone()).unwrap_or_else(|| beside_image("corners.json"));
     let dump = DetectionDump {
         image: cfg.image.to_string_lossy().into_owned(),
         width: img.width(),
@@ -161,13 +157,7 @@ pub fn run_detection(cfg: DetectionConfig, report: bool) -> Result<()> {
     };
     write_json(&json_out, &dump)?;
 
-    let png_out = cfg.output_png.clone().unwrap_or_else(|| {
-        if multiscale_active {
-            cfg.image.with_extension("multiscale.corners.png")
-        } else {
-            cfg.image.with_extension("corners.png")
-        }
-    });
+    let png_out = (cfg.output_png.clone()).unwrap_or_else(|| beside_image("corners.png"));
     let mut vis: ImageBuffer<Luma<u8>, _> = img.clone();
     draw_corners(&mut vis, dump.corners.iter().map(|c| (c.x, c.y)))?;
     vis.save(&png_out)?;
@@ -267,9 +257,14 @@ mod tests {
     use super::*;
     use std::path::PathBuf;
 
-    fn run_with(detector: DetectorConfig, name: &str) -> Result<serde_json::Value> {
+    fn temp_dir() -> PathBuf {
         let dir = std::env::temp_dir().join(format!("chess-corners-cli-{}", std::process::id()));
-        std::fs::create_dir_all(&dir)?;
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn run_with(detector: DetectorConfig, name: &str) -> Result<serde_json::Value> {
+        let dir = temp_dir();
         let output_json = dir.join(format!("{name}.json"));
         run_detection(
             DetectionConfig {
@@ -290,6 +285,39 @@ mod tests {
         assert!(!dump["corners"].as_array().unwrap().is_empty());
         let detector: DetectorConfig = serde_json::from_value(dump["detector"].clone()).unwrap();
         assert_eq!(detector, DetectorConfig::fast());
+    }
+
+    /// Runs on `image` without output names.
+    fn run_beside(image: PathBuf) -> Result<()> {
+        let config = DetectionConfig {
+            image,
+            output_json: None,
+            output_png: None,
+            log_level: None,
+            detector: DetectorConfig::fast(),
+        };
+        run_detection(config, false)
+    }
+
+    #[test]
+    fn results_lie_beside_the_image_by_default() {
+        let image = temp_dir().join("board.v2.png");
+        std::fs::copy(workspace_file("testimages/small.png"), &image).unwrap();
+        run_beside(image.clone()).unwrap();
+        for name in ["board.v2.corners.json", "board.v2.corners.png"] {
+            assert!(image.with_file_name(name).exists(), "{name}");
+        }
+    }
+
+    #[test]
+    fn an_unreadable_image_is_named() {
+        let broken = temp_dir().join("broken.png");
+        std::fs::write(&broken, "no image").unwrap();
+        for image in [PathBuf::from("missing.png"), broken] {
+            let name = image.display().to_string();
+            let err = run_beside(image).unwrap_err();
+            assert!(format!("{err:#}").contains(&name), "{err:#}");
+        }
     }
 
     #[test]

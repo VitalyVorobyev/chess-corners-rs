@@ -161,7 +161,9 @@ install(FILES
   "${CMAKE_CURRENT_SOURCE_DIR}/include/chess_corners.hpp"
   DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
 
-install(FILES "${_cc_lib_path}" DESTINATION "${CMAKE_INSTALL_LIBDIR}")
+# Not install(FILES): newer CMake warns there about a file that a custom target
+# rebuilds. Cargo has built the library above.
+install(CODE "file(INSTALL DESTINATION \"\${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_LIBDIR}\" TYPE FILE FILES \"${_cc_lib_path}\")")
 
 # A macOS shared library is built with an absolute install name pointing at the
 # build tree; rewrite it to @rpath so the installed copy is relocatable.
