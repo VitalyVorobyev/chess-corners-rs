@@ -28,6 +28,7 @@ Open tasks. [`ROADMAP.md`](ROADMAP.md) says which of them are next.
 | API-15 | P2 | Images with a row stride are copied first: by the caller in Rust and Python, which rejects a sliced array, and by the detector handle in C, which copies all rows even for a small ROI (1920×1080, ROI of 100 px: 56 instead of 24 µs). | The facade and the bindings accept a stride without a copy. |
 | CPP-09 | P3 | The detection report and the searched response map (`diagnostics` in Rust) are not in C. | `cc_detection_report` and its C++ wrapper return the counts, or C users do not need them. |
 | PY-01 | P3 | Python has no batch call. `Detector` already keeps its buffers between frames. | A batch call beats a Python loop by a useful margin, or the row is dropped. |
+| WASM-01 | P3 | A JavaScript detector that gets ever larger images keeps the old buffers while it makes the new ones, so it can run out of memory and trap where a new detector does not: 5000×5000, then 5700×5700 at `Quadruple`. | Buffers that are too small are released before the larger ones are made, without an extra allocation on images of equal size. |
 | UQ-31 | P3 | WASM `rgba_to_gray` truncates; some gray levels are one too low. | It rounds, and the changelog says that `detectRgba` output changes. |
 
 ## Performance and code

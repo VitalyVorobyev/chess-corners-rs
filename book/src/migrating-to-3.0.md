@@ -142,6 +142,10 @@ Three things to watch, because a program that compiles can still find other corn
 | The preset `chess()` | `balanced()` with `threshold` 30 and no refiner |
 | `strategy`, `DetectionStrategy`, `ChessConfig`, `cc_strategy_t`, `CC_STRATEGY_CHESS` | delete the call; ChESS is the only detector |
 
+If your code enlarges the image itself, set `scale` instead. The corners then move a little: the refiner reads
+your image, not the enlarged copy, so its window covers more of the board. On sharp ChArUco squares below about
+20 px use radius 1, so that the window does not reach the markers.
+
 These settings are constants now, with the values of `fast()`, `balanced()` and `thorough()`:
 
 | 2.x | 3.0 |

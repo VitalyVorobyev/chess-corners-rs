@@ -121,11 +121,11 @@ long as `balanced()` on these images.
 <!-- level-timings:begin -->
 | Preset | small.png (720×540) | mid.png (1024×576) | large.png (2048×1536) |
 |--------|---:|---:|---:|
-| `fast()` | 0.14 ms, 3 corners | 0.38 ms, 77 corners | 3.08 ms, 548 corners |
-| `balanced()` | 0.74 ms, 163 corners | 0.57 ms, 77 corners | 3.68 ms, 584 corners |
-| `thorough()` | 3.43 ms, 193 corners | 4.59 ms, 85 corners | 25.96 ms, 588 corners |
+| `fast()` | 0.13 ms, 3 corners | 0.36 ms, 77 corners | 2.95 ms, 548 corners |
+| `balanced()` | 0.71 ms, 163 corners | 0.55 ms, 77 corners | 3.55 ms, 584 corners |
+| `thorough()` | 3.37 ms, 193 corners | 4.51 ms, 85 corners | 25.56 ms, 588 corners |
 
-Time of one `Detector::detect_u8` call, orientation fit included: median of 86 calls in a release build of 2.3.0 on Apple M4 Pro, 1 thread, crate features: `image`. A configuration that finds fewer corners also does less work on them.
+Time of one `Detector::detect_u8` call, orientation fit included: fastest of 1555 calls in a release build of 3.0.0 on Apple M4 Pro, 1 thread, crate features: `image`. A configuration that finds fewer corners also does less work on them.
 <!-- level-timings:end -->
 
 `small.png` is a ChArUco board with squares of about 41 px. That is below the

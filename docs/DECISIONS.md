@@ -124,6 +124,15 @@ without blur, scale 2 gave 12 wrong ids, all on squares of 11 px, and the copy n
 on ChArUco squares of 11 px, but lose 1.5 on the tuning images, which have no small squares.
 Evidence: [upscaling](reference/real-benchmark.md#upscaling).
 
+### Corners merge within 3 input pixels, at every scale
+
+The alternative, 3 px of the enlarged copy, keeps what the merge removes there: on ChArUco mostly corners
+of marker bits. On real boards with squares of 4 to 20 px it found at most 0.2 points more corners, and at 11 px
+squares false corners rose by 14–15% at `Double` and from 1.4 to 5.2 per 100 at `Quadruple`. On rendered ChArUco boards
+calib-targets-rs read up to 1% fewer right labels. It wins only where true corners are closer than
+3 px: +4.5 points on rendered 5 px squares tilted by 65°.
+Reopens with real images of boards whose neighbouring corners are less than 3 px apart.
+
 ### Pyramid seeds skip the image refiner
 A seed only places a search window. When the refiner rejected a seed, the corner was
 lost. This fix and the centring of the window on the projected seed raised three-level
