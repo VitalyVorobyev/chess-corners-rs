@@ -272,7 +272,7 @@ corners                               85
 A config has four fields, and a preset sets them all:
 
 | Preset | `threshold` | `scale` | Refiner `radius` | Refiner `on_reject` |
-|--------|--:|--|--:|--|--|
+|---|--:|---|--:|---|
 | `fast()` | 60 | `Half` | 3 | `Drop` |
 | `balanced()` | 60 | `Full` | 3 | `Drop` |
 | `thorough()` | 30 | `Double` | 2 | `KeepCenterOfMass` |
