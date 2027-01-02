@@ -123,29 +123,17 @@ fn ring_interior(w: usize, h: usize) -> Option<(usize, usize, usize, usize)> {
 /// that the compiler auto-vectorizes for the target's baseline instruction
 /// set. With the `rayon` feature the rows are processed in parallel, which
 /// returns the same values, bit for bit.
-///
-/// # Panics
-///
-/// Panics if `img.len() != w * h`.
 #[cfg_attr(
     feature = "tracing",
-    instrument(level = "info", skip(img), fields(w, h))
+    instrument(
+        level = "info",
+        skip(image),
+        fields(w = image.width, h = image.height)
+    )
 )]
-pub fn chess_response_u8(img: &[u8], w: usize, h: usize) -> ResponseMap {
-    assert_eq!(
-        img.len(),
-        w * h,
-        "chess_response_u8: img.len() ({}) must equal w*h ({w} * {h} = {})",
-        img.len(),
-        w * h,
-    );
-    let view = ImageView {
-        data: img,
-        width: w,
-        height: h,
-    };
+pub fn chess_response_u8(image: ImageView<'_>) -> ResponseMap {
     let mut map = ResponseMap::default();
-    chess_response_u8_into(view, &mut map);
+    chess_response_u8_into(image, &mut map);
     map
 }
 
@@ -337,20 +325,13 @@ mod tests {
     }
 
     fn view(img: &[u8], w: usize, h: usize) -> ImageView<'_> {
-        ImageView::from_u8_slice(w, h, img).unwrap()
+        ImageView::new(w, h, img).unwrap()
     }
 
     fn patch_response(img: &[u8], w: usize, h: usize, roi: Roi) -> ResponseMap {
         let mut map = ResponseMap::default();
         chess_response_u8_patch_into(view(img, w, h), roi, &mut map);
         map
-    }
-
-    #[test]
-    #[should_panic(expected = "chess_response_u8: img.len()")]
-    fn chess_response_u8_panics_on_dimension_mismatch() {
-        let img = vec![0u8; 10];
-        let _ = chess_response_u8(&img, 4, 4);
     }
 
     /// An image with no room for one ring has no valid centre: the map keeps
@@ -370,7 +351,7 @@ mod tests {
             (100, 10),
         ] {
             let img: Vec<u8> = (0..w * h).map(|i| (i * 37 % 251) as u8).collect();
-            let map = chess_response_u8(&img, w, h);
+            let map = chess_response_u8(view(&img, w, h));
             assert_eq!((map.width(), map.height()), (w, h));
             assert_eq!(map.data(), vec![0.0; w * h], "{w}x{h}");
             if let Some(roi) = Roi::new(0, 0, w, h) {
@@ -382,7 +363,7 @@ mod tests {
         // One pixel more and exactly one centre is evaluated.
         let mut img = vec![0u8; 11 * 11];
         img[5 * 11 + 5] = 200;
-        let map = chess_response_u8(&img, 11, 11);
+        let map = chess_response_u8(view(&img, 11, 11));
         assert_eq!(map.data().iter().filter(|v| **v != 0.0).count(), 1);
         assert!(map.at(5, 5) < 0.0);
     }
@@ -415,7 +396,7 @@ mod tests {
             img[idx(w, x, y)] = v;
         }
 
-        let resp = chess_response_u8(&img, w, h);
+        let resp = chess_response_u8(view(&img, w, h));
         let center = resp.at(cx, cy);
 
         // Expected value computed from the ring/cross assignments above.
@@ -513,7 +494,7 @@ mod tests {
             let (w, h) = (2 * R + interior, 2 * R + 2);
             for img in test_images(w, h) {
                 let expected = reference_bits(&img, (w, h), (0, 0, w, h));
-                let full = chess_response_u8(&img, w, h);
+                let full = chess_response_u8(view(&img, w, h));
                 assert_eq!(bits(&full), expected, "{w}x{h}");
 
                 let rect = (interior % (R + 3), 1, w - interior % 3, h);

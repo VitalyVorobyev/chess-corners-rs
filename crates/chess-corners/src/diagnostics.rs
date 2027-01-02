@@ -33,10 +33,6 @@ use chess_corners_core::{internal::at_fallback_position, Corner};
 /// Storage for a dense detector response map (one score per pixel).
 pub use chess_corners_core::ResponseMap;
 
-/// Compute the dense ChESS response of an image at its own resolution. For the
-/// map a [`Detector`] searches, use [`DetectorDiagnostics::response_map_u8`].
-pub use chess_corners_core::chess_response_u8;
-
 use crate::error::ChessError;
 use crate::multiscale::ResponseFrame;
 use crate::Detector;

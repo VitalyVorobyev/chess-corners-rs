@@ -8,8 +8,6 @@
 
 use chess_corners_core::ImageView;
 
-use crate::ChessError;
-
 /// Bilinear upscaling by an integer factor into `buffer`, which
 /// grows on demand and keeps its allocation.
 ///
@@ -19,22 +17,14 @@ pub(crate) fn upscale_bilinear<'a>(
     src: ImageView<'_>,
     factor: u32,
     buffer: &'a mut Vec<u8>,
-) -> Result<ImageView<'a>, ChessError> {
+) -> ImageView<'a> {
     let (src_w, src_h, src) = (src.width(), src.height(), src.data());
     let k = factor as usize;
-    let pixels = src.len().checked_mul(k * k);
-    if pixels.is_none_or(|n| n > isize::MAX as usize) {
-        return Err(ChessError::ImageTooLarge {
-            width: src_w,
-            height: src_h,
-            upscale: factor,
-        });
-    }
     let (dst_w, dst_h) = (src_w * k, src_h * k);
     buffer.resize(dst_w * dst_h, 0);
 
     if src.is_empty() {
-        return Ok(ImageView::from_u8_slice(dst_w, dst_h, &[]).expect("dims match"));
+        return ImageView::new(dst_w, dst_h, &[]).expect("dims match");
     }
 
     let inv_k = 1.0f32 / factor as f32;
@@ -78,7 +68,7 @@ pub(crate) fn upscale_bilinear<'a>(
         }
     }
 
-    Ok(ImageView::from_u8_slice(dst_w, dst_h, buffer).expect("dims match"))
+    ImageView::new(dst_w, dst_h, buffer).expect("dims match")
 }
 
 #[cfg(test)]
@@ -87,8 +77,8 @@ mod tests {
 
     fn upscale(src: &[u8], w: usize, h: usize, factor: u32) -> (usize, usize, Vec<u8>) {
         let mut buffer = Vec::new();
-        let src = ImageView::from_u8_slice(w, h, src).unwrap();
-        let view = upscale_bilinear(src, factor, &mut buffer).unwrap();
+        let src = ImageView::new(w, h, src).unwrap();
+        let view = upscale_bilinear(src, factor, &mut buffer);
         (view.width(), view.height(), view.data().to_vec())
     }
 
@@ -117,8 +107,8 @@ mod tests {
         let mut buffer = Vec::new();
         let mut address = |value: u8| {
             let src = [value; 16];
-            let src = ImageView::from_u8_slice(4, 4, &src).unwrap();
-            let view = upscale_bilinear(src, 2, &mut buffer).unwrap();
+            let src = ImageView::new(4, 4, &src).unwrap();
+            let view = upscale_bilinear(src, 2, &mut buffer);
             view.data().as_ptr()
         };
         assert_eq!(address(10), address(200));

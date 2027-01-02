@@ -614,7 +614,7 @@ mod tests {
     }
 
     fn refine_default(img: &[u8], seed: [f32; 2]) -> RefineResult {
-        let view = ImageView::from_u8_slice(SIZE, SIZE, img).unwrap();
+        let view = ImageView::new(SIZE, SIZE, img).unwrap();
         SaddlePointRefiner::new(2).refine(seed, RefineContext::new(Some(view), None))
     }
 
@@ -655,7 +655,7 @@ mod tests {
         // Corner 0.3 px left of the seed column x = 2: every refit window
         // toward it needs column −1.
         let img = board((1.7, 10.4), 0.8);
-        let view = ImageView::from_u8_slice(SIZE, SIZE, &img).unwrap();
+        let view = ImageView::new(SIZE, SIZE, &img).unwrap();
         let res = refine_default(&img, [2.0, 10.0]);
         assert_eq!(res.status, RefineStatus::Accepted);
         assert!(!res.converged);
@@ -673,7 +673,7 @@ mod tests {
     #[test]
     fn step_cap_returns_single_fit() {
         let img = board((10.4, 9.65), 0.0);
-        let view = ImageView::from_u8_slice(SIZE, SIZE, &img).unwrap();
+        let view = ImageView::new(SIZE, SIZE, &img).unwrap();
         let mut refiner = SaddlePointRefiner::new(2);
         let (centre, seed) = ([10, 10], [10.0, 10.0]);
         let single = refiner.estimate(view, centre, seed, 0).unwrap();
@@ -692,7 +692,7 @@ mod tests {
     #[test]
     fn rejects_radius_below_one_without_panicking() {
         let img = board((10.3, 10.6), 0.8);
-        let view = ImageView::from_u8_slice(SIZE, SIZE, &img).unwrap();
+        let view = ImageView::new(SIZE, SIZE, &img).unwrap();
         for radius in [0, -1] {
             let res = SaddlePointRefiner::new(radius)
                 .refine([10.0, 11.0], RefineContext::new(Some(view), None));
@@ -704,7 +704,7 @@ mod tests {
     #[test]
     fn saddle_point_recovers_stationary_point_and_rejects_flat() {
         let img = synthetic_checkerboard(17, (8.2, 8.6), 30, 230);
-        let view = ImageView::from_u8_slice(17, 17, &img).unwrap();
+        let view = ImageView::new(17, 17, &img).unwrap();
         let ctx = RefineContext::new(Some(view), None);
         let mut refiner = SaddlePointRefiner::new(2);
         let res = refiner.refine([8.0, 9.0], ctx);
@@ -719,7 +719,7 @@ mod tests {
         );
 
         let flat = vec![128u8; 25];
-        let flat_view = ImageView::from_u8_slice(5, 5, &flat).unwrap();
+        let flat_view = ImageView::new(5, 5, &flat).unwrap();
         let flat_ctx = RefineContext::new(Some(flat_view), None);
         let flat_res = refiner.refine([2.0, 2.0], flat_ctx);
         assert_ne!(flat_res.status, RefineStatus::Accepted);

@@ -33,8 +33,8 @@ fn build_scene(side: usize, cell: usize) -> Scene {
         30,
         230,
     );
-    let resp = chess_response_u8(&img, side, side);
-    let view = ImageView::from_u8_slice(side, side, &img).expect("view dims match buffer");
+    let view = ImageView::new(side, side, &img).expect("view dims match buffer");
+    let resp = chess_response_u8(view);
     // Every peak, before near-duplicates are merged.
     let com = &mut CenterOfMassRefiner;
     let (peaks, _) = search_peaks(&resp, 0.0, com.radius());
@@ -50,7 +50,7 @@ fn build_scene(side: usize, cell: usize) -> Scene {
 
 fn ctx<'a>(scene: &'a Scene) -> RefineContext<'a> {
     RefineContext::new(
-        ImageView::from_u8_slice(scene.side, scene.side, &scene.img),
+        ImageView::new(scene.side, scene.side, &scene.img),
         Some(&scene.resp),
     )
 }

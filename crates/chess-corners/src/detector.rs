@@ -29,10 +29,10 @@ use chess_corners_core::ImageView;
 
 use crate::diagnostics::{DetectionReport, SearchedResponse};
 use crate::error::image_dims;
-use crate::multiscale::{self, FrameImages, ResponseBuffers};
+use crate::multiscale::{self, has_half_level, FrameImages, ResponseBuffers};
 use crate::roi::RoiCrop;
 use crate::upscale::upscale_bilinear;
-use crate::{ChessError, CornerDescriptor, DetectorConfig, Roi};
+use crate::{ChessError, CornerDescriptor, DetectorConfig, Roi, SearchScale};
 
 /// High-level chessboard-corner detector.
 ///
@@ -95,8 +95,8 @@ impl Detector {
     /// # Errors
     ///
     /// Returns [`ChessError::DimensionMismatch`] if `img.len() !=
-    /// width * height`, and [`ChessError::ImageTooLarge`] if the config
-    /// searches an enlarged copy that the platform cannot address.
+    /// width * height`, and [`ChessError::ImageTooLarge`] if the search needs
+    /// more memory than the platform can address.
     pub fn detect_u8(
         &mut self,
         img: &[u8],
@@ -251,13 +251,42 @@ fn frame_images<'a>(
     height: u32,
 ) -> Result<FrameImages<'a>, ChessError> {
     let (w, h) = image_dims(img, width, height)?;
-    let input = ImageView::from_u8_slice(w, h, img).expect("dimensions were checked above");
+    check_addressable(cfg, w, h)?;
+    let input = ImageView::new(w, h, img).expect("dimensions were checked above");
     let factor = cfg.scale.upscale();
     if factor == 1 {
         return Ok(FrameImages::unscaled(input));
     }
-    let detection = upscale_bilinear(input, factor, upscaled)?;
+    let detection = upscale_bilinear(input, factor, upscaled);
     Ok(FrameImages::upscaled(input, detection, factor))
+}
+
+/// [`ChessError::ImageTooLarge`] unless the target can address the input, the
+/// copy of it that `cfg` searches, and the response of the searched pixels. An
+/// allocation beyond that would abort the program.
+fn check_addressable(cfg: &DetectorConfig, w: usize, h: usize) -> Result<(), ChessError> {
+    let upscale = cfg.scale.upscale();
+    let input = w as u128 * h as u128;
+    let searched = if has_half_level(cfg.scale, [w, h]) {
+        input / 4
+    } else {
+        input * u128::from(upscale).pow(2)
+    };
+    let copy = if cfg.scale == SearchScale::Full {
+        0
+    } else {
+        searched
+    };
+    let response = searched * size_of::<f32>() as u128;
+    // No allocation exceeds `isize::MAX` bytes, and the response is the largest.
+    if response <= isize::MAX as u128 && input + copy + response <= usize::MAX as u128 {
+        return Ok(());
+    }
+    Err(ChessError::ImageTooLarge {
+        width: w,
+        height: h,
+        upscale,
+    })
 }
 
 #[cfg(test)]

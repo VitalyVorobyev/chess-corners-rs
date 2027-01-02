@@ -40,7 +40,7 @@ pub fn merge_corners(corners: &mut Vec<Corner>, radius: f32) -> Vec<Corner> {
     for c in corners.drain(..) {
         let first = index.neighbours(&c).filter(|&i| within(&c, &out[i], r2));
         match first.min() {
-            Some(i) if c.strength > out[i].strength => {
+            Some(i) if c.response > out[i].response => {
                 index.remove(i, &out[i]);
                 index.insert(i, &c);
                 out[i] = c;
@@ -155,7 +155,7 @@ fn merge_corners_naive(corners: &mut Vec<Corner>, r2: f32) -> Vec<Corner> {
     'outer: for c in corners.drain(..) {
         for o in &mut out {
             if within(&c, o, r2) {
-                if c.strength > o.strength {
+                if c.response > o.response {
                     *o = c;
                 }
                 continue 'outer;
@@ -181,7 +181,7 @@ mod tests {
         assert_eq!(merged.len(), 2);
         assert!(merged.iter().any(|c| (c.x - 11.0).abs() < 1e-6
             && (c.y - 11.0).abs() < 1e-6
-            && (c.strength - 5.0).abs() < 1e-6));
+            && (c.response - 5.0).abs() < 1e-6));
         assert!(merged
             .iter()
             .any(|c| (c.x - 20.0).abs() < 1e-6 && (c.y - 20.0).abs() < 1e-6));
@@ -209,7 +209,7 @@ mod tests {
     fn bits(corners: &[Corner]) -> Vec<[u32; 3]> {
         corners
             .iter()
-            .map(|c| [c.x, c.y, c.strength].map(f32::to_bits))
+            .map(|c| [c.x, c.y, c.response].map(f32::to_bits))
             .collect()
     }
 

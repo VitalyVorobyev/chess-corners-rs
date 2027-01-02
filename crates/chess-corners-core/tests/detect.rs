@@ -2,7 +2,7 @@ use chess_corners_core::internal::{chess_response_u8_patch_into, search_peaks};
 use chess_corners_core::{chess_response_u8, ImageView, ResponseMap, Roi};
 
 fn patch_response(img: &[u8], w: usize, h: usize, roi: Roi) -> ResponseMap {
-    let view = ImageView::from_u8_slice(w, h, img).unwrap();
+    let view = ImageView::new(w, h, img).unwrap();
     let mut map = ResponseMap::default();
     chess_response_u8_patch_into(view, roi, &mut map);
     map
@@ -14,7 +14,7 @@ fn response_on_uniform_image_is_zero() {
     let h = 16usize;
     let img = vec![7u8; w * h];
 
-    let resp = chess_response_u8(&img, w, h);
+    let resp = chess_response_u8(ImageView::new(w, h, &img).unwrap());
     assert_eq!(resp.width(), w);
     assert_eq!(resp.height(), h);
     assert!(resp.data().iter().all(|v| v.abs() < 1e-6));
@@ -26,7 +26,7 @@ fn patch_response_matches_full_map_slice() {
     let w = img.width() as usize;
     let h = img.height() as usize;
 
-    let full = chess_response_u8(img.as_raw(), w, h);
+    let full = chess_response_u8(ImageView::new(w, h, &img).unwrap());
 
     let roi = Roi::new(5, 7, 37, 29).unwrap();
     let patch = patch_response(img.as_raw(), w, h, roi);
@@ -64,10 +64,11 @@ fn patch_peaks_are_the_full_frame_peaks_inside_it() {
             let (peaks, _) = search_peaks(resp, 0.0, refine_radius);
             peaks
                 .iter()
-                .map(|c| [c.x + x0 as f32, c.y + y0 as f32, c.strength].map(f32::to_bits))
+                .map(|c| [c.x + x0 as f32, c.y + y0 as f32, c.response].map(f32::to_bits))
                 .collect()
         };
-        let full = peaks(&chess_response_u8(&img, w, h), (0, 0));
+        let view = ImageView::new(w, h, &img).unwrap();
+        let full = peaks(&chess_response_u8(view), (0, 0));
         for (y0, y1) in [(0, 30), (17, 49), (50, h), (0, h)] {
             for (x0, x1) in [(0, 25), (13, 41), (30, 60), (70, w), (0, w)] {
                 let roi = Roi::new(x0, y0, x1, y1).unwrap();

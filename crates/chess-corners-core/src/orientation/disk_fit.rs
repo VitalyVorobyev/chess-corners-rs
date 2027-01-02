@@ -458,7 +458,7 @@ mod tests {
     #[test]
     fn jacobian_matches_finite_differences() {
         let img: Vec<u8> = (0..31 * 31).map(|i| (100 + (i * 37) % 50) as u8).collect();
-        let view = ImageView::from_u8_slice(31, 31, &img).unwrap();
+        let view = ImageView::new(31, 31, &img).unwrap();
         let disk = Disk::extract(view, 15.2, 14.9, INNER_RADIUS).unwrap();
         for (theta1, theta2) in [(0.2, 1.7), (0.5, 1.4), (2.0, 2.9)] {
             let p = params(theta1, theta2);
@@ -510,7 +510,7 @@ mod tests {
     #[test]
     fn std_errors_are_the_residual_scaled_least_squares_values() {
         let img: Vec<u8> = (0..31 * 31).map(|i| (100 + (i * 37) % 50) as u8).collect();
-        let view = ImageView::from_u8_slice(31, 31, &img).unwrap();
+        let view = ImageView::new(31, 31, &img).unwrap();
         let disk = Disk::extract(view, 15.2, 14.9, INNER_RADIUS).unwrap();
         let Normal { jtj, ssr, .. } = disk.normal_equations(&params(0.2, 1.7));
         let variance = ssr / (jtj[0][0] - PARAMS as f32);

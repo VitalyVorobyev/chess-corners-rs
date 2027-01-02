@@ -22,8 +22,8 @@ fn core_stages_match_the_facade() {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testimages/mid.png");
     let img = image::open(path).expect("test image").to_luma8();
     let (w, h) = (img.width() as usize, img.height() as usize);
-    let view = ImageView::from_u8_slice(w, h, &img).expect("size matches");
-    let response = chess_response_u8(&img, w, h);
+    let view = ImageView::new(w, h, &img).expect("size matches");
+    let response = chess_response_u8(view);
 
     for radius in [None, Some(2), Some(3)] {
         let mut cfg = DetectorConfig::balanced().without_refiner();
@@ -32,7 +32,7 @@ fn core_stages_match_the_facade() {
         }
         let mut refiner = radius.map(SaddlePointRefiner::new);
         let corners = find_corners(view, &response, cfg.threshold, refiner.as_mut());
-        let corners = describe_corners(view, corners, cfg.orientation);
+        let corners = describe_corners(view, &corners, cfg.orientation);
 
         let expected = Detector::new(cfg).unwrap().detect(&img).unwrap();
         assert!(expected.len() > 20);

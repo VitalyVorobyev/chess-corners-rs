@@ -30,9 +30,9 @@ typedef enum cc_status {
    */
   CC_ERR_NULL_POINTER,
   /**
-   * The image dimensions were invalid (zero, a size in bytes that
-   * overflows `size_t`, also once enlarged by `cc_config::scale`, or a row
-   * stride smaller than the width).
+   * The image dimensions were invalid (zero, a row stride smaller than the
+   * width, or so large that the platform cannot address the memory for a
+   * search at `cc_config::scale`).
    */
   CC_ERR_DIMENSION_MISMATCH,
   /**

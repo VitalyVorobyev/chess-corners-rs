@@ -211,7 +211,7 @@ pub fn localize_peaks(
         .zip(&corners)
         .filter(|(res, _)| res.status == RefineStatus::Accepted)
         .map(|(res, c)| {
-            let mut refined = Corner::new(res.x, res.y, c.strength);
+            let mut refined = Corner::new(res.x, res.y, c.response);
             refined.at_fallback = !res.converged;
             refined
         })
@@ -287,7 +287,7 @@ mod tests {
                 let peaks = search_peaks(&resp, THRESHOLD, 0).0;
                 let peaks: Vec<_> = peaks
                     .iter()
-                    .map(|c| [c.x, c.y, c.strength].map(f32::to_bits))
+                    .map(|c| [c.x, c.y, c.response].map(f32::to_bits))
                     .collect();
                 assert_eq!(peaks, expected, "{w}x{h}, one in {one_in}");
                 found += peaks.len();
@@ -302,12 +302,12 @@ mod tests {
     fn reused_maps_give_the_peaks_of_fresh_maps() {
         let (w, h) = (96, 80);
         let img = chess_corners_testutil::textured_image(w, h, 3);
-        let view = ImageView::from_u8_slice(w, h, &img).unwrap();
+        let view = ImageView::new(w, h, &img).unwrap();
         let peaks = |resp: &ResponseMap| -> Vec<[u32; 3]> {
             let (peaks, _) = search_peaks(resp, 0.0, 0);
             peaks
                 .iter()
-                .map(|c| [c.x, c.y, c.strength].map(f32::to_bits))
+                .map(|c| [c.x, c.y, c.response].map(f32::to_bits))
                 .collect()
         };
         // Inside the image, at its corner, all of it, and outside it.
@@ -328,7 +328,7 @@ mod tests {
             found += peaks(&map).len();
 
             chess_response_u8_into(view, &mut map);
-            let fresh = chess_response_u8(&img, w, h);
+            let fresh = chess_response_u8(view);
             assert_eq!(peaks(&map), peaks(&fresh), "whole image after {roi:?}");
             found += peaks(&map).len();
         }
@@ -343,8 +343,8 @@ mod tests {
         refiner: &mut dyn CornerRefiner,
         fallback: Option<&mut dyn CornerRefiner>,
     ) -> Vec<[u32; 2]> {
-        let view = ImageView::from_u8_slice(size, size, img).unwrap();
-        let resp = chess_response_u8(img, size, size);
+        let view = ImageView::new(size, size, img).unwrap();
+        let resp = chess_response_u8(view);
         let peaks = vec![Corner::new(peak[0], peak[1], 1.0)];
         localize_peaks(peaks, &resp, view, FrameMap::IDENTITY, refiner, fallback)
             .iter()
@@ -391,7 +391,7 @@ mod tests {
         let mut img = aa_chessboard(SIZE, 10, (14.85, 15.05), 100, 150);
         gaussian_blur(&mut img, SIZE, 2.5);
         add_gaussian_noise(&mut img, 10.0, 255);
-        let view = ImageView::from_u8_slice(SIZE, SIZE, &img).unwrap();
+        let view = ImageView::new(SIZE, SIZE, &img).unwrap();
         let mut saddle = SaddlePointRefiner::new(2);
         let seed = [15.0, 15.0];
 
@@ -417,8 +417,8 @@ mod tests {
         const SIZE: usize = 21;
         let mut img = aa_chessboard(SIZE, 10, (1.7, 10.4), 40, 200);
         gaussian_blur(&mut img, SIZE, 0.8);
-        let view = ImageView::from_u8_slice(SIZE, SIZE, &img).unwrap();
-        let resp = chess_response_u8(&img, SIZE, SIZE);
+        let view = ImageView::new(SIZE, SIZE, &img).unwrap();
+        let resp = chess_response_u8(view);
         let (mut saddle, mut com) = (SaddlePointRefiner::new(2), CenterOfMassRefiner);
         let seed = [2.0, 10.0];
 
@@ -437,8 +437,9 @@ mod tests {
     #[test]
     #[should_panic(expected = "the response map must have the size of the image")]
     fn find_corners_panics_on_a_map_of_another_size() {
-        let image = ImageView::from_u8_slice(20, 10, &[0; 200]).unwrap();
-        find_corners(image, &chess_response_u8(&[0; 200], 10, 20), 0.0, None);
+        let image = ImageView::new(20, 10, &[0; 200]).unwrap();
+        let turned = ImageView::new(10, 20, &[0; 200]).unwrap();
+        find_corners(image, &chess_response_u8(turned), 0.0, None);
     }
 
     /// Two peaks: one above the threshold among positive responses, one alone.
@@ -449,10 +450,10 @@ mod tests {
             resp.data[y * 30 + x] = v;
         }
         let blank = [0u8; 30 * 21];
-        let image = ImageView::from_u8_slice(30, 21, &blank).unwrap();
+        let image = ImageView::new(30, 21, &blank).unwrap();
         let corners = find_corners(image, &resp, 6.0, None);
         assert_eq!(corners.len(), 1);
-        assert_eq!([corners[0].x, corners[0].y, corners[0].strength], [10.0; 3]);
+        assert_eq!([corners[0].x, corners[0].y, corners[0].response], [10.0; 3]);
         assert!(find_corners(image, &resp, 10.0, None).is_empty());
         assert_eq!(search_peaks(&resp, 6.0, 0).1, 1);
     }
@@ -472,10 +473,10 @@ mod tests {
         let img = make_quadrant_corner(size, 20, 220);
         let detect = |img: &GrayImage| {
             let side = size as usize;
-            let view = ImageView::from_u8_slice(side, side, img).unwrap();
-            let response = chess_response_u8(img, side, side);
+            let view = ImageView::new(side, side, img).unwrap();
+            let response = chess_response_u8(view);
             let corners = find_corners(view, &response, 0.0, None);
-            describe_corners(view, corners, Some(OrientationMethod::RingFit))
+            describe_corners(view, &corners, Some(OrientationMethod::RingFit))
         };
         let corners = detect(&img);
         assert!(!corners.is_empty(), "expected at least one descriptor");
@@ -555,7 +556,7 @@ mod tests {
         assert_eq!(expected.status, RefineStatus::Accepted);
 
         let blank = [0u8; 32 * 32];
-        let image = ImageView::from_u8_slice(32, 32, &blank).unwrap();
+        let image = ImageView::new(32, 32, &blank).unwrap();
         let corners = find_corners(image, &resp, 0.0, None);
         assert_eq!(corners.len(), 1);
         let c = &corners[0];

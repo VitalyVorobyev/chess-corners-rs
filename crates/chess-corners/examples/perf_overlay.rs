@@ -192,9 +192,6 @@ fn build_specs() -> Vec<ConfigSpec> {
 /// Faithful single-scale stage decomposition (matches the facade `Detector`).
 fn measure(
     cfg: &DetectorConfig,
-    data: &[u8],
-    w: usize,
-    h: usize,
     view: ImageView<'_>,
     warmup: usize,
     reps: usize,
@@ -212,15 +209,15 @@ fn measure(
 
     // Canonical artifacts threaded between stages and used for the final
     // descriptor count / overlay.
-    let resp = chess_response_u8(data, w, h);
+    let resp = chess_response_u8(view);
     let (peaks, _) = search_peaks(&resp, threshold, refine_border);
     let mut localize =
         |peaks| localize_peaks(peaks, &resp, view, FrameMap::IDENTITY, &mut refiner, None);
     let merged = merge_corners(&mut localize(peaks.clone()), MERGE_RADIUS);
-    let descriptors = describe_corners(view, merged.clone(), method);
+    let descriptors = describe_corners(view, &merged, method);
 
     let t_response = time_stage(warmup, reps, || {
-        black_box(chess_response_u8(data, w, h));
+        black_box(chess_response_u8(view));
     });
     let t_detection = time_stage(warmup, reps, || {
         black_box(search_peaks(&resp, threshold, refine_border));
@@ -228,8 +225,8 @@ fn measure(
     let t_refinement = time_stage_owned(warmup, reps, &peaks, |p| {
         black_box(localize(p));
     });
-    let t_orientation = time_stage_owned(warmup, reps, &merged, |m| {
-        black_box(describe_corners(view, m, method));
+    let t_orientation = time_stage(warmup, reps, || {
+        black_box(describe_corners(view, &merged, method));
     });
 
     (
@@ -253,13 +250,13 @@ fn measure_image(
     let gray = ImageReader::open(file)?.decode()?.to_luma8();
     let (w, h) = (gray.width() as usize, gray.height() as usize);
     let data = gray.as_raw().as_slice();
-    let view = ImageView::from_u8_slice(w, h, data).ok_or("invalid image view")?;
+    let view = ImageView::new(w, h, data).ok_or("invalid image view")?;
 
     let specs = build_specs();
     let mut configs = Vec::with_capacity(specs.len());
 
     for spec in &specs {
-        let (descriptors, stages) = measure(&spec.cfg, data, w, h, view, warmup, reps);
+        let (descriptors, stages) = measure(&spec.cfg, view, warmup, reps);
         let corner_count = descriptors.len();
         if spec.id == OVERLAY_ID {
             write_overlay(

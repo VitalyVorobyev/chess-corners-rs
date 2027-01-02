@@ -422,7 +422,7 @@ fn describe(
     for c in &mut on_detection {
         [c.x, c.y] = map.to_fine([c.x, c.y]);
     }
-    let mut descriptors = describe_corners(images.detection, on_detection, cfg.orientation);
+    let mut descriptors = describe_corners(images.detection, &on_detection, cfg.orientation);
     for (d, xy) in descriptors.iter_mut().zip(positions) {
         [d.x, d.y] = xy;
     }
@@ -453,7 +453,7 @@ fn half_level<'a>(
     let pyramid = build_pyramid(to_pyramid_view(base), &params, buffers);
     let level = pyramid.levels.into_iter().nth(1)?.img;
     // invariant: the pyramid has validated its level's dimensions.
-    Some(ImageView::from_u8_slice(level.width(), level.height(), level.data()).unwrap())
+    Some(ImageView::new(level.width(), level.height(), level.data()).unwrap())
 }
 
 /// Detect the corners of `images` with `cfg`. `report` receives what each
@@ -515,7 +515,7 @@ pub(crate) fn searched_response(images: FrameImages<'_>, cfg: &DetectorConfig) -
     let mut pyramid = PyramidBuffers::default();
     let level = half_level(&images, cfg, &mut pyramid).map(|level| (level, 0.5));
     let (image, scale) = level.unwrap_or((images.detection, 1.0));
-    let response = chess_response_u8(image.data(), image.width(), image.height());
+    let response = chess_response_u8(image);
     SearchedResponse::new(response, &images.response_frame(image, scale))
 }
 
@@ -529,7 +529,7 @@ mod tests {
     #[test]
     fn roi_is_centred_on_the_projected_seed() {
         let pixels = vec![0u8; 400 * 300];
-        let base = ImageView::from_u8_slice(400, 300, &pixels).unwrap();
+        let base = ImageView::new(400, 300, &pixels).unwrap();
         let roi = RoiCarver::new(base, 4).roi(&Corner::new(12.0, 15.0, 1.0));
         let roi = roi.unwrap();
         assert_eq!((roi.x0() + roi.x1(), roi.y0() + roi.y1()), (2 * 25, 2 * 31));
@@ -539,7 +539,7 @@ mod tests {
     #[test]
     fn roi_is_clamped_to_the_image() {
         let pixels = vec![0u8; 40 * 30];
-        let base = ImageView::from_u8_slice(40, 30, &pixels).unwrap();
+        let base = ImageView::new(40, 30, &pixels).unwrap();
         let roi = |border, x, y| {
             let roi = RoiCarver::new(base, border).roi(&Corner::new(x, y, 1.0));
             roi.map(|r| (r.x0(), r.y0(), r.x1(), r.y1())).unwrap()

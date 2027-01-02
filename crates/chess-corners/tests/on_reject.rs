@@ -57,8 +57,8 @@ fn configs(threshold: f32, scale: SearchScale) -> [DetectorConfig; 3] {
 /// The positions of the peaks of `img` the image refiner converges on.
 fn converged_keys(img: &image::GrayImage, cfg: DetectorConfig) -> HashSet<[u32; 2]> {
     let (w, h) = (img.width() as usize, img.height() as usize);
-    let response = chess_response_u8(img, w, h);
-    let view = ImageView::from_u8_slice(w, h, img).expect("size matches");
+    let view = ImageView::new(w, h, img).expect("size matches");
+    let response = chess_response_u8(view);
     let mut refiner = SaddlePointRefiner::new(RADIUS);
     find_corners(view, &response, cfg.threshold, Some(&mut refiner))
         .iter()

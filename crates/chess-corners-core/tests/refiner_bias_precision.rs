@@ -184,8 +184,8 @@ impl Refiners {
 
     /// Accepted results of each refiner on `img`, seeded at `seed`.
     fn run(&mut self, img: &[u8], seed: [f32; 2]) -> [Option<RefineResult>; 2] {
-        let view = ImageView::from_u8_slice(SIZE, SIZE, img).unwrap();
-        let response = chess_response_u8(img, SIZE, SIZE);
+        let view = ImageView::new(SIZE, SIZE, img).unwrap();
+        let response = chess_response_u8(view);
         let image_ctx = RefineContext::new(Some(view), None);
         let resp_ctx = RefineContext::new(None, Some(&response));
         [
