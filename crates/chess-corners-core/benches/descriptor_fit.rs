@@ -64,22 +64,15 @@ fn bench_descriptor_fit(c: &mut Criterion) {
     const W: usize = 640;
     const H: usize = 480;
     let img = synth_chessboard(W, H);
-    let image = ImageView::from_u8_slice(W, H, &img).expect("view dims match buffer");
+    let image = ImageView::new(W, H, &img).expect("view dims match buffer");
     let mut group = c.benchmark_group("descriptor_fit");
     for n in [64usize, 256, 1024] {
         group.throughput(Throughput::Elements(n as u64));
         group.bench_function(format!("corners_{n}"), |b| {
-            b.iter_batched(
-                || synth_corners(n, W, H),
-                |corners| {
-                    black_box(describe_corners(
-                        image,
-                        corners,
-                        Some(OrientationMethod::RingFit),
-                    ))
-                },
-                criterion::BatchSize::SmallInput,
-            );
+            let corners = synth_corners(n, W, H);
+            b.iter(|| {
+                describe_corners(image, black_box(&corners), Some(OrientationMethod::RingFit))
+            });
         });
     }
     group.finish();
@@ -120,7 +113,7 @@ fn bench_orientation_fit(c: &mut Criterion) {
     let mut group = c.benchmark_group("orientation_fit");
     group.throughput(Throughput::Elements(1));
     for (label, img, (x, y), method) in cases {
-        let view = ImageView::from_u8_slice(dim, dim, img).expect("view dims match buffer");
+        let view = ImageView::new(dim, dim, img).expect("view dims match buffer");
         group.bench_function(label, |b| {
             b.iter(|| {
                 black_box(fit_axes_at_point(

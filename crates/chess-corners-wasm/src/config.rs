@@ -142,7 +142,7 @@ impl From<SaddlePoint> for rs::SaddlePoint {
 extern "C" {
     /// The value assigned to `cfg.refiner`. A `SaddlePoint` parameter would take
     /// the object away from the caller.
-    #[wasm_bindgen(typescript_type = "SaddlePoint | undefined")]
+    #[wasm_bindgen(typescript_type = "SaddlePoint | null | undefined")]
     pub type OptionalRefiner;
 
     #[wasm_bindgen(method, getter)]
@@ -269,7 +269,7 @@ impl DetectorConfig {
     }
 
     /// Places each corner on the image. `undefined` keeps it at the center of
-    /// mass of the detector's response.
+    /// mass of the detector's response, and so does assigning `null`.
     #[wasm_bindgen(getter)]
     pub fn refiner(&self) -> Result<Option<SaddlePoint>, JsError> {
         match self.0.refiner {

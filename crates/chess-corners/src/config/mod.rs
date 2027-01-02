@@ -42,6 +42,14 @@ use crate::ChessError;
 /// is the default refiner, and `"refiner": null` is none. An unknown key is an
 /// error that names it; for a key of an older version the error says what to do
 /// instead.
+///
+/// Two ways of storing a config lose part of this:
+///
+/// - A format without null, such as TOML, omits a field that is `None`. It reads
+///   back as the default refiner or orientation.
+/// - Inside a struct with `#[serde(flatten)]` an unknown key is no error, so a
+///   misspelt key or one of an older version has no effect. Give the config a
+///   key of its own.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[cfg_attr(
     feature = "schemars",

@@ -2,144 +2,149 @@
 
 use chess_corners as rs;
 use pyo3::create_exception;
-use pyo3::exceptions::{PyRuntimeError, PyValueError};
+use pyo3::exceptions::{PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
+use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyDict, PyType};
-use pyo3::IntoPyObjectExt;
+use pyo3::{Borrowed, IntoPyObjectExt};
+use std::fmt::Debug;
 
-create_exception!(_native, ConfigError, PyValueError);
+create_exception!(chess_corners, ConfigError, PyValueError);
 
-/// A Python enum with the variants of a Rust one.
-///
-/// A Rust variant missing from the list (the library is newer than these
-/// bindings) is an error, never another variant.
+/// A Rust enum with a Python counterpart: an `enum.Enum` in `chess_corners`
+/// whose values are the names of the variants in JSON.
+pub(crate) trait PyEnum: Copy + PartialEq + Debug + Send + Sync + 'static {
+    /// The name of the Python class.
+    const NAME: &'static str;
+
+    /// Holds every member of the class with its variant, from the first use on.
+    fn cache() -> &'static PyOnceLock<Vec<(Py<PyAny>, Self)>>;
+
+    fn from_json_name(name: String) -> serde_json::Result<Self>;
+
+    fn members(py: Python<'_>) -> PyResult<&'static [(Py<PyAny>, Self)]> {
+        let members = Self::cache().get_or_try_init(py, || {
+            let class = py.import("chess_corners")?.getattr(Self::NAME)?;
+            let member = |member: PyResult<Bound<'_, PyAny>>| {
+                let member = member?;
+                let value = Self::from_json_name(member.getattr("value")?.extract()?)
+                    .map_err(|e| PyRuntimeError::new_err(e.to_string()))?;
+                Ok((member.unbind(), value))
+            };
+            class.try_iter()?.map(member).collect::<PyResult<_>>()
+        })?;
+        Ok(members)
+    }
+}
+
 macro_rules! py_enum {
-    (
-        $(#[$attr:meta])*
-        $name:ident { $($variant:ident = $py_name:literal),+ $(,)? }
-    ) => {
-        $(#[$attr])*
-        #[pyclass(eq, hash, frozen, module = "chess_corners", from_py_object)]
-        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-        pub enum $name {
-            $(
-                #[pyo3(name = $py_name)]
-                $variant,
-            )+
-        }
+    ($name:ident) => {
+        impl PyEnum for rs::$name {
+            const NAME: &'static str = stringify!($name);
 
-        impl From<$name> for rs::$name {
-            fn from(value: $name) -> Self {
-                match value {
-                    $($name::$variant => Self::$variant,)+
-                }
+            fn cache() -> &'static PyOnceLock<Vec<(Py<PyAny>, Self)>> {
+                static CACHE: PyOnceLock<Vec<(Py<PyAny>, rs::$name)>> = PyOnceLock::new();
+                &CACHE
             }
-        }
 
-        impl TryFrom<rs::$name> for $name {
-            type Error = PyErr;
-
-            fn try_from(value: rs::$name) -> PyResult<Self> {
-                #[allow(unreachable_patterns, reason = "the Rust enum is non-exhaustive")]
-                match value {
-                    $(rs::$name::$variant => Ok(Self::$variant),)+
-                    other => Err(unknown_variant(&other)),
-                }
+            fn from_json_name(name: String) -> serde_json::Result<Self> {
+                serde_json::from_value(name.into())
             }
         }
     };
 }
 
-fn unknown_variant(value: &dyn std::fmt::Debug) -> PyErr {
+py_enum!(SearchScale);
+py_enum!(OnReject);
+py_enum!(OrientationMethod);
+
+/// A value that is a member of an enum in Python.
+#[derive(Clone, Copy)]
+pub(crate) struct Member<T>(T);
+
+impl<'py, T: PyEnum> FromPyObject<'_, 'py> for Member<T> {
+    type Error = PyErr;
+
+    fn extract(object: Borrowed<'_, 'py, PyAny>) -> PyResult<Self> {
+        let members = T::members(object.py())?;
+        match members.iter().find(|(member, _)| object.is(member)) {
+            Some(&(_, value)) => Ok(Self(value)),
+            None => Err(PyTypeError::new_err(format!(
+                "expected a member of {}, got {}",
+                T::NAME,
+                object.repr()?
+            ))),
+        }
+    }
+}
+
+impl<'py, T: PyEnum> IntoPyObject<'py> for Member<T> {
+    type Target = PyAny;
+    type Output = Bound<'py, PyAny>;
+    type Error = PyErr;
+
+    fn into_pyobject(self, py: Python<'py>) -> PyResult<Self::Output> {
+        let mut members = T::members(py)?.iter();
+        match members.find(|(_, value)| *value == self.0) {
+            Some((member, _)) => Ok(member.bind(py).clone()),
+            None => Err(unknown_variant(&self.0)),
+        }
+    }
+}
+
+/// The library is newer than these bindings.
+fn unknown_variant(value: &dyn Debug) -> PyErr {
     PyRuntimeError::new_err(format!(
         "{value:?} is not known to these chess_corners bindings"
     ))
 }
 
-py_enum!(
-    /// Resolution at which corners are searched, relative to the image.
-    SearchScale {
-        Half = "HALF",
-        Full = "FULL",
-        Double = "DOUBLE",
-        Triple = "TRIPLE",
-        Quadruple = "QUADRUPLE",
-    }
-);
-
-py_enum!(
-    /// What happens to a corner the image refiner rejects or does not converge
-    /// on.
-    OnReject {
-        Drop = "DROP",
-        KeepCenterOfMass = "KEEP_CENTER_OF_MASS",
-    }
-);
-
-py_enum!(
-    /// How the directions of the two grid axes are fitted at each corner.
-    OrientationMethod {
-        RingFit = "RING_FIT",
-        DiskFit = "DISK_FIT",
-    }
-);
-
 /// The saddle-point refiner, an immutable value.
-#[pyclass(eq, hash, frozen, get_all, module = "chess_corners", from_py_object)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct SaddlePoint {
-    radius: i32,
-    on_reject: OnReject,
-}
+#[pyclass(eq, hash, frozen, module = "chess_corners", from_py_object)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct SaddlePoint(rs::SaddlePoint);
 
 #[pymethods]
 impl SaddlePoint {
     #[new]
-    #[pyo3(signature = (radius, on_reject=OnReject::Drop))]
-    fn new(radius: i32, on_reject: OnReject) -> Self {
-        Self { radius, on_reject }
+    #[pyo3(signature = (radius, on_reject=Member(rs::OnReject::default())))]
+    fn new(radius: i32, on_reject: Member<rs::OnReject>) -> Self {
+        Self(rs::SaddlePoint::new(radius).with_on_reject(on_reject.0))
+    }
+
+    #[getter]
+    fn radius(&self) -> i32 {
+        self.0.radius
+    }
+
+    #[getter]
+    fn on_reject(&self) -> Member<rs::OnReject> {
+        Member(self.0.on_reject)
+    }
+
+    /// The arguments of the constructor, for `copy` and `pickle`.
+    fn __getnewargs__(&self) -> (i32, Member<rs::OnReject>) {
+        (self.radius(), self.on_reject())
     }
 
     fn __repr__(&self, py: Python<'_>) -> PyResult<String> {
-        let on_reject = repr(py, self.on_reject)?;
         Ok(format!(
-            "SaddlePoint(radius={}, on_reject={on_reject})",
-            self.radius
+            "SaddlePoint(radius={}, on_reject={})",
+            self.radius(),
+            text(py, self.on_reject())?
         ))
     }
 }
 
-impl From<SaddlePoint> for rs::ImageRefiner {
-    fn from(refiner: SaddlePoint) -> Self {
-        rs::SaddlePoint::new(refiner.radius)
-            .with_on_reject(refiner.on_reject.into())
-            .into()
-    }
+/// `str()` of a value: of an enum member it is the name that Python code uses.
+fn text<'py>(py: Python<'py>, value: impl IntoPyObjectExt<'py>) -> PyResult<String> {
+    value.into_bound_py_any(py)?.str()?.extract()
 }
 
-impl TryFrom<rs::ImageRefiner> for SaddlePoint {
-    type Error = PyErr;
-
-    fn try_from(refiner: rs::ImageRefiner) -> PyResult<Self> {
-        match refiner {
-            rs::ImageRefiner::SaddlePoint(refiner) => Ok(Self {
-                radius: refiner.radius,
-                on_reject: refiner.on_reject.try_into()?,
-            }),
-            other => Err(unknown_variant(&other)),
-        }
-    }
-}
-
-/// `repr()` of a value.
-fn repr<'py>(py: Python<'py>, value: impl IntoPyObjectExt<'py>) -> PyResult<String> {
-    value.into_bound_py_any(py)?.repr()?.extract()
-}
-
-/// A field of the default config, for the signature of the constructor.
-fn default<T>(field: fn(&DetectorConfig) -> PyResult<T>) -> T {
-    field(&DetectorConfig(rs::DetectorConfig::default()))
-        .expect("the bindings know the variants of the default config")
+/// The refiner of the default config, for the signature of the constructor.
+fn default_refiner() -> Option<SaddlePoint> {
+    let refiner = DetectorConfig(rs::DetectorConfig::default()).refiner();
+    refiner.expect("the bindings know the refiner of the default config")
 }
 
 /// What to detect, and how.
@@ -160,16 +165,16 @@ impl DetectorConfig {
     #[new]
     #[pyo3(signature = (
         *,
-        threshold=default(|cfg| Ok(cfg.threshold())),
-        scale=default(DetectorConfig::scale),
-        refiner=default(DetectorConfig::refiner),
-        orientation=default(DetectorConfig::orientation),
+        threshold=rs::DetectorConfig::default().threshold,
+        scale=Member(rs::DetectorConfig::default().scale),
+        refiner=default_refiner(),
+        orientation=rs::DetectorConfig::default().orientation.map(Member),
     ))]
     fn new(
         threshold: f32,
-        scale: SearchScale,
+        scale: Member<rs::SearchScale>,
         refiner: Option<SaddlePoint>,
-        orientation: Option<OrientationMethod>,
+        orientation: Option<Member<rs::OrientationMethod>>,
     ) -> Self {
         let mut cfg = Self(rs::DetectorConfig::default());
         cfg.set_threshold(threshold);
@@ -205,53 +210,57 @@ impl DetectorConfig {
     }
 
     #[getter]
-    fn scale(&self) -> PyResult<SearchScale> {
-        self.0.scale.try_into()
+    fn scale(&self) -> Member<rs::SearchScale> {
+        Member(self.0.scale)
     }
 
     #[setter]
-    fn set_scale(&mut self, scale: SearchScale) {
-        self.0.scale = scale.into();
+    fn set_scale(&mut self, scale: Member<rs::SearchScale>) {
+        self.0.scale = scale.0;
     }
 
     #[getter]
     fn refiner(&self) -> PyResult<Option<SaddlePoint>> {
-        self.0.refiner.map(TryInto::try_into).transpose()
+        match self.0.refiner {
+            None => Ok(None),
+            Some(rs::ImageRefiner::SaddlePoint(refiner)) => Ok(Some(SaddlePoint(refiner))),
+            Some(other) => Err(unknown_variant(&other)),
+        }
     }
 
     #[setter]
     fn set_refiner(&mut self, refiner: Option<SaddlePoint>) {
-        self.0.refiner = refiner.map(Into::into);
+        self.0.refiner = refiner.map(|refiner| refiner.0.into());
     }
 
     #[getter]
-    fn orientation(&self) -> PyResult<Option<OrientationMethod>> {
-        self.0.orientation.map(TryInto::try_into).transpose()
+    fn orientation(&self) -> Option<Member<rs::OrientationMethod>> {
+        self.0.orientation.map(Member)
     }
 
     #[setter]
-    fn set_orientation(&mut self, orientation: Option<OrientationMethod>) {
-        self.0.orientation = orientation.map(Into::into);
+    fn set_orientation(&mut self, orientation: Option<Member<rs::OrientationMethod>>) {
+        self.0.orientation = orientation.map(|method| method.0);
     }
 
     fn with_threshold(&self, threshold: f32) -> Self {
         Self(self.0.with_threshold(threshold))
     }
 
-    fn with_scale(&self, scale: SearchScale) -> Self {
-        Self(self.0.with_scale(scale.into()))
+    fn with_scale(&self, scale: Member<rs::SearchScale>) -> Self {
+        Self(self.0.with_scale(scale.0))
     }
 
     fn with_refiner(&self, refiner: SaddlePoint) -> Self {
-        Self(self.0.with_refiner(refiner))
+        Self(self.0.with_refiner(refiner.0))
     }
 
     fn without_refiner(&self) -> Self {
         Self(self.0.without_refiner())
     }
 
-    fn with_orientation(&self, method: OrientationMethod) -> Self {
-        Self(self.0.with_orientation(method.into()))
+    fn with_orientation(&self, method: Member<rs::OrientationMethod>) -> Self {
+        Self(self.0.with_orientation(method.0))
     }
 
     fn without_orientation(&self) -> Self {
@@ -297,13 +306,23 @@ impl DetectorConfig {
         Self::parse(&text)
     }
 
+    /// The arguments of the constructor, for `copy` and `pickle`.
+    fn __getnewargs_ex__<'py>(&self, py: Python<'py>) -> PyResult<((), Bound<'py, PyDict>)> {
+        let fields = PyDict::new(py);
+        fields.set_item("threshold", self.threshold())?;
+        fields.set_item("scale", self.scale())?;
+        fields.set_item("refiner", self.refiner()?)?;
+        fields.set_item("orientation", self.orientation())?;
+        Ok(((), fields))
+    }
+
     fn __repr__(&self, py: Python<'_>) -> PyResult<String> {
         Ok(format!(
             "DetectorConfig(threshold={}, scale={}, refiner={}, orientation={})",
-            repr(py, self.threshold())?,
-            repr(py, self.scale()?)?,
-            repr(py, self.refiner()?)?,
-            repr(py, self.orientation()?)?,
+            text(py, self.threshold())?,
+            text(py, self.scale())?,
+            text(py, self.refiner()?)?,
+            text(py, self.orientation())?,
         ))
     }
 }

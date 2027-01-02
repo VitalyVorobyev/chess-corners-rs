@@ -117,10 +117,10 @@ fn run_sweep(label: &str, blur_sigma: f32, noise_sigma: f32, cell: usize, noise_
             let mut img = aa_chessboard(SIZE, cell, (ox, oy), 30, 230);
             gaussian_blur(&mut img, SIZE, blur_sigma);
             add_gaussian_noise(&mut img, noise_sigma, noise_seed_xor ^ (kx * N + ky) as u64);
-            let view = ImageView::from_u8_slice(SIZE, SIZE, &img).unwrap();
+            let view = ImageView::new(SIZE, SIZE, &img).unwrap();
             let seed = [ox.round(), oy.round()];
 
-            let response = chess_response_u8(&img, SIZE, SIZE);
+            let response = chess_response_u8(view);
 
             bench_refiner(
                 &mut classic.center,

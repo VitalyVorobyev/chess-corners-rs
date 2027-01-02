@@ -100,9 +100,14 @@ It drops a corner it rejects, unless its `on_reject` is
 converge on the center of mass of the detector's response. `without_refiner()`
 places every corner there.
 
-## CLI config shape
+## Command line
 
-The CLI config holds application fields (`image`, `output_json`,
+```bash
+cargo install chess-corners --features cli
+chess-corners run config.json
+```
+
+The config file holds application fields (`image`, `output_json`,
 `output_png`, `log_level`) at the top level and a `DetectorConfig`
 under `detector`. An unknown key at either level is an error that
 names it. Without a `detector` block, `--level fast|balanced|thorough`

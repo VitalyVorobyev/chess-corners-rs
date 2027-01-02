@@ -12,11 +12,11 @@ keywords = ["chessboard", "chess-corners", "corner-detection", "computer-vision"
 categories.workspace = true
 readme = "README.md"
 autobins = false
-# These are heavyweight dev/accuracy tools that import chess_corners_testutil
-# (path-only, stripped from the published manifest). Exclude them from the
-# package so `cargo publish` verification doesn't break; they remain
-# auto-discovered and runnable in-workspace.
+# These need `chess-corners-testutil`, which is not published, or the images in
+# `testimages/`.
 exclude = [
+  "benches/",
+  "tests/",
   "examples/bench_sweep.rs",
   "examples/levels_report.rs",
 ]

@@ -439,6 +439,9 @@ defocused = chess_corners.DetectorConfig.balanced().with_refiner(window)
 `to_json()`, `from_json()`, `to_dict()` and `from_dict()` convert a config, and
 `print(cfg)` shows it.
 
+One thread at a time can use a `Detector`. Give each thread its own; `detect` releases the GIL,
+so they run in parallel.
+
 ## JavaScript
 
 The npm package `@vitavision/chess-corners` runs in Chrome 91, Firefox 89, Safari 16.4,
@@ -462,6 +465,18 @@ for (let i = 0; i < corners.length; i += 7) {
 }
 ```
 
+In Node, `init` cannot fetch the module, so read it from the package:
+
+```js
+import { readFile } from 'node:fs/promises';
+
+const wasm = new URL(import.meta.resolve('@vitavision/chess-corners/chess_corners_wasm_bg.wasm'));
+await init({ module_or_path: await readFile(wasm) });
+```
+
+A detector keeps its buffers for the next image. JavaScript does not see that memory, so call
+`detector.free()` when you no longer need it. Every error is thrown as an `Error`.
+
 Methods and fields of the config are in camelCase:
 
 ```js
@@ -477,8 +492,8 @@ covers JSON, older browsers and building from source.
 ## Command line
 
 ```bash
-cargo run -p chess-corners --release --features cli --bin chess-corners -- \
-    run config/chess_cli_config_example.json
+cargo install chess-corners --features cli
+chess-corners run config.json
 ```
 
 It reads a PNG, JPEG, TIFF, BMP, WebP or GIF image and writes the corners and the full
@@ -497,7 +512,8 @@ holds a `DetectorConfig` under `detector`, in the [JSON form above](#configurati
 }
 ```
 
-Only `image` is required. Without output names the results lie beside the image. Each run
+Only `image` is required. Without output names the results of `board.png` are
+`board.corners.json` and `board.corners.png` beside it. Each run
 has one of two sources for its configuration:
 
 - the `detector` block of the file, or

@@ -1,3 +1,8 @@
+import copy
+import importlib.metadata
+import pickle
+import threading
+
 import numpy as np
 import pytest
 
@@ -168,3 +173,34 @@ def test_roi_returns_the_whole_image_corners_inside_it(preset):
 def test_invalid_roi_is_rejected(roi, error):
     with pytest.raises(error, match="roi must"):
         chess_corners.Detector().detect(_checkerboard(), roi=roi)
+
+
+def test_version_is_that_of_the_package():
+    assert chess_corners.__version__ == importlib.metadata.version("chess_corners")
+
+
+@pytest.mark.parametrize("orientation", [True, False])
+def test_detections_can_be_copied_and_pickled(orientation):
+    cfg = chess_corners.DetectorConfig()
+    if not orientation:
+        cfg.orientation = None
+    found = chess_corners.Detector(cfg).detect(_checkerboard())
+    assert len(found) > 0
+    for clone in (copy.copy(found), copy.deepcopy(found), pickle.loads(pickle.dumps(found))):
+        assert repr(clone) == repr(found)
+        for field in ("xy", "response", "angles", "fit_std_errors"):
+            np.testing.assert_array_equal(getattr(clone, field), getattr(found, field))
+    assert copy.copy(found).xy is found.xy
+    assert copy.deepcopy(found).xy is not found.xy
+
+
+def test_concurrent_use_of_one_detector_is_explained():
+    detector = chess_corners.Detector(chess_corners.DetectorConfig.thorough())
+    image = np.zeros((3000, 3000), np.uint8)
+    thread = threading.Thread(target=detector.detect, args=(image,))
+    thread.start()
+    with pytest.raises(RuntimeError, match="in use by another thread"):
+        while thread.is_alive():
+            detector.config()
+    thread.join()
+    detector.config()

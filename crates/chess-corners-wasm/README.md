@@ -5,8 +5,6 @@ WebAssembly bindings for the [ChESS corner detector](https://github.com/VitalyVo
 > Previously published as **`chess-corners-wasm`** on npm (≤ 0.6.x). The
 > package was renamed to `@vitavision/chess-corners` in 0.7.0; the
 > legacy name is deprecated. Migrate by replacing your dependency name.
-> Snake_case method names from earlier releases remain available as
-> compatibility aliases; new code should prefer camelCase.
 
 ## Installation
 
@@ -51,6 +49,15 @@ import init, { ChessDetector } from '@vitavision/chess-corners';
 
 // Initialize the WASM module (required once before any API calls).
 await init();
+```
+
+In Node, `init` cannot fetch the module, so read it from the package:
+
+```js
+import { readFile } from 'node:fs/promises';
+
+const wasm = new URL(import.meta.resolve('@vitavision/chess-corners/chess_corners_wasm_bg.wasm'));
+await init({ module_or_path: await readFile(wasm) });
 ```
 
 ### Detect corners from an image file
@@ -196,8 +203,8 @@ const detector = ChessDetector.withConfig(cfg);
 |-------|--------|
 | `threshold` | The absolute response a corner must exceed. Higher gives fewer corners. |
 | `scale` | `SearchScale.Half`, `Full`, `Double`, `Triple` or `Quadruple`. Positions are in input pixels at every scale. |
-| `refiner` | `new SaddlePoint(radius, onReject)`, or `undefined` to leave corners at the center of mass of the detector's response. `onReject` is `OnReject.Drop` when left out. |
-| `orientation` | `OrientationMethod.RingFit` or `DiskFit`, or `undefined` to skip the fit |
+| `refiner` | `new SaddlePoint(radius, onReject)`, or `null` to leave corners at the center of mass of the detector's response. `onReject` is `OnReject.Drop` when left out. |
+| `orientation` | `OrientationMethod.RingFit` or `DiskFit`, or `null` to skip the fit |
 
 The [configuration reference](https://vitalyvorobyev.github.io/chess-corners-rs/book/using-the-detector.html#configuration-reference)
 says what each field does and when to change it.
@@ -244,9 +251,13 @@ no `exports` map, so any deep import path works.
 | `detector.getConfig()` | Snapshot the live configuration as a `DetectorConfig` |
 | `detector.applyConfig(cfg)` | Replace the configuration with the given `DetectorConfig` |
 | `detect(pixels, w, h)` | Detect corners from grayscale `Uint8Array` |
-| `detectRgba(pixels, w, h)` | Detect corners from RGBA `Uint8Array` |
+| `detectRgba(pixels, w, h)` | Detect corners from RGBA `Uint8Array` or `Uint8ClampedArray` |
 | `detectRoi(pixels, w, h, x0, y0, x1, y1)` | Search only the rectangle `x0 <= x < x1`, `y0 <= y < y1` of a grayscale image; coordinates stay those of the full image |
 | `detectRgbaRoi(pixels, w, h, x0, y0, x1, y1)` | The same for an RGBA image |
+| `free()` | Release the detector and its buffers, which JavaScript does not see. Call it when you no longer need the detector |
+
+Every error is thrown as an `Error`, such as for a buffer of the wrong length, an invalid config, or an
+image too large to search at the chosen `scale`.
 
 #### Diagnostics
 

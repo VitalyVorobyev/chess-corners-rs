@@ -57,9 +57,9 @@ fn describe_corners_none_skips_orientation_keeps_positions() {
         Corner::new(24.0, 12.0, 0.5),
     ];
 
-    let image = ImageView::from_u8_slice(w, h, &img).unwrap();
-    let oriented = describe_corners(image, corners.clone(), Some(OrientationMethod::RingFit));
-    let skipped = describe_corners(image, corners.clone(), None);
+    let image = ImageView::new(w, h, &img).unwrap();
+    let oriented = describe_corners(image, &corners, Some(OrientationMethod::RingFit));
+    let skipped = describe_corners(image, &corners, None);
 
     assert_eq!(oriented.len(), corners.len());
     assert_eq!(skipped.len(), corners.len());

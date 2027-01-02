@@ -7,7 +7,7 @@ mod merge;
 
 pub use merge::{merge_corners, MERGE_RADIUS};
 
-/// A detected corner candidate (subpixel position with raw response strength).
+/// A detected corner candidate (subpixel position with its raw response).
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct Corner {
@@ -16,7 +16,7 @@ pub struct Corner {
     /// Subpixel y coordinate in image pixels.
     pub y: f32,
     /// Raw detector response at the integer peak (before refinement).
-    pub strength: f32,
+    pub response: f32,
     /// See [`at_fallback_position`].
     pub(crate) at_fallback: bool,
 }
@@ -24,11 +24,11 @@ pub struct Corner {
 impl Corner {
     /// Construct a [`Corner`].
     #[inline]
-    pub fn new(x: f32, y: f32, strength: f32) -> Self {
+    pub fn new(x: f32, y: f32, response: f32) -> Self {
         Self {
             x,
             y,
-            strength,
+            response,
             at_fallback: false,
         }
     }

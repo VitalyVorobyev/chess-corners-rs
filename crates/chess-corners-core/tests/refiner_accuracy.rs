@@ -76,7 +76,7 @@ fn clean_subpixel_sweep_mean_accuracy() {
             let ox = CENTER + kx as f32 / N as f32;
             let oy = CENTER + ky as f32 / N as f32;
             let img = aa_chessboard(SIZE, CELL, (ox, oy), 30, 230);
-            let view = ImageView::from_u8_slice(SIZE, SIZE, &img).unwrap();
+            let view = ImageView::new(SIZE, SIZE, &img).unwrap();
             let seed = [ox.round(), oy.round()];
             s_saddle.push(refine_err(&mut saddle, view, seed, (ox, oy)));
         }

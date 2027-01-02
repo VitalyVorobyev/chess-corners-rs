@@ -12,15 +12,16 @@ pub enum ChessError {
         /// Actual slice length.
         actual: usize,
     },
-    /// The enlarged copy that [`DetectorConfig::scale`](crate::DetectorConfig::scale)
-    /// asks for has more pixels than the platform can address. Only 32-bit
-    /// targets, such as WebAssembly, reach this limit.
+    /// The platform cannot address the memory that a search at
+    /// [`DetectorConfig::scale`](crate::DetectorConfig::scale) needs: 5 bytes
+    /// for each pixel of the enlarged copy. Only 32-bit targets, such as
+    /// WebAssembly, reach this limit.
     ImageTooLarge {
         /// Width of the input image.
         width: usize,
         /// Height of the input image.
         height: usize,
-        /// How many times the copy is enlarged.
+        /// How many times the searched copy is enlarged; 1 when there is none.
         upscale: u32,
     },
     /// [`DetectorConfig::threshold`](crate::DetectorConfig::threshold) is
@@ -45,7 +46,8 @@ impl fmt::Display for ChessError {
                 upscale,
             } => write!(
                 f,
-                "image too large: {width}x{height} pixels cannot be enlarged {upscale} times"
+                "image too large: a search of {width}x{height} pixels at {upscale} times the \
+                 resolution needs more memory than the platform can address"
             ),
             Self::InvalidThreshold(t) => {
                 write!(f, "threshold must be finite and >= 0, got {t}")

@@ -8,7 +8,7 @@
 //! cargo bench -p chess-corners-core --bench nms_scaling
 //! ```
 
-use chess_corners_core::{chess_response_u8, internal::search_peaks};
+use chess_corners_core::{chess_response_u8, internal::search_peaks, ImageView};
 use chess_corners_testutil::synth_chessboard;
 use criterion::{criterion_group, criterion_main, Criterion, Throughput};
 use std::hint::black_box;
@@ -16,7 +16,8 @@ use std::hint::black_box;
 fn bench_nms_scaling(c: &mut Criterion) {
     const SIDE: usize = 1024;
     let img = synth_chessboard(SIDE, SIDE);
-    let resp = chess_response_u8(&img, SIDE, SIDE);
+    let view = ImageView::new(SIDE, SIDE, &img).expect("view dims match buffer");
+    let resp = chess_response_u8(view);
 
     let mut group = c.benchmark_group("nms_scaling");
     group.throughput(Throughput::Elements((SIDE * SIDE) as u64));

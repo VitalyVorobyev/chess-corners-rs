@@ -8,7 +8,7 @@ pub struct ImageView<'a> {
 
 impl<'a> ImageView<'a> {
     /// A view of `data`, or `None` if `data.len() != width * height`.
-    pub fn from_u8_slice(width: usize, height: usize, data: &'a [u8]) -> Option<Self> {
+    pub fn new(width: usize, height: usize, data: &'a [u8]) -> Option<Self> {
         if width.checked_mul(height)? != data.len() {
             return None;
         }
@@ -45,5 +45,18 @@ impl<'a> ImageView<'a> {
             && cy - radius >= 0
             && cx + radius < self.width as i32
             && cy + radius < self.height as i32
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ImageView;
+
+    #[test]
+    fn a_view_needs_width_times_height_bytes() {
+        assert!(ImageView::new(5, 2, &[0; 10]).is_some());
+        for (w, h) in [(4, 4), (2, 4), (usize::MAX, 2)] {
+            assert!(ImageView::new(w, h, &[0; 10]).is_none(), "{w}x{h}");
+        }
     }
 }

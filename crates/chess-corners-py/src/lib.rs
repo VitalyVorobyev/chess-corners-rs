@@ -11,13 +11,11 @@ use numpy::{
     ndarray::{Array1, Array2},
     IntoPyArray, PyReadonlyArray2,
 };
-use pyo3::exceptions::{PyTypeError, PyValueError};
+use pyo3::exceptions::{PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyAny, PyModule};
+use pyo3::types::{PyAny, PyModule, PyTuple, PyType};
 
-use crate::config::{
-    ConfigError, DetectorConfig, OnReject, OrientationMethod, SaddlePoint, SearchScale,
-};
+use crate::config::{ConfigError, DetectorConfig, SaddlePoint};
 use crate::diagnostics::{DetectionReport, SearchReport, SearchedResponse};
 
 /// Run `f` on the pixels, width and height of `image`, a C-contiguous `uint8`
@@ -52,8 +50,6 @@ fn with_image<T: Send>(
 /// `None` when orientation estimation was disabled for the run.
 #[pyclass(module = "chess_corners")]
 pub struct Detections {
-    n: usize,
-    orientation_on: bool,
     xy: Py<PyAny>,
     response: Py<PyAny>,
     angles: Option<Py<PyAny>>,
@@ -91,13 +87,46 @@ impl Detections {
         self.fit_std_errors.as_ref().map(|s| s.clone_ref(py))
     }
 
-    fn __len__(&self) -> usize {
-        self.n
+    /// The inverse of [`Self::__reduce__`].
+    #[classmethod]
+    fn _from_arrays(
+        _cls: &Bound<'_, PyType>,
+        xy: Py<PyAny>,
+        response: Py<PyAny>,
+        angles: Option<Py<PyAny>>,
+        fit_std_errors: Option<Py<PyAny>>,
+    ) -> Self {
+        Self {
+            xy,
+            response,
+            angles,
+            fit_std_errors,
+        }
     }
 
-    fn __repr__(&self) -> String {
-        let orient = if self.orientation_on { "on" } else { "off" };
-        format!("Detections(n={}, orientation={})", self.n, orient)
+    /// For `copy` and `pickle`: what rebuilds the object, and its arguments.
+    fn __reduce__<'py>(
+        slf: &Bound<'py, Self>,
+    ) -> PyResult<(Bound<'py, PyAny>, Bound<'py, PyTuple>)> {
+        let fields = ["xy", "response", "angles", "fit_std_errors"];
+        let arrays: Vec<_> = fields
+            .into_iter()
+            .map(|field| slf.getattr(field))
+            .collect::<PyResult<_>>()?;
+        let build = slf.get_type().getattr("_from_arrays")?;
+        Ok((build, PyTuple::new(slf.py(), arrays)?))
+    }
+
+    fn __len__(&self, py: Python<'_>) -> PyResult<usize> {
+        self.response.bind(py).len()
+    }
+
+    fn __repr__(&self, py: Python<'_>) -> PyResult<String> {
+        let orient = if self.angles.is_some() { "on" } else { "off" };
+        Ok(format!(
+            "Detections(n={}, orientation={orient})",
+            self.__len__(py)?
+        ))
     }
 }
 
@@ -180,8 +209,6 @@ fn build_detections(
     };
 
     Ok(Detections {
-        n,
-        orientation_on,
         xy,
         response,
         angles,
@@ -212,9 +239,17 @@ fn extract_roi(roi: &Bound<'_, PyAny>) -> PyResult<chess_corners_rs::Roi> {
 ///
 /// Mirrors the Rust [`chess_corners::Detector`]. Build once, then call
 /// [`Self::detect`] in a loop to reuse its buffers across frames.
-#[pyclass]
+#[pyclass(module = "chess_corners")]
 pub struct Detector {
     inner: chess_corners_rs::Detector,
+}
+
+/// The error when another thread holds the detector: a detection runs without
+/// the GIL.
+fn in_use<E>(_: E) -> PyErr {
+    PyRuntimeError::new_err(
+        "this Detector is in use by another thread; give each thread a Detector of its own",
+    )
 }
 
 #[pymethods]
@@ -241,17 +276,17 @@ impl Detector {
     /// ignored. Raises `ValueError` unless `0 <= x0 < x1` and `0 <= y0 < y1`.
     #[pyo3(signature = (image, roi=None))]
     fn detect(
-        &mut self,
-        py: Python<'_>,
+        slf: &Bound<'_, Self>,
         image: &Bound<'_, PyAny>,
         roi: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<Detections> {
+        let detector = &mut slf.try_borrow_mut().map_err(in_use)?.inner;
         let roi = roi.map(extract_roi).transpose()?;
         let corners = with_image(image, |img, w, h| match roi {
-            Some(roi) => self.inner.detect_u8_roi(img, w, h, roi),
-            None => self.inner.detect_u8(img, w, h),
+            Some(roi) => detector.detect_u8_roi(img, w, h, roi),
+            None => detector.detect_u8(img, w, h),
         })?;
-        build_detections(py, corners)
+        build_detections(slf.py(), corners)
     }
 
     /// Return a snapshot of the current detector configuration.
@@ -259,8 +294,9 @@ impl Detector {
     /// The returned [`DetectorConfig`] is an independent copy — mutating it
     /// does not affect the live detector. Pass it back to
     /// [`Self::apply_config`] after editing.
-    fn config(&self) -> DetectorConfig {
-        DetectorConfig(*self.inner.config())
+    fn config(slf: &Bound<'_, Self>) -> PyResult<DetectorConfig> {
+        let detector = slf.try_borrow().map_err(in_use)?;
+        Ok(DetectorConfig(*detector.inner.config()))
     }
 
     /// Replace the detector configuration.
@@ -269,42 +305,47 @@ impl Detector {
     /// default config. Raises `ConfigError` (a `ValueError`) if the config is
     /// invalid; the detector then keeps its current one.
     #[pyo3(signature = (cfg))]
-    fn apply_config(&mut self, cfg: Option<DetectorConfig>) -> PyResult<()> {
-        self.inner
+    fn apply_config(slf: &Bound<'_, Self>, cfg: Option<DetectorConfig>) -> PyResult<()> {
+        slf.try_borrow_mut()
+            .map_err(in_use)?
+            .inner
             .set_config(cfg.map(|cfg| cfg.0).unwrap_or_default())
             .map_err(|e| ConfigError::new_err(e.to_string()))
     }
 
     /// Detect corners in `image` and return a [`DetectionReport`]: how many
     /// candidates there were, and how many each stage dropped.
-    fn detection_report(&self, image: &Bound<'_, PyAny>) -> PyResult<DetectionReport> {
+    fn detection_report(
+        slf: &Bound<'_, Self>,
+        image: &Bound<'_, PyAny>,
+    ) -> PyResult<DetectionReport> {
+        let detector = &slf.try_borrow().map_err(in_use)?.inner;
         with_image(image, |img, w, h| {
-            self.inner.diagnostics().report_u8(img, w, h)
+            detector.diagnostics().report_u8(img, w, h)
         })
         .map(DetectionReport)
     }
 
     /// The response map the detector searches in `image`, as a
     /// [`SearchedResponse`].
-    fn response_map(&self, py: Python<'_>, image: &Bound<'_, PyAny>) -> PyResult<SearchedResponse> {
+    fn response_map(slf: &Bound<'_, Self>, image: &Bound<'_, PyAny>) -> PyResult<SearchedResponse> {
+        let detector = &slf.try_borrow().map_err(in_use)?.inner;
         let response = with_image(image, |img, w, h| {
-            self.inner.diagnostics().response_map_u8(img, w, h)
+            detector.diagnostics().response_map_u8(img, w, h)
         })?;
-        Ok(SearchedResponse::new(py, response))
+        Ok(SearchedResponse::new(slf.py(), response))
     }
 }
 
 #[pymodule(name = "_native")]
 fn native_module(py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     m.add("ConfigError", py.get_type::<ConfigError>())?;
 
     m.add_class::<Detections>()?;
     m.add_class::<DetectionReport>()?;
     m.add_class::<SearchReport>()?;
     m.add_class::<SearchedResponse>()?;
-    m.add_class::<SearchScale>()?;
-    m.add_class::<OnReject>()?;
-    m.add_class::<OrientationMethod>()?;
     m.add_class::<SaddlePoint>()?;
     m.add_class::<DetectorConfig>()?;
     m.add_class::<Detector>()?;

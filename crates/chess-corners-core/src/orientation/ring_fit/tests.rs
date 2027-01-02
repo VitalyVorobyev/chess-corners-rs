@@ -222,7 +222,7 @@ fn ring_fit_image_input_matches_sample_input() {
     }
 
     let from_samples = fit_ring(&samples);
-    let view = ImageView::from_u8_slice(w, h, &img).expect("view dims match buffer");
+    let view = ImageView::new(w, h, &img).expect("view dims match buffer");
     let from_image = fit_axes_at_point(view, cx as f32, cy as f32, OrientationMethod::RingFit);
 
     assert!((from_samples.theta1 - from_image.theta1).abs() < 1e-2);

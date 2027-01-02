@@ -36,9 +36,9 @@ Position, response, axes and their `fit_std_error` are unchanged.
 | `estimate_noise_sigma`, `Detections.noise_sigma` | nothing |
 | **JavaScript**: `ChessDetector.positionCovariance()` | nothing; use one constant |
 | `DetectorConfig.uncertainty`, `withUncertainty`, `Uncertainty` | delete the call |
-| `estimateNoiseSigma`, `estimateNoiseSigmaRgba`, `ChessDetector.noiseSigma()` | nothing |
+| `estimateNoiseSigma`, `estimateNoiseSigmaRgba`, also as `estimate_noise_sigma` and `estimate_noise_sigma_rgba`, `ChessDetector.noiseSigma()` | nothing |
 | **C**: `position_covariance` and `has_position_covariance` of `cc_corner`, `cc_covariance` | nothing; use one constant |
-| `uncertainty`, `has_noise_sigma` and `noise_sigma` of `cc_config`, `cc_uncertainty_t` | delete the assignment |
+| `uncertainty`, `has_noise_sigma` and `noise_sigma` of `cc_config`, `cc_uncertainty_t`, `CC_UNCERTAINTY_OFF`, `CC_UNCERTAINTY_PROPAGATED` | delete the assignment |
 | `cc_estimate_noise_sigma_u8`, `noise_sigma` and `has_noise_sigma` of `cc_result` | nothing |
 | **C++**: `Corner::position_covariance`, `Covariance` | nothing; use one constant |
 | `Config::uncertainty`, `Uncertainty` | delete the assignment |
@@ -84,10 +84,10 @@ remedy is better focus or more pixels per square.
 | `removed_not_saddle`, `removed_below_frame_threshold` of a report | nothing |
 | **JavaScript**: `DetectorConfig.radon`, `radonMultiscale` | `DetectorConfig.thorough`, see above |
 | `withRadon`, `RadonConfig`, `PeakFitMode`, and `fromRadon`, `defaultRadon`, `radon`, `useRadon` and `useChess` † of `DetectionStrategy` | delete the call |
-| `diagnosticsRadonHeatmap*` | `diagnosticsResponseMap`, `diagnosticsResponseMapRgba` |
+| `diagnosticsRadonHeatmap`, `diagnosticsRadonHeatmapRgba`, `diagnosticsRadonHeatmapWidth`, `diagnosticsRadonHeatmapHeight`, `diagnosticsRadonHeatmapScale` | `diagnosticsResponseMap`, `diagnosticsResponseMapRgba` |
 | `removedNotSaddle`, `removedBelowFrameThreshold` of a report | nothing |
 | **C**: `cc_config_radon`, `cc_config_radon_multiscale` | `cc_config_thorough`, see above |
-| `CC_STRATEGY_RADON`, `cc_peak_fit_t`, and `ray_radius`, `image_upsample`, `response_blur_radius` and `peak_fit` of `cc_config` | delete the assignment |
+| `CC_STRATEGY_RADON`, `cc_peak_fit_t`, `CC_PEAK_FIT_PARABOLIC`, `CC_PEAK_FIT_GAUSSIAN`, and `ray_radius`, `image_upsample`, `response_blur_radius` and `peak_fit` of `cc_config` | delete the assignment |
 | **C++**: `Config::radon`, `radon_multiscale` | `Config::thorough`, see above |
 | **CLI**: `"strategy": {"radon": …}` in a config file | `--level thorough`, or the configuration above |
 
@@ -133,24 +133,25 @@ Three things to watch, because a program that compiles can still find other corn
 | 2.x † | 3.0 |
 |---|---|
 | `multiscale`: single scale, or a pyramid with 1 level | delete the call |
-| `multiscale`: a pyramid | `scale` `Half`. It halves the image once, as `fast()` always did. With 3 or more levels 2.x found other corners, so compare; if `Half` finds fewer, use `Full` |
+| `multiscale`: a pyramid with 2 levels, as in `fast()` | `scale` `Half` |
+| `multiscale`: a pyramid with 3 or more levels | delete the call. The full resolution is then searched, which finds more corners and takes longer. `Half` can find far fewer than 2.x did: 3 instead of 82 on `testimages/small.png`, where `Full` finds 163 |
 | `upscale` 2, 3, 4 | `scale` `Double`, `Triple`, `Quadruple` |
 | `upscale` together with a pyramid | `scale` `Double`, `Triple` or `Quadruple`: at least as many corners, in more time |
 | `on_refiner_reject` of the ChESS strategy | `on_reject` of the refiner |
 | `orientation_method` | `orientation` |
 | The preset `chess()` | `balanced()` with `threshold` 30 and no refiner |
-| `strategy`, `DetectionStrategy`, `ChessConfig` | delete the call; ChESS is the only detector |
+| `strategy`, `DetectionStrategy`, `ChessConfig`, `cc_strategy_t`, `CC_STRATEGY_CHESS` | delete the call; ChESS is the only detector |
 
 These settings are constants now, with the values of `fast()`, `balanced()` and `thorough()`:
 
 | 2.x | 3.0 |
 |---|---|
-| `nms_radius`, `min_cluster_size` of `detection` | 2 and 2 |
-| `merge_radius` | 3 px |
+| `nms_radius`, `min_cluster_size` of `detection`; `DetectionParams`, `with_detection` (`withDetection`) | 2 and 2 |
+| `merge_radius` (`mergeRadius`), `with_merge_radius` (`withMergeRadius`) | 3 px |
 | `levels`, `min_size`, `refinement_radius` of the pyramid | 2, 128 px and 3 px |
 | `max_offset`, `det_margin`, `min_abs_det` of the saddle point | 1.5 px and 0.001; the third had no effect of its own |
 | `radius` of `center_of_mass` | 2 |
-| `ring` | the canonical one. In place of the broad ring lower the `threshold` |
+| `ring`, `ChessRing`; `chess_ring`, `cc_chess_ring_t`, `CC_CHESS_RING_CANONICAL`, `CC_CHESS_RING_BROAD` in C | the canonical one. In place of the broad ring lower the `threshold` |
 
 The names in each language:
 
@@ -160,19 +161,22 @@ The names in each language:
 | `with_chess`, `OnRefinerReject` | `OnReject`, in the refiner |
 | `ImageRefiner::SaddlePoint(cfg)`, `SaddlePointConfig` | `SaddlePoint::new(radius)` |
 | `with_orientation_method` | `with_orientation` |
-| `ChessError::Upscale`, `UpscaleError`, and the variants for removed settings | `ChessError::ImageTooLarge`; otherwise delete the match arm |
+| `ChessError::Upscale`, `UpscaleError` | `ChessError::ImageTooLarge` |
+| `ChessError`: `InvalidCenterOfMassRadius`, `InvalidMergeRadius`, `InvalidSaddlePointValue`, `UnreachableClusterSize`, `ZeroPyramidLevels` | delete the match arm |
+| `DetectorConfig::chess_params` | nothing |
 | **Python**: `MultiscaleConfig`, `UpscaleConfig`, `with_multiscale`, `with_upscale` | `SearchScale`, `with_scale` |
 | `ImageRefiner.saddle_point(cfg)`, `SaddlePointConfig` | `SaddlePoint(radius, on_reject)` |
 | `OnRefinerReject`, `with_chess` | `OnReject`, in the refiner |
 | `with_orientation_method` | `with_orientation` |
 | `pretty()`, `print()` of a config | `to_json(indent=2)`, `print(cfg)` |
+| `OrientationMethod.RING_FIT == 0`, `int(…)` | the enums are classes of `enum.Enum`, with the names in JSON as values: `"ring_fit"` |
 | **JavaScript**: `MultiscaleConfig`, `UpscaleConfig`, `withMultiscale`, `withUpscale` | `SearchScale`, `withScale` |
 | `ImageRefiner.saddlePointWith(cfg)`, `SaddlePointConfig` | `new SaddlePoint(radius, onReject)` |
 | `OnRefinerReject`, `withChess`, `cfg.strategy.chess.onRefinerReject` | `OnReject`, in the refiner |
 | `orientationMethod`, `withOrientationMethod` | `orientation`, `withOrientation` |
 | **C, C++**: `multiscale`, `pyramid_levels`, `upscale_factor` | `scale`, one of `CC_SCALE_*`. None is `0`, so a `cc_config` filled with zeros is an error |
 | `refiner_radius` `0` for the default | write `2` |
-| `on_refiner_reject`, `CC_ON_REFINER_REJECT_*` | `on_reject`, `CC_ON_REJECT_*` |
+| `on_refiner_reject`, `cc_on_refiner_reject_t`, `CC_ON_REFINER_REJECT_DROP`, `CC_ON_REFINER_REJECT_KEEP_CENTER_OF_MASS` | `on_reject`, `CC_ON_REJECT_*` |
 | `orientation_method` | `orientation`, with the same constants |
 | `CC_ERR_UPSCALE` | `CC_ERR_INVALID_CONFIG` for an unknown scale |
 | `cc_config_chess`, `Config::chess` | `cc_config_balanced` with `threshold` 30 and `CC_IMAGE_REFINER_NONE` |
@@ -229,7 +233,8 @@ becomes
 | `strategy.radon` | start from a [new preset](#the-radon-detector), because `threshold` and `detection` were set for Radon as well |
 | `detection`, `merge_radius` | delete |
 | `multiscale`: `"single_scale"`, or a pyramid with `levels` 1 | delete |
-| `multiscale`: `{"pyramid": …}` with more levels | `"scale": "half"`, unless `upscale` is set |
+| `multiscale`: a pyramid with `levels` 2 | `"scale": "half"`, unless `upscale` is set |
+| `multiscale`: a pyramid with `levels` 3 or more | delete. The full resolution is then searched, which finds more corners and takes longer |
 | `upscale`: `"disabled"` | delete |
 | `upscale`: `{"fixed": 2}`, `3`, `4` | `"scale": "double"`, `"triple"`, `"quadruple"` |
 | `refiner.saddle_point.radius` | the same. It is required. Where only the radius is missing, 2.x used 2; in a file without `refiner` it used 3 |
@@ -251,21 +256,27 @@ what replaces it, such as:
 
 ```text
 this is a configuration of chess-corners 2.x, which has other keys than 3.0.
-`multiscale`: in place of a pyramid, write `"scale": "half"`; in place of
-`single_scale` or a pyramid with `levels` 1, or if `upscale` is set, leave it out.
+`multiscale`: in place of a pyramid with `levels` 2, write `"scale": "half"`, unless
+`upscale` is set; otherwise leave it out. In place of 3 or more levels, the full
+resolution is then searched, which finds more corners and takes longer.
 For the other keys see
 https://vitalyvorobyev.github.io/chess-corners-rs/book/migrating-to-3.0.html
 ```
 
-## Other functions
+## Other functions and results
 
 | 2.x | 3.0 |
 |---|---|
-| `chess_multiscale` in Rust, Python, C and C++, `chessMultiscale` and `ChessDetector.multiscale()` in JavaScript | `balanced`, or `fast` for chessboards with squares of 14 px or more |
+| `chess_multiscale` in Rust, Python and C++, `cc_config_chess_multiscale` in C, `chessMultiscale` and `ChessDetector.multiscale()` in JavaScript | `balanced`, or `fast` for chessboards with squares of 14 px or more |
 | **Rust**: `upscale_bilinear_u8`, `UpscaleBuffers`, `rescale_descriptors_to_input` | `DetectorConfig::with_scale`, which also maps the corners back |
-| `chess_response_u8` of `Detector::diagnostics()` | `response_map_u8` |
+| `chess_response_u8` in `diagnostics`, and the method of `Detector::diagnostics()` | `response_map_u8` |
 | **Python**: `Detector.chess_response` | `Detector.response_map` |
-| **JavaScript**: `diagnosticsResponse`, `diagnosticsResponseRgba` with their `Width` and `Height` | `diagnosticsResponseMap`, `diagnosticsResponseMapRgba` |
+| **JavaScript**: `diagnosticsResponse`, `diagnosticsResponseRgba`, `diagnosticsResponseWidth`, `diagnosticsResponseHeight` | `diagnosticsResponseMap`, `diagnosticsResponseMapRgba` |
+| `default_detector_config_json`, `defaultDetectorConfigJson` † | `new DetectorConfig().toJson()` |
+| `detect_rgba` † | `detectRgba` |
+| `diagnostics_response`, `diagnostics_response_rgba`, `diagnostics_response_width`, `diagnostics_response_height`, `diagnostics_radon_heatmap`, `diagnostics_radon_heatmap_rgba`, `diagnostics_radon_heatmap_width`, `diagnostics_radon_heatmap_height`, `diagnostics_radon_heatmap_scale` | `diagnosticsResponseMap`, `diagnosticsResponseMapRgba` |
+| An error caught as a string, such as `e.includes(…)` † | every error is an `Error`: `e.message` |
+| **CLI**: `board.multiscale.corners.json` and `.png`, the default output with a pyramid † | `board.corners.json` and `.png`, at every scale |
 
 The response map is the one that the configuration searches, so it can have another size
 than the image. Take the map's `scale` into account.
@@ -297,7 +308,10 @@ Skip this section if you depend on `chess-corners` only.
 | `find_corners_u8`, `detect_corners_from_response`, `detect_corners_from_response_with_refiner` | `find_corners`, which also merges corners within 3 px of each other, then `describe_corners` |
 | `ChessDetector`, `ChessBuffers` | the three functions; `chess_corners::Detector` to reuse buffers |
 | `ChessParams`, `CenterOfMassConfig`, `SaddlePointConfig`, `RefinerKind` | the threshold is an argument; `SaddlePointRefiner::new(radius)` |
-| `describe_corners(img, w, h, …)` | `describe_corners(image, …)` with an `ImageView` |
+| `chess_response_u8(img, w, h, &params)` | `chess_response_u8(image)` with an `ImageView` |
+| `describe_corners(img, w, h, radius, corners, method)` | `describe_corners(image, &corners, method)` with an `ImageView` |
+| `ImageView::from_u8_slice` | `ImageView::new` |
+| `Corner::strength` | `Corner::response` |
 | `CenterOfMassRefiner` | `find_corners` with the refiner `None` |
 | `chess_response_u8_patch` | `chess_response_u8`, or `Detector::detect_u8_roi` of `chess-corners` |
 | `detect_peaks_from_response_with_refine_radius`, `refine_corners_on_image`, `refine_corners_on_image_with_fallback`, `merge_corners_simple`, `CornerRefiner`, `Refiner`, `RefineContext`, `RefineResult`, `RefineStatus`, `fit_axes_at_point`, `AxisFitResult`, `FrameMap` | nothing public |

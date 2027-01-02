@@ -28,13 +28,13 @@ use tracing::instrument;
 )]
 pub fn describe_corners(
     image: ImageView<'_>,
-    corners: Vec<Corner>,
+    corners: &[Corner],
     method: Option<OrientationMethod>,
 ) -> Vec<CornerDescriptor> {
-    let describe = |c: Corner| CornerDescriptor {
+    let describe = |c: &Corner| CornerDescriptor {
         x: c.x,
         y: c.y,
-        response: c.strength,
+        response: c.response,
         axes: method.map(|method| {
             let fit = fit_axes_at_point(image, c.x, c.y, method);
             [
@@ -46,11 +46,11 @@ pub fn describe_corners(
 
     #[cfg(feature = "rayon")]
     {
-        corners.into_par_iter().map(describe).collect()
+        corners.par_iter().map(describe).collect()
     }
     #[cfg(not(feature = "rayon"))]
     {
-        corners.into_iter().map(describe).collect()
+        corners.iter().map(describe).collect()
     }
 }
 

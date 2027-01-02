@@ -12,22 +12,6 @@ use wasm_bindgen::prelude::*;
 pub use crate::config::{DetectorConfig, OnReject, OrientationMethod, SaddlePoint, SearchScale};
 pub use crate::diagnostics::{DetectionReport, SearchReport, SearchedResponse};
 
-/// Default detector configuration as a JSON string, in the same shape as
-/// `schemas/detector_config.json` (the serde shape of
-/// `chess_corners::DetectorConfig`). Equivalent to
-/// `new DetectorConfig().toJson()`. Feed the result, edited, to
-/// `DetectorConfig.fromJson`.
-#[wasm_bindgen]
-pub fn default_detector_config_json() -> Result<String, JsError> {
-    DetectorConfig::default().to_json()
-}
-
-/// Camel-case alias for [`default_detector_config_json`].
-#[wasm_bindgen(js_name = defaultDetectorConfigJson)]
-pub fn default_detector_config_json_alias() -> Result<String, JsError> {
-    default_detector_config_json()
-}
-
 /// Convert RGBA pixels to grayscale using BT.601 luminance weights. An
 /// error message when `rgba` does not hold `4 * width * height` bytes.
 fn rgba_to_gray(rgba: &[u8], width: u32, height: u32) -> Result<Vec<u8>, String> {
@@ -56,10 +40,16 @@ fn roi(bounds: [i32; 4]) -> Result<Roi, String> {
         .ok_or_else(|| format!("ROI must satisfy 0 <= x0 < x1 and 0 <= y0 < y1, got {bounds:?}"))
 }
 
+/// The `Error` that JavaScript catches. The checks above return text, because
+/// `JsError` exists only inside a JavaScript host and they have unit tests.
+fn error(message: String) -> JsError {
+    JsError::new(&message)
+}
+
 /// Stateful corner detector for use from JavaScript.
 ///
 /// It keeps its buffers, so that repeated calls (e.g. from a webcam feed) do
-/// not allocate them again.
+/// not allocate them again. `free()` releases them.
 #[non_exhaustive]
 #[wasm_bindgen]
 pub struct ChessDetector {
@@ -83,13 +73,12 @@ impl ChessDetector {
         }
     }
 
-    /// Create a detector with the given config. Throws a JS error string if the
-    /// config is invalid.
+    /// Create a detector with the given config. Throws an `Error` if the config
+    /// is invalid.
     #[wasm_bindgen(js_name = withConfig)]
-    pub fn with_config(config: &DetectorConfig) -> Result<ChessDetector, JsValue> {
-        RsDetector::new(config.0)
-            .map(|inner| Self { inner })
-            .map_err(|e| JsValue::from_str(&e.to_string()))
+    pub fn with_config(config: &DetectorConfig) -> Result<ChessDetector, JsError> {
+        let inner = RsDetector::new(config.0)?;
+        Ok(Self { inner })
     }
 
     /// A copy of the detector's config. Changing it does not change the
@@ -99,13 +88,11 @@ impl ChessDetector {
         DetectorConfig(*self.inner.config())
     }
 
-    /// Replace the detector's config and keep its buffers. Throws a JS error
-    /// string if the config is invalid; the detector then keeps its current one.
+    /// Replace the detector's config and keep its buffers. Throws an `Error` if
+    /// the config is invalid; the detector then keeps its current one.
     #[wasm_bindgen(js_name = applyConfig)]
-    pub fn apply_config(&mut self, config: &DetectorConfig) -> Result<(), JsValue> {
-        self.inner
-            .set_config(config.0)
-            .map_err(|e| JsValue::from_str(&e.to_string()))
+    pub fn apply_config(&mut self, config: &DetectorConfig) -> Result<(), JsError> {
+        Ok(self.inner.set_config(config.0)?)
     }
 
     // ---- Detection ----
@@ -119,14 +106,15 @@ impl ChessDetector {
     /// error of the axis fit in radians: a fit-quality score (larger means a
     /// less reliable axis), not a calibrated error bound.
     ///
-    /// Throws a JS error string if the pixel buffer length does not match
-    /// `width * height`.
+    /// Throws an `Error` if the pixel buffer length does not match
+    /// `width * height`, and if the search needs more memory than WebAssembly
+    /// can address, as on very large images at a high `scale`.
     pub fn detect(
         &mut self,
         pixels: &[u8],
         width: u32,
         height: u32,
-    ) -> Result<js_sys::Float32Array, JsValue> {
+    ) -> Result<js_sys::Float32Array, JsError> {
         self.detect_in(pixels, width, height, None)
     }
 
@@ -137,7 +125,7 @@ impl ChessDetector {
     /// The bounds are non-negative integers; the part beyond the right and
     /// bottom border is ignored.
     ///
-    /// Throws a JS error string as `detect` does, and unless `0 <= x0 < x1` and
+    /// Throws an `Error` as `detect` does, and unless `0 <= x0 < x1` and
     /// `0 <= y0 < y1`.
     #[wasm_bindgen(js_name = detectRoi)]
     #[allow(clippy::too_many_arguments)]
@@ -150,8 +138,8 @@ impl ChessDetector {
         y0: i32,
         x1: i32,
         y1: i32,
-    ) -> Result<js_sys::Float32Array, JsValue> {
-        let roi = roi([x0, y0, x1, y1]).map_err(JsValue::from)?;
+    ) -> Result<js_sys::Float32Array, JsError> {
+        let roi = roi([x0, y0, x1, y1]).map_err(error)?;
         self.detect_in(pixels, width, height, Some(roi))
     }
 
@@ -159,25 +147,15 @@ impl ChessDetector {
     ///
     /// Converts to grayscale internally, then detects. Throws if the buffer
     /// length does not match `4 * width * height`.
+    #[wasm_bindgen(js_name = detectRgba)]
     pub fn detect_rgba(
         &mut self,
-        pixels: &[u8],
+        #[wasm_bindgen(unchecked_param_type = "Uint8Array | Uint8ClampedArray")] pixels: &[u8],
         width: u32,
         height: u32,
-    ) -> Result<js_sys::Float32Array, JsValue> {
-        let gray = rgba_to_gray(pixels, width, height).map_err(JsValue::from)?;
+    ) -> Result<js_sys::Float32Array, JsError> {
+        let gray = rgba_to_gray(pixels, width, height).map_err(error)?;
         self.detect(&gray, width, height)
-    }
-
-    /// Camel-case alias for JavaScript callers.
-    #[wasm_bindgen(js_name = detectRgba)]
-    pub fn detect_rgba_alias(
-        &mut self,
-        pixels: &[u8],
-        width: u32,
-        height: u32,
-    ) -> Result<js_sys::Float32Array, JsValue> {
-        self.detect_rgba(pixels, width, height)
     }
 
     /// `detectRoi` on RGBA pixels, converted to grayscale as `detectRgba`
@@ -186,15 +164,15 @@ impl ChessDetector {
     #[allow(clippy::too_many_arguments)]
     pub fn detect_rgba_roi(
         &mut self,
-        pixels: &[u8],
+        #[wasm_bindgen(unchecked_param_type = "Uint8Array | Uint8ClampedArray")] pixels: &[u8],
         width: u32,
         height: u32,
         x0: i32,
         y0: i32,
         x1: i32,
         y1: i32,
-    ) -> Result<js_sys::Float32Array, JsValue> {
-        let gray = rgba_to_gray(pixels, width, height).map_err(JsValue::from)?;
+    ) -> Result<js_sys::Float32Array, JsError> {
+        let gray = rgba_to_gray(pixels, width, height).map_err(error)?;
         self.detect_roi(&gray, width, height, x0, y0, x1, y1)
     }
 
@@ -209,12 +187,9 @@ impl ChessDetector {
         pixels: &[u8],
         width: u32,
         height: u32,
-    ) -> Result<DetectionReport, JsValue> {
-        self.inner
-            .diagnostics()
-            .report_u8(pixels, width, height)
-            .map(DetectionReport)
-            .map_err(|e| JsValue::from_str(&e.to_string()))
+    ) -> Result<DetectionReport, JsError> {
+        let report = self.inner.diagnostics().report_u8(pixels, width, height)?;
+        Ok(DetectionReport(report))
     }
 
     /// `diagnosticsReport` for RGBA pixels (e.g. from canvas `getImageData`).
@@ -222,11 +197,11 @@ impl ChessDetector {
     #[wasm_bindgen(js_name = diagnosticsReportRgba)]
     pub fn diagnostics_report_rgba(
         &self,
-        pixels: &[u8],
+        #[wasm_bindgen(unchecked_param_type = "Uint8Array | Uint8ClampedArray")] pixels: &[u8],
         width: u32,
         height: u32,
-    ) -> Result<DetectionReport, JsValue> {
-        let gray = rgba_to_gray(pixels, width, height).map_err(JsValue::from)?;
+    ) -> Result<DetectionReport, JsError> {
+        let gray = rgba_to_gray(pixels, width, height).map_err(error)?;
         self.diagnostics_report(&gray, width, height)
     }
 
@@ -239,12 +214,10 @@ impl ChessDetector {
         pixels: &[u8],
         width: u32,
         height: u32,
-    ) -> Result<SearchedResponse, JsValue> {
-        self.inner
-            .diagnostics()
-            .response_map_u8(pixels, width, height)
-            .map(SearchedResponse)
-            .map_err(|e| JsValue::from_str(&e.to_string()))
+    ) -> Result<SearchedResponse, JsError> {
+        let diagnostics = self.inner.diagnostics();
+        let response = diagnostics.response_map_u8(pixels, width, height)?;
+        Ok(SearchedResponse(response))
     }
 
     /// `diagnosticsResponseMap` for RGBA pixels (e.g. from canvas
@@ -253,11 +226,11 @@ impl ChessDetector {
     #[wasm_bindgen(js_name = diagnosticsResponseMapRgba)]
     pub fn diagnostics_response_map_rgba(
         &self,
-        pixels: &[u8],
+        #[wasm_bindgen(unchecked_param_type = "Uint8Array | Uint8ClampedArray")] pixels: &[u8],
         width: u32,
         height: u32,
-    ) -> Result<SearchedResponse, JsValue> {
-        let gray = rgba_to_gray(pixels, width, height).map_err(JsValue::from)?;
+    ) -> Result<SearchedResponse, JsError> {
+        let gray = rgba_to_gray(pixels, width, height).map_err(error)?;
         self.diagnostics_response_map(&gray, width, height)
     }
 }
@@ -270,12 +243,11 @@ impl ChessDetector {
         width: u32,
         height: u32,
         roi: Option<Roi>,
-    ) -> Result<js_sys::Float32Array, JsValue> {
+    ) -> Result<js_sys::Float32Array, JsError> {
         let corners = match roi {
-            Some(roi) => self.inner.detect_u8_roi(pixels, width, height, roi),
-            None => self.inner.detect_u8(pixels, width, height),
-        }
-        .map_err(|e| JsValue::from_str(&e.to_string()))?;
+            Some(roi) => self.inner.detect_u8_roi(pixels, width, height, roi)?,
+            None => self.inner.detect_u8(pixels, width, height)?,
+        };
         Ok(corners_to_f32_array(&corners))
     }
 }

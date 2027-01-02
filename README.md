@@ -165,7 +165,7 @@ With `cfg.without_orientation()`, `det.angles` and `det.fit_std_errors` are `Non
 ## JavaScript / WebAssembly
 
 ```bash
-wasm-pack build crates/chess-corners-wasm --target web
+npm install @vitavision/chess-corners
 ```
 
 ```js
@@ -180,13 +180,13 @@ const corners = detector.detectRgba(imageData.data, width, height);
 ```
 
 See [`crates/chess-corners-wasm/README.md`](crates/chess-corners-wasm/README.md)
-for the configuration and browser examples.
+for the configuration, browser examples and Node.
 
 ## CLI
 
 ```bash
-cargo run -p chess-corners --release --features cli --bin chess-corners -- \
-    run config/chess_cli_config_example.json
+cargo install chess-corners --features cli
+chess-corners run config/chess_cli_config_example.json
 ```
 
 For a config file without a `detector` block, `--level fast|balanced|thorough`

@@ -64,6 +64,10 @@ full-image coordinates.
 
 The rows are sorted deterministically by `response` descending, then `x`, then `y`.
 
+One thread at a time can use a `Detector`; a call while another thread is in a method raises
+`RuntimeError`. Give each thread a detector of its own. `detect` releases the GIL, so they run in
+parallel.
+
 ## Configuration
 
 A `DetectorConfig` has four fields. Start from a preset:

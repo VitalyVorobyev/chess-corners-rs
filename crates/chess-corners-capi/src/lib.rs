@@ -187,9 +187,9 @@ pub enum cc_status {
     CC_OK = 0,
     /// A required pointer argument was null.
     CC_ERR_NULL_POINTER,
-    /// The image dimensions were invalid (zero, a size in bytes that
-    /// overflows `size_t`, also once enlarged by `cc_config::scale`, or a row
-    /// stride smaller than the width).
+    /// The image dimensions were invalid (zero, a row stride smaller than the
+    /// width, or so large that the platform cannot address the memory for a
+    /// search at `cc_config::scale`).
     CC_ERR_DIMENSION_MISMATCH,
     /// The configuration was invalid: an unknown tag, or a `threshold` or
     /// `refiner_radius` out of range.

@@ -27,11 +27,11 @@ let pixels: Vec<u8> = (0..w * h)
     .map(|i| if (i % w / 16 + i / w / 16) % 2 == 0 { 230 } else { 30 })
     .collect();
 
-let image = ImageView::from_u8_slice(w, h, &pixels).expect("w * h pixels");
-let response = chess_response_u8(&pixels, w, h);
+let image = ImageView::new(w, h, &pixels).expect("w * h pixels");
+let response = chess_response_u8(image);
 let mut refiner = SaddlePointRefiner::new(3);
 let corners = find_corners(image, &response, 60.0, Some(&mut refiner));
-let corners = describe_corners(image, corners, Some(OrientationMethod::RingFit));
+let corners = describe_corners(image, &corners, Some(OrientationMethod::RingFit));
 
 assert_eq!(corners.len(), 7 * 7);
 // The edge between two squares lies between the pixels 15 and 16.

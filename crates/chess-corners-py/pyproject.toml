@@ -1,5 +1,5 @@
 [build-system]
-requires = ["maturin>=1.4,<2"]
+requires = ["maturin>=1.9.2,<2"]
 build-backend = "maturin"
 
 [project]
@@ -9,7 +9,8 @@ description = "Python bindings for the fast ChESS chessboard corner detector (Ru
 requires-python = ">=3.10"
 dependencies = ["numpy>=1.21.3"]
 readme = "README.md"
-license = { text = "MIT" }
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [{ name = "Vitaly Vorobyev" }]
 classifiers = [
   "Programming Language :: Python",
