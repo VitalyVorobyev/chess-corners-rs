@@ -165,12 +165,6 @@ install(FILES
 # rebuilds. Cargo has built the library above.
 install(CODE "file(INSTALL DESTINATION \"\${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_LIBDIR}\" TYPE FILE FILES \"${_cc_lib_path}\")")
 
-# A macOS shared library is built with an absolute install name pointing at the
-# build tree; rewrite it to @rpath so the installed copy is relocatable.
-if(_cc_shared AND APPLE)
-  install(CODE "execute_process(COMMAND install_name_tool -id \"@rpath/${_cc_lib_filename}\" \"\${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_LIBDIR}/${_cc_lib_filename}\")")
-endif()
-
 set(_cc_config_install_dir "${CMAKE_INSTALL_LIBDIR}/cmake/chess-corners")
 
 # Variables substituted into chess-corners-config.cmake.in.
