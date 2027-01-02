@@ -77,6 +77,13 @@ jobs:
       - name: Run example test (ctest)
         run: ctest --test-dir build/example --output-on-failure
 
+      - name: The program still runs after the library moved
+        if: matrix.linkage == 'shared'
+        run: |
+          mv build/prefix build/moved
+          LD_LIBRARY_PATH="$PWD/build/moved/lib" build/example/detect | grep "detected 49 corners"
+          mv build/moved build/prefix
+
       - name: pkg-config sanity check
         run: |
           PKG_CONFIG_PATH="${{ github.workspace }}/build/prefix/lib/pkgconfig" \

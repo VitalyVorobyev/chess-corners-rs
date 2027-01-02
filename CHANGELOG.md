@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- C and C++ on Linux: a program built with CMake against the shared library keeps working when the library moves.
+
 ## Past releases
 
 Detailed notes for prior releases live under `docs/changelog/`.
