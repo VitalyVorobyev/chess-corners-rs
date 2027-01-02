@@ -1,7 +1,7 @@
 # Accuracy and speed
 
 How far the detector is from the true corners, how long it takes, and how to measure both
-on your machine. Times are from a MacBook Pro M4 and a release build; take the order of the
+on your machine. Times are from an Apple M4 Pro and a release build; take the order of the
 methods from them, not the absolute values.
 
 ## Accuracy on synthetic corners
