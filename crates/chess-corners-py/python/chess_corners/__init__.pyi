@@ -8,6 +8,8 @@ from typing import Any
 
 import numpy as np
 
+__version__: str
+
 class ConfigError(ValueError): ...
 
 # ---------------------------------------------------------------------------
@@ -19,31 +21,31 @@ class SearchScale(Enum):
     higher one finds smaller squares and costs time in proportion to its
     pixels."""
 
-    HALF = ...
+    HALF = "half"
     """Search a half-resolution copy, then the full resolution in a small window
     around each corner found there. An image whose shorter side is below 256 px
     is searched as by ``FULL``."""
-    FULL = ...
-    DOUBLE = ...
-    TRIPLE = ...
-    QUADRUPLE = ...
+    FULL = "full"
+    DOUBLE = "double"
+    TRIPLE = "triple"
+    QUADRUPLE = "quadruple"
 
 class OnReject(Enum):
     """What happens to a corner the image refiner rejects or does not converge
     on."""
 
-    DROP = ...
+    DROP = "drop"
     """Drop a rejected corner, and keep a non-converged one at its first fit."""
-    KEEP_CENTER_OF_MASS = ...
+    KEEP_CENTER_OF_MASS = "keep_center_of_mass"
     """Give both kinds of corner their center-of-mass position. The refiner then
     filters no noise: on a noisy image raise the threshold."""
 
 class OrientationMethod(Enum):
     """How the directions of the two grid axes are fitted at each corner."""
 
-    RING_FIT = ...
+    RING_FIT = "ring_fit"
     """Fit a model of the corner to the 16 samples of the detector's ring."""
-    DISK_FIT = ...
+    DISK_FIT = "disk_fit"
     """Fit every pixel within 5.5 or 8 px. More accurate on overexposed squares,
     unknown blur and strong perspective, at several times the cost."""
 
@@ -173,6 +175,12 @@ class Detections:
 # ---------------------------------------------------------------------------
 
 class Detector:
+    """Finds corners and keeps its buffers between images.
+
+    One thread at a time can use it: a call while another thread is in a method
+    raises ``RuntimeError``. Give each thread a detector of its own; ``detect``
+    releases the GIL, so they run in parallel."""
+
     def __init__(self, cfg: DetectorConfig | None = ...) -> None: ...
     def detect(
         self, image: np.ndarray, roi: tuple[int, int, int, int] | None = ...

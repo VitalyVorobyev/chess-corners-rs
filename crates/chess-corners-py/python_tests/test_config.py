@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import copy
 import json
+import pickle
 
 import pytest
 
@@ -15,6 +17,8 @@ from chess_corners import (
     SaddlePoint,
     SearchScale,
 )
+
+CLONES = [copy.copy, copy.deepcopy, lambda value: pickle.loads(pickle.dumps(value))]
 
 CONFIGS = [
     DetectorConfig.fast(),
@@ -161,3 +165,55 @@ def test_the_detector_rejects_an_invalid_config(cfg, message):
     with pytest.raises(ConfigError, match=message):
         detector.apply_config(cfg)
     assert detector.config() == DetectorConfig()
+
+
+@pytest.mark.parametrize(
+    ("enum", "names"),
+    [
+        (SearchScale, ["half", "full", "double", "triple", "quadruple"]),
+        (OnReject, ["drop", "keep_center_of_mass"]),
+        (OrientationMethod, ["ring_fit", "disk_fit"]),
+    ],
+)
+def test_the_enums_have_the_json_names_as_values(enum, names):
+    assert [(m.name, m.value) for m in enum] == [(n.upper(), n) for n in names]
+
+
+def test_a_config_returns_the_members_themselves():
+    cfg = DetectorConfig()
+    for scale in SearchScale:
+        cfg.scale = scale
+        assert cfg.scale is scale is SearchScale(cfg.to_dict()["scale"])
+    for method in OrientationMethod:
+        assert cfg.with_orientation(method).orientation is method
+    for on_reject in OnReject:
+        assert cfg.with_refiner(SaddlePoint(1, on_reject)).refiner.on_reject is on_reject
+
+
+def test_only_a_member_of_the_right_enum_is_accepted():
+    cfg = DetectorConfig()
+    for wrong in ("double", 2, None, OnReject.DROP):
+        with pytest.raises(TypeError, match="expected a member of SearchScale"):
+            cfg.scale = wrong
+        with pytest.raises(TypeError, match="expected a member of SearchScale"):
+            DetectorConfig(scale=wrong)
+    with pytest.raises(TypeError, match="expected a member of OnReject"):
+        SaddlePoint(2, "drop")
+    with pytest.raises(TypeError, match="expected a member of OrientationMethod"):
+        cfg.with_orientation(None)
+    assert cfg == DetectorConfig()
+
+
+@pytest.mark.parametrize("clone", CLONES)
+@pytest.mark.parametrize("cfg", CONFIGS, ids=repr)
+def test_configs_can_be_copied_and_pickled(clone, cfg):
+    copied = clone(cfg)
+    assert copied == cfg
+    assert clone(cfg.refiner) == cfg.refiner
+    copied.threshold += 1
+    assert copied != cfg
+
+
+def test_config_error_has_the_public_name():
+    assert (ConfigError.__module__, ConfigError.__qualname__) == ("chess_corners", "ConfigError")
+    assert issubclass(ConfigError, ValueError)
