@@ -1,7 +1,7 @@
 # Performance
 
-How to measure, what is gated, and what is already known. Published numbers are in Part IX
-of the [book](../book/src/part-09-benchmarks.md) and on the performance page.
+How to measure, what is gated, and what is already known. Published numbers are in
+[the book](../book/src/accuracy-and-speed.md) and on the performance page.
 
 ## Measure
 

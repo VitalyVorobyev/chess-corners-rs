@@ -26,7 +26,7 @@ print(cfg)
 
 `balanced()` is for chessboard squares of 7 px and more, PuzzleBoard squares of
 20 px and more, and ChArUco squares of 40 px and more.
-**[Which config do I need?](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-which-config-do-i-need)**
+**[Which config do I need?](https://vitalyvorobyev.github.io/chess-corners-rs/book/using-the-detector.html#which-config-do-i-need)**
 lists the other cases: smaller squares, video, a cluttered background, missing
 corners.
 
@@ -35,11 +35,11 @@ arrays:
 
 - `det.xy` — `(N, 2)` float32, subpixel corner positions (x, y) in input pixels
 - `det.response` — `(N,)` float32, raw detector response at each peak
-- `det.angles` — `(N, 2)` float32, `[axis0_angle, axis1_angle]` in radians `[0, π)`, or `None` when orientation is disabled
+- `det.angles` — `(N, 2)` float32, `[axis0_angle, axis1_angle]` in radians, axis 0 in `[0, π)` and axis 1 up to π further, or `None` when orientation is disabled
 - `det.fit_std_errors` — `(N, 2)` float32, the residual-based least-squares standard error of each axis fit in radians: a fit-quality score for ranking and gating axes (larger means a less reliable axis), not a calibrated error bound; `None` when orientation is disabled
 
-Rotating CCW from `axis0_angle` toward `axis1_angle` (by less than π)
-traverses a **dark** sector of the corner; the two grid axes are **not**
+Turning from `axis0_angle` to `axis1_angle` (by less than π, clockwise on the
+screen) crosses a **dark** sector of the corner; the two grid axes are **not**
 assumed to be orthogonal, so this output correctly captures projective
 warp and lens distortion.
 
@@ -51,7 +51,7 @@ case `det.angles` and `det.fit_std_errors` are `None`.
 When corners are missing or there are too many, `print(detector.detection_report(img))`
 shows how many candidates each stage dropped, and `detector.response_map(img)` returns the
 response the detector searches. The book
-[reads two reports line by line](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#reading-the-report).
+[reads two reports line by line](https://vitalyvorobyev.github.io/chess-corners-rs/book/using-the-detector.html#reading-the-report).
 
 Input requirements:
 
@@ -102,7 +102,7 @@ cfg = DetectorConfig(
 | `refiner` | `SaddlePoint(radius, on_reject=OnReject.DROP)`, or `None` to leave corners at the center of mass of the detector's response |
 | `orientation` | `OrientationMethod.RING_FIT` or `DISK_FIT`, or `None` to skip the fit |
 
-The [configuration reference](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#22-configuration-reference)
+The [configuration reference](https://vitalyvorobyev.github.io/chess-corners-rs/book/using-the-detector.html#configuration-reference)
 says what each field does and when to change it.
 
 ## JSON

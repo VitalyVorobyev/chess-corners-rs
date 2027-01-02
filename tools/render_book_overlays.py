@@ -40,7 +40,7 @@ def draw(image: np.ndarray, corners: chess_corners.Detections, out: Path) -> Non
 
     fig, ax = plt.subplots(figsize=(8, 6))
     ax.imshow(image, cmap="gray")
-    for k, label in enumerate(("axis 0 (line ∈ [0,π))", "axis 1 (dark-CCW)")):
+    for k, label in enumerate(("axis 0 (line ∈ [0,π))", "axis 1 (across a dark square)")):
         angle = corners.angles[:, k]
         ax.quiver(
             *xy.T,

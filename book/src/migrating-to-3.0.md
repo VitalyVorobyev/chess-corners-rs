@@ -1,20 +1,28 @@
-# Part XIII: Migrating from 2.x to 3.0
+# Migrating from 2.x to 3.0
 
 3.0 has one detector and a configuration of four fields. Almost every program has to
-change the lines that build its configuration ([§13.3](#133-the-configuration)), and every
-saved configuration has to be rewritten once ([§13.4](#134-saved-configurations)).
+change the lines that build [its configuration](#the-configuration), and every
+[saved configuration](#saved-configurations) has to be rewritten once.
 
 The corners do not change: `fast()`, `balanced()`, `thorough()` and every other
 configuration that remains finds the same corners as in 2.4, bit for bit. A program that
 uses a preset as it is, with at most another `threshold` and no orientation fit, needs only
-the new version number (C and C++ programs must be [rebuilt](#136-c-and-c-abi-version-11)). Items marked † gave no deprecation warning in 2.4.
+the new version number (C and C++ programs must be [rebuilt](#c-and-c-abi-version-11)).
 
-Each table lists the old item and what to use instead.
+Each table lists the old item and what to use instead. Items marked † gave no deprecation
+warning in 2.4.
 
-## 13.1 Position covariance and noise estimate
+## Coming from 1.x
+
+Go straight to 3.0 with two guides: first the one
+[from 1.x to 2.0](https://github.com/VitalyVorobyev/chess-corners-rs/blob/v2.4.0/book/src/part-12-migrating-to-2.0.md),
+then this one. In the older guide, skip what concerns the position covariance, the noise level
+and the Radon detector, because 3.0 removes them.
+
+## Position covariance and noise estimate
 
 A corner no longer carries a covariance. Wherever you used it, take one constant:
-about 0.05 px per axis ([Part VIII](part-08-position-error.md) says what it covers).
+about 0.05 px per axis ([Position error](subpixel-refinement.md#position-error) says what it covers).
 Position, response, axes and their `fit_std_error` are unchanged.
 
 | 2.x | 3.0 |
@@ -37,7 +45,7 @@ Position, response, axes and their `fit_std_error` are unchanged.
 | `estimate_noise_sigma`, the `noise_sigma` argument of `detect` | delete the argument |
 | **CLI output**: `position_covariance`, `noise_sigma` | nothing |
 
-## 13.2 The Radon detector
+## The Radon detector
 
 ChESS is the only detector. In the
 [benchmark on real images](https://github.com/VitalyVorobyev/chess-corners-rs/blob/main/docs/reference/real-benchmark.md#radon-against-chess),
@@ -47,7 +55,7 @@ equals it in the eighth with the settings below. What to use instead depends on 
 | Your images | Instead of `radon()` |
 |-------------|----------------------|
 | Chessboard, PuzzleBoard | `thorough()`. For squares below about 8 px also `threshold` 15 and refiner radius 1. On PuzzleBoard squares of 5 px, `radon()` finds 82% of the corners, `thorough()` 60%, and 94% with these two settings. |
-| Sharp ChArUco, squares of about 8 to 14 px | `thorough()` with the scale `Quadruple` and refiner radius 1 ([code](part-02-using-the-detector.md#212-charuco-boards-need-larger-squares)). At 11 px both find 99% of the corners; `radon()` adds 16 false corners per 100, this config 1.4. It returns more corners inside the markers, though. Use it nowhere else: it adds false corners and loses blurred ones. |
+| Sharp ChArUco, squares of about 8 to 14 px | `thorough()` with the scale `Quadruple` and refiner radius 1 ([code](using-the-detector.md#charuco-boards-need-larger-squares)). At 11 px both find 99% of the corners; `radon()` adds 16 false corners per 100, this config 1.4. It returns more corners inside the markers, though. Use it nowhere else: it adds false corners and loses blurred ones. |
 | Evenly blurred ChArUco without white insets | **Nothing equal**, see below. |
 | Any, with `radon_multiscale()` | `thorough()`, about as fast: 26.0 against 27.7 ms on the 2048×1536 sample image ([release 2.3.0](https://github.com/VitalyVorobyev/chess-corners-rs/blob/v2.3.0/README.md#performance)). |
 
@@ -69,7 +77,7 @@ remedy is better focus or more pixels per square.
 | `ChessError::RadonThresholdAboveOne` | delete the match arm |
 | `diagnostics`: `radon_heatmap_u8`, `radon_heatmap_image`, and the methods `radon_heatmap` and `radon_heatmap_u8` | `response_map_u8`, `response_map` |
 | `SearchReport::removed_not_saddle`, `removed_below_frame_threshold` | nothing; they were 0 for ChESS |
-| `chess-corners-core`: `RadonDetector`, `RadonDetectorParams`, `RadonBuffers`, `RadonResponseView`, `radon_response_u8`, `detect_peaks_from_radon`, the feature `radon-sat-u32`, the trait `DenseDetector` † | the three functions of [§13.7](#137-chess-corners-core-and-box-image-pyramid) |
+| `chess-corners-core`: `RadonDetector`, `RadonDetectorParams`, `RadonBuffers`, `RadonResponseView`, `radon_response_u8`, `detect_peaks_from_radon`, the feature `radon-sat-u32`, the trait `DenseDetector` † | the [three functions](#chess-corners-core-and-box-image-pyramid) that are left |
 | **Python**: `DetectorConfig.radon`, `radon_multiscale` | `DetectorConfig.thorough`, see above |
 | `with_radon`, `RadonConfig`, `PeakFitMode`, `DetectionStrategy.from_radon` and `.radon` | delete the call |
 | `Detector.radon_heatmap` | `Detector.response_map` |
@@ -83,7 +91,7 @@ remedy is better focus or more pixels per square.
 | **C++**: `Config::radon`, `radon_multiscale` | `Config::thorough`, see above |
 | **CLI**: `"strategy": {"radon": …}` in a config file | `--level thorough`, or the configuration above |
 
-## 13.3 The configuration
+## The configuration
 
 `strategy`, `multiscale`, `upscale`, `detection` and `merge_radius` are gone, and what
 happens to a rejected corner is a setting of the refiner. Four fields are left:
@@ -149,8 +157,8 @@ The names in each language:
 | 2.x † | 3.0 |
 |---|---|
 | **Rust**: `with_multiscale`, `with_upscale`, `MultiscaleConfig`, `UpscaleConfig` | `with_scale`, `SearchScale` |
-| `with_chess`, `OnRefinerReject` | `SaddlePoint::with_on_reject`, `OnReject` |
-| `with_refiner(ImageRefiner::SaddlePoint(cfg))`, `SaddlePointConfig` | `with_refiner(SaddlePoint::new(radius))` |
+| `with_chess`, `OnRefinerReject` | `OnReject`, in the refiner |
+| `ImageRefiner::SaddlePoint(cfg)`, `SaddlePointConfig` | `SaddlePoint::new(radius)` |
 | `with_orientation_method` | `with_orientation` |
 | `ChessError::Upscale`, `UpscaleError`, and the variants for removed settings | `ChessError::ImageTooLarge`; otherwise delete the match arm |
 | **Python**: `MultiscaleConfig`, `UpscaleConfig`, `with_multiscale`, `with_upscale` | `SearchScale`, `with_scale` |
@@ -173,7 +181,7 @@ The names in each language:
 | `--on-refiner-reject` | `--on-reject` |
 | `--pyramid-min-size`, `--refinement-radius`, `--merge-radius`, `--chess-ring`, `--nms-radius`, `--min-cluster-size` | delete the flag |
 
-## 13.4 Saved configurations
+## Saved configurations
 
 Every complete configuration file of 2.x has keys that 3.0 does not know, and 2.x wrote all
 of them. Such a file no longer loads. This is the whole change for `thorough()`:
@@ -192,7 +200,9 @@ of them. Such a file no longer loads. This is the whole change for `thorough()`:
   "multiscale": "single_scale",
   "upscale": { "fixed": 2 },
   "refiner": {
-    "saddle_point": { "radius": 2, "det_margin": 0.001, "max_offset": 1.5, "min_abs_det": 0.0001 }
+    "saddle_point": {
+      "radius": 2, "det_margin": 0.001, "max_offset": 1.5, "min_abs_det": 0.0001
+    }
   },
   "orientation_method": "ring_fit",
   "merge_radius": 3.0,
@@ -216,7 +226,7 @@ becomes
 | `threshold` | the same |
 | `strategy.chess.on_refiner_reject` | `refiner.saddle_point.on_reject`, with the same values |
 | `strategy.chess.ring`, `strategy.chess.center_of_mass` | delete |
-| `strategy.radon` | start from a new preset ([§13.2](#132-the-radon-detector)), because `threshold` and `detection` were set for Radon as well |
+| `strategy.radon` | start from a [new preset](#the-radon-detector), because `threshold` and `detection` were set for Radon as well |
 | `detection`, `merge_radius` | delete |
 | `multiscale`: `"single_scale"`, or a pyramid with `levels` 1 | delete |
 | `multiscale`: `{"pyramid": …}` with more levels | `"scale": "half"`, unless `upscale` is set |
@@ -240,10 +250,14 @@ Loading an old file fails in every binding with an error that names the first ol
 what replaces it, such as:
 
 ```text
-this is a configuration of chess-corners 2.x, which has other keys than 3.0. `multiscale`: in place of a pyramid, write `"scale": "half"`; in place of `single_scale` or a pyramid with `levels` 1, or if `upscale` is set, leave it out. For the other keys see https://vitalyvorobyev.github.io/chess-corners-rs/book/part-13-migrating-to-3.0.html
+this is a configuration of chess-corners 2.x, which has other keys than 3.0.
+`multiscale`: in place of a pyramid, write `"scale": "half"`; in place of
+`single_scale` or a pyramid with `levels` 1, or if `upscale` is set, leave it out.
+For the other keys see
+https://vitalyvorobyev.github.io/chess-corners-rs/book/migrating-to-3.0.html
 ```
 
-## 13.5 Other functions
+## Other functions
 
 | 2.x | 3.0 |
 |---|---|
@@ -261,7 +275,7 @@ In an older browser `init()` rejects with a `WebAssembly.CompileError`. Its
 [README](https://github.com/VitalyVorobyev/chess-corners-rs/blob/main/crates/chess-corners-wasm/README.md)
 says how to build a package without SIMD.
 
-## 13.6 C and C++: ABI version 11
+## C and C++: ABI version 11
 
 `cc_config`, `cc_corner` and `cc_result` have fewer fields, the status codes after
 `CC_ERR_DIMENSION_MISMATCH` have other values, and `cc_abi_version()` returns 11. Rebuild
@@ -269,9 +283,9 @@ against the new header. A C++ program built against the 2.x header throws on the
 check instead of reading a stale layout.
 
 The vcpkg port is gone; CMake can build the library from a git tag
-([§10.2](part-10-cpp-bindings.md#102-installing)).
+([how](c-and-cpp.md#installing)).
 
-## 13.7 chess-corners-core and box-image-pyramid
+## chess-corners-core and box-image-pyramid
 
 Skip this section if you depend on `chess-corners` only.
 
@@ -291,7 +305,7 @@ Skip this section if you depend on `chess-corners` only.
 | `box-image-pyramid`: the fields `width`, `height` and `data` of `ImageView` | the methods of the same names |
 | `box-image-pyramid`: `ImageBuffer` | nothing; no public function used it |
 
-## 13.8 Cargo features
+## Cargo features
 
 Cargo reports an error for a feature that no longer exists. Results never depended on features.
 
@@ -300,7 +314,3 @@ Cargo reports an error for a feature that no longer exists. Results never depend
 | `simd` | delete, and use stable Rust. The default build is faster: in a `balanced()` frame, `simd` took 1.3 to 1.5 times as long on every CPU measured |
 | `par_pyramid`; `box-image-pyramid`: `rayon` | delete. Threads in the pyramid saved at most about 0.25 ms of a frame, or made it slower. `rayon` of `chess-corners` stays |
 | `chess-corners-core`: `std` | delete; it did nothing |
-
----
-
-Next: [Part II](part-02-using-the-detector.md) walks through the API on every binding.

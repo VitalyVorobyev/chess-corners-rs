@@ -33,7 +33,7 @@ use crate::ChessError;
 ///     .without_orientation();
 /// ```
 ///
-/// [guide]: https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-which-config-do-i-need
+/// [guide]: https://vitalyvorobyev.github.io/chess-corners-rs/book/using-the-detector.html#which-config-do-i-need
 ///
 /// # Deserialization
 ///
@@ -213,7 +213,7 @@ impl DetectorConfig {
     /// with many corners it can take longer than [`Self::balanced`]. An image
     /// whose shorter side is below 256 px is searched at full resolution.
     ///
-    /// [Which config do I need?](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-which-config-do-i-need)
+    /// [Which config do I need?](https://vitalyvorobyev.github.io/chess-corners-rs/book/using-the-detector.html#which-config-do-i-need)
     /// gives the accuracy and false corners of each level.
     ///
     /// ```
@@ -239,7 +239,7 @@ impl DetectorConfig {
     /// dim or blurred images it also costs the faintest corners;
     /// `.with_threshold(30.0)` brings them back.
     ///
-    /// [Which config do I need?](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-which-config-do-i-need)
+    /// [Which config do I need?](https://vitalyvorobyev.github.io/chess-corners-rs/book/using-the-detector.html#which-config-do-i-need)
     /// compares it with [`Self::fast`] and [`Self::thorough`].
     pub fn balanced() -> Self {
         Self {
@@ -267,7 +267,7 @@ impl DetectorConfig {
     /// The detector processes 4× the pixels of [`Self::balanced`]. It finds
     /// smaller squares; its positions are better only beside markers and dots,
     /// and on small squares. See
-    /// [Which config do I need?](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-which-config-do-i-need).
+    /// [Which config do I need?](https://vitalyvorobyev.github.io/chess-corners-rs/book/using-the-detector.html#which-config-do-i-need).
     pub fn thorough() -> Self {
         Self::balanced()
             .with_threshold(30.0)

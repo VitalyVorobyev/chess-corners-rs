@@ -29,7 +29,7 @@ target_link_libraries(detect PRIVATE chess-corners::chess-corners)
 ```
 
 An installed copy is found with `find_package(chess-corners CONFIG REQUIRED)`;
-[book §10.2](../../book/src/part-10-cpp-bindings.md#102-installing) says how to install one.
+[the book](../../book/src/c-and-cpp.md#installing) says how to install one.
 
 **pkg-config:** for non-CMake build systems, a `chess-corners` module is
 installed alongside the library:
@@ -67,7 +67,7 @@ int main() {
 
 `balanced()` is for chessboard squares of 7 px and more, PuzzleBoard squares of
 20 px and more, and ChArUco squares of 40 px and more.
-[Which config do I need?](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-which-config-do-i-need)
+[Which config do I need?](https://vitalyvorobyev.github.io/chess-corners-rs/book/using-the-detector.html#which-config-do-i-need)
 lists the other cases.
 
 A complete, buildable version of this example (self-contained, no
@@ -79,9 +79,8 @@ For video, padded rows or a region of interest, create a
 (`cc_detector_create` and `cc_detector_detect_u8` in C). It keeps its buffers
 between images.
 
-See [book Part X: C++ bindings](../../book/src/part-10-cpp-bindings.md)
-for the full guide — ownership rules, presets, error handling, and the
-ABI-version safety check.
+The chapter [C and C++](../../book/src/c-and-cpp.md) of the book has the full
+guide: ownership rules, presets, error handling, and the ABI-version check.
 
 ## License
 

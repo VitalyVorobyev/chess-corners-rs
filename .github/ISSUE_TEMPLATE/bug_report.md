@@ -11,7 +11,7 @@ A clear and concise description of what went wrong.
 Steps to reproduce the behavior (minimal code or CLI invocation is ideal):
 
 ```bash
-cargo run -p chess-corners --release --bin chess-corners -- run ...
+cargo run -p chess-corners --release --features cli --bin chess-corners -- run ...
 ```
 
 or a minimal Rust snippet:

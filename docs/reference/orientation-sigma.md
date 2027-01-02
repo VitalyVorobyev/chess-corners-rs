@@ -51,7 +51,7 @@ lowers the error on camera 1 from 3.2° to 0.7°. Boards with few or no clipped 
 edges too: against the direction to the neighbouring corners, a fit without an edge offset is 0.9–2.1°
 off on five real sets, and 0.6–1.5° with one.
 
-[DiskFit](../../book/src/part-06-orientation-methods.md#64-diskfit-step-by-step) models clipping,
+[DiskFit](../../book/src/corner-axes.md#diskfit) models clipping,
 edge offset and blur. Error per axis, median / p90, and share of corners more than 20° off:
 
 | Set | RingFit | DiskFit |

@@ -89,7 +89,7 @@ for (let i = 0; i < corners.length; i += 7) {
 
 The default is for chessboard squares of 7 px and more, PuzzleBoard squares of
 20 px and more, and ChArUco squares of 40 px and more.
-**[Which config do I need?](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-which-config-do-i-need)**
+**[Which config do I need?](https://vitalyvorobyev.github.io/chess-corners-rs/book/using-the-detector.html#which-config-do-i-need)**
 lists the other cases: smaller squares, video, a cluttered background, missing
 corners.
 
@@ -150,7 +150,7 @@ for (let i = 0; i < values.length; i++) {
 ctx.putImageData(out, 0, 0);
 ```
 
-The book [reads two reports line by line](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#reading-the-report).
+The book [reads two reports line by line](https://vitalyvorobyev.github.io/chess-corners-rs/book/using-the-detector.html#reading-the-report).
 
 ## Configuration
 
@@ -199,7 +199,7 @@ const detector = ChessDetector.withConfig(cfg);
 | `refiner` | `new SaddlePoint(radius, onReject)`, or `undefined` to leave corners at the center of mass of the detector's response. `onReject` is `OnReject.Drop` when left out. |
 | `orientation` | `OrientationMethod.RingFit` or `DiskFit`, or `undefined` to skip the fit |
 
-The [configuration reference](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#22-configuration-reference)
+The [configuration reference](https://vitalyvorobyev.github.io/chess-corners-rs/book/using-the-detector.html#configuration-reference)
 says what each field does and when to change it.
 
 `getConfig()` returns a copy. Changes reach the detector with `applyConfig()`:
@@ -273,7 +273,7 @@ A map position `p` is the input position `origin + p / scale`, in x and in y.
 | `i + 5` | `axis1_angle` | Second grid axis, radians in `(axis0, axis0 + π)` |
 | `i + 6` | `axis1_fitStdError` | standard error of the `axis1_angle` fit in radians (see `axis0_fitStdError`) |
 
-Rotating CCW from `axis0_angle` toward `axis1_angle` traverses a **dark** sector of the corner. The two grid axes are not assumed orthogonal, so the layout can represent projective warp instead of forcing a right-angle model.
+Turning from `axis0_angle` to `axis1_angle`, clockwise on the screen, crosses a **dark** sector of the corner. The two grid axes are not assumed orthogonal, so the layout can represent projective warp instead of forcing a right-angle model.
 
 The orientation fit is the dominant per-corner cost, and it is optional. When it is skipped — `const bare = cfg.withoutOrientation()` — the four axis values (`axis0_angle`, `axis0_fitStdError`, `axis1_angle`, `axis1_fitStdError`) are `NaN` for every corner and the stride stays 7. Skip it when a downstream stage recovers board geometry from corner positions alone.
 

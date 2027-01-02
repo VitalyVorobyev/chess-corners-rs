@@ -33,7 +33,7 @@ Keep the `Detector` for successive frames: it then does not re-allocate.
 
 ## Presets
 
-[Which config do I need?](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-which-config-do-i-need)
+[Which config do I need?](https://vitalyvorobyev.github.io/chess-corners-rs/book/using-the-detector.html#which-config-do-i-need)
 lists the common cases with one line of code each.
 
 `DetectorConfig::fast()`, `balanced()` (the default) and `thorough()` search at
@@ -54,7 +54,7 @@ let cfg = DetectorConfig::balanced()
 ```
 
 The
-[configuration reference](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#22-configuration-reference)
+[configuration reference](https://vitalyvorobyev.github.io/chess-corners-rs/book/using-the-detector.html#configuration-reference)
 says what each field does and when to change it.
 
 `Detector::new` and `Detector::set_config` reject values that make no
@@ -75,8 +75,8 @@ Each detection is a `CornerDescriptor` with:
   score for ranking and gating (larger means a less reliable axis), not a
   calibrated error bound. Axes are not assumed
   orthogonal; `axis0.angle ∈ [0, π)` and `axis1.angle ∈
-  (axis0.angle, axis0.angle + π)`, with the CCW arc between them
-  spanning a dark sector. It is `None` when the orientation fit is
+  (axis0.angle, axis0.angle + π)`. Turning from one to the other,
+  clockwise on the screen, crosses a dark sector. It is `None` when the orientation fit is
   disabled.
 
 The orientation fit is the dominant per-corner cost. If a downstream

@@ -1,17 +1,13 @@
-# Part II: Using the library
+# Using the library
 
-This part starts with the choice of a configuration ([§2.1](#21-which-config-do-i-need)),
-lists the settings ([§2.2](#22-configuration-reference)), and then shows the
-API in Rust, Python, JavaScript and on the command line. C and C++ are in
-[Part X](part-10-cpp-bindings.md).
+Choose a config first, then go to your language: [Rust](#rust), [Python](#python),
+[JavaScript](#javascript), the [command line](#command-line), or [C and C++](c-and-cpp.md).
 
-<a id="21-choosing-a-level"></a>
-
-## 2.1 Which config do I need?
+## Which config do I need?
 
 Start with `DetectorConfig::balanced()`, the default. Whether you need another
-config depends on the size of a square in pixels ([§2.1.1](#211-the-three-levels)
-says how to measure it), on the kind of board, and on whether the image is sharp.
+config depends on the size of a square in pixels ([how to measure
+it](#the-three-levels)), on the kind of board, and on whether the image is sharp.
 Choose by all three: a wrong choice gives no error, only fewer corners or wrong
 ones.
 
@@ -24,7 +20,7 @@ ones.
 | 5 to 8 px | `thorough()`, `threshold` 15, refiner radius 1 | the same as for a chessboard | none is good: move closer | none is good: move closer |
 
 - **With `thorough()`, set the radius as `SaddlePoint::new(1)` with `KeepCenterOfMass`**
-  ([example](#212-charuco-boards-need-larger-squares)). Without it the refiner drops the
+  ([example](#charuco-boards-need-larger-squares)). Without it the refiner drops the
   corners it rejects, which `thorough()` keeps.
 - **The scale `Quadruple` belongs in its one cell.** On ChArUco squares of 87 px it loses 18
   points of recall against `thorough()`, on blurred boards 28 to 32 points, and on
@@ -37,27 +33,25 @@ ones.
   squares of 40 px or more. On defocused photographs `thorough()` finds 15.5 points fewer
   than `balanced()` on PuzzleBoard squares of 20 to 40 px, and 12.5 fewer on ChArUco
   squares of 40 to 80 px. Chessboard squares must be 10 px at a blur of σ 2.5 px and 20 px at σ 5 px.
-- The numbers come from the [benchmark on real images](https://github.com/VitalyVorobyev/chess-corners-rs/blob/main/docs/reference/real-benchmark.md).
-  [§2.1.2](#212-charuco-boards-need-larger-squares) explains the ChArUco columns and
-  [§2.1.3](#213-very-small-squares) the smallest squares.
 
 Some cases need one more change:
 
 | Your case | Use | Why |
 |-----------|-----|-----|
-| Best positions, for calibration | the config of the table | On a plain chessboard a slower level is not more accurate. Beside markers and dots, and on small squares, `thorough()` is ([§2.1.4](#214-accuracy)). |
+| Best positions, for calibration | the config of the table | On a plain chessboard a slower level is not more accurate. Beside markers and dots, and on small squares, `thorough()` is ([more](#what-limits-the-accuracy)). |
 | Sharp PuzzleBoard with squares of 20 to 40 px; or `thorough()` is too slow for smaller ones, or for sharp ChArUco squares of 20 to 40 px | `balanced()`, refiner radius 2 | The smaller window stays clear of dots and markers: on photographs the error falls by 29 to 83%. Not for faint or blurred images, where it loses corners and accuracy. `thorough()` has radius 2 already. |
-| Real-time video | `fast()` `.without_orientation()` | Chessboard squares of 14 px or more, ChArUco 80 px; with smaller ones, `balanced().without_orientation()`. `fast()` does not save time on every image ([§2.1.1](#211-the-three-levels)). Keep the axes if you use them. Create one `Detector` and use it for every frame, so that its buffers are allocated once. |
+| Real-time video | `fast()` `.without_orientation()` | Chessboard squares of 14 px or more, ChArUco 80 px; with smaller ones, `balanced().without_orientation()`. `fast()` does not save time on every image ([more](#the-three-levels)). Keep the axes if you use them. Create one `Detector` and use it for every frame, so that its buffers are allocated once. |
 | Cluttered background | `.with_threshold(100.0)` | It costs no corners at normal contrast. If your squares are large enough, `fast()` reports still fewer false corners. |
-| It found nothing, or too little | | Follow [§2.1.5](#215-it-found-nothing). |
-| It found too many | | Follow [§2.1.6](#216-it-found-too-many). |
+| It found nothing, or too little | | Follow [these steps](#it-found-nothing). |
+| It found too many | | Follow [these steps](#it-found-too-many). |
 
 The names are the same in Python, camelCase in JavaScript
 (`withThreshold`, `withoutOrientation`), and `cc_config_balanced()` and so on in
-C. Percentages in this section are from synthetic boards with exactly known
-corners unless it says otherwise.
+C. Numbers about photographs come from a
+[benchmark on real images](https://github.com/VitalyVorobyev/chess-corners-rs/blob/main/docs/reference/real-benchmark.md),
+all others in this section from synthetic boards with exactly known corners.
 
-### 2.1.1 The three levels
+### The three levels
 
 ![The same chessboard with 20, 10 and 5 px squares, detected by each level](img/levels_square_size.png)
 
@@ -73,28 +67,26 @@ board tested (aligned, rotated and sheared), sharp or under a Gaussian blur of
 per megapixel of a busy texture without a board. They compare the levels and do
 not predict your scene.
 
-The run times are ratios from [§9.8](part-09-benchmarks.md#98-whole-pipeline-run-time),
-measured on three sample images. The levels do the same work on each corner they
-find, so `fast()` gains most where the image is large and the corners are few. On small
-photographs with many corners it took up to 1.4 times as long as `balanced()`.
+The run times were [measured on three sample images](accuracy-and-speed.md#run-time-of-the-detector).
+The levels do the same work on each corner they find, so `fast()` gains most where the image
+is large and the corners are few. On small photographs with many corners it took up to 1.4
+times as long as `balanced()`.
 
 **Measuring your squares.** Open the image with the smallest board at its
 original resolution. Count the pixels between two neighbouring corners where
 the board looks smallest: at its far side, along the direction it is tilted.
 The sizes were measured without perspective, so keep some margin.
 
-### 2.1.2 ChArUco boards need larger squares
+### ChArUco boards need larger squares
 
-ChESS compares 16 pixels on a ring of radius 5 px around each candidate
-([Part III](part-03-chess-detector.md#31-rings-and-sampling-geometry)). If the
-black border of a ChArUco marker falls inside the ring, the corner is lost. The
-white gap between corner and marker must be at least 5 px for `balanced()`,
+ChESS compares 16 pixels on a [ring of radius 5 px](chess-detector.md#the-ring) around each
+candidate. If the black border of a ChArUco marker falls inside the ring, the corner is lost.
+The white gap between corner and marker must be at least 5 px for `balanced()`,
 10 px for `fast()` and 2.5 px for `thorough()`. The level table assumes a gap of
 1/8 of a square (markers 3/4 as wide as the squares); larger markers need larger
 squares.
 
-Corners found on a real ChArUco board of that shape, by square size
-([benchmark](https://github.com/VitalyVorobyev/chess-corners-rs/blob/main/docs/reference/real-benchmark.md)):
+Corners found on photographs of a ChArUco board of that shape, by square size:
 
 | | 87 px | 43 px | 22 px | 11 px |
 |--|--:|--:|--:|--:|
@@ -134,9 +126,7 @@ images are sharp. From a blur of σ 1.5 px on, the gap of a 10 to 16 px square i
 no longer visible: on synthetic boards the error is 0.2 px or more at either
 radius, and only larger squares help.
 
-<a id="213-replacing-the-radon-detector"></a>
-
-### 2.1.3 Very small squares
+### Very small squares
 
 On chessboards and PuzzleBoards with squares below about 8 px, `thorough()` needs two
 changes: a `threshold` of 15, and a refiner radius of 1, whose smaller window stays
@@ -147,7 +137,7 @@ finds 60% of the corners, and 94% with both.
 4 px, `thorough()` finds every corner of a sharp board but none on some poses at
 a blur of σ 1.5 px. Move the camera closer or use a higher resolution.
 
-### 2.1.4 Accuracy
+### What limits the accuracy
 
 On sharp synthetic boards all three levels place corners to 0.014 px RMS per
 axis. What changes that:
@@ -162,18 +152,18 @@ axis. What changes that:
   nothing at σ 2.5 px and loses accuracy at σ 1.5 px.
 - **Contrast.** With 40 gray levels between dark and light and noise of σ 5, the
   error is about 0.13 px for every level.
-
 - **Markers, dots and small squares.** On sharp photographs `thorough()` has 28 to 85%
   less error than `balanced()` on ChArUco squares of 11 to 40 px and PuzzleBoard squares of
-  11 to 20 px. The reason is its smaller refiner window, which stays clear of what lies next
-  to the corner. `balanced()` with a refiner radius of 2 gains as much on the corners
-  that it finds.
+  11 to 20 px, because of its smaller refiner window. `balanced()` with a refiner radius of 2
+  gains as much on the corners that it finds.
 
 So on a plain chessboard better focus and light improve a calibration, and a slower
-level does not. On the blurred ChArUco boards of the benchmark, with squares of 40 to
+level does not. On blurred photographs of ChArUco boards with squares of 40 to
 80 px, `thorough()` even has 45% more error.
+[Position error](subpixel-refinement.md#position-error) says how large the error is on real
+images and how to weight the corners in a fit.
 
-### 2.1.5 It found nothing
+### It found nothing
 
 Or it misses corners. The [report](#reading-the-report) says at which stage. Go through
 these steps in order:
@@ -182,25 +172,24 @@ these steps in order:
 2. **Check the pixels.** The detector needs 8-bit gray, row by row, without
    padding. The buffer length is checked, but a swapped width and height is not.
    Scale 16-bit images so that they use the whole range from 0 to 255.
-3. **Measure the squares** and compare them with the tables. If they are too
-   small, change the config as the table in [§2.1](#21-which-config-do-i-need) says.
+3. **Measure the squares** and compare them with [the tables](#which-config-do-i-need). If
+   they are too small, change the config as the first one says.
 4. **If the squares are blurred**, use `balanced()`, not `thorough()`, wherever the
-   table does not ask for `thorough()`.
-   Then improve the focus.
+   table does not ask for `thorough()`. Then improve the focus.
 5. **If dark and light differ by about 40 gray levels or less**, lower
    `threshold`: to `30` for `balanced()` and `fast()`, and below `30` for
    `thorough()`, which starts there. At a
    contrast of 20 gray levels and noise of σ 5, `balanced()` finds 73% of the corners,
    and 93% with `30`. Blur and low contrast together cost more: at a contrast of 40 and
    a blur of σ 2.5 px it finds 54%, and 76% with `30`.
-6. **Look at the [response map](#27-report-and-response-map).** If the corners are
+6. **Look at the [response map](#report-and-response-map).** If the corners are
    peaks below the threshold, go back to step 5. If not, the squares are too small or
    too blurred.
 
-#### Reading the report
+### Reading the report
 
-The report counts the corner candidates after each stage. Print it with `--report` in
-the CLI, or with the calls in [§2.7](#27-report-and-response-map). This is `balanced()`
+The report counts the corner candidates after each stage. Print it with `--report` on
+the command line, or [from your program](#report-and-response-map). This is `balanced()`
 on `testimages/mid.png`, read with Pillow's `convert("L")` and divided by 16, as when
 only the high byte of a 12-bit image is read:
 
@@ -233,25 +222,26 @@ corners                                0
 - **search around each of them** (`fast()` only): the search at full resolution around
   the first finds. The windows overlap, so many **merged duplicates** are normal.
 
-### 2.1.6 It found too many
+### It found too many
 
 1. **Draw the corners on the image, and print the [report](#reading-the-report).**
    The corners inside ChArUco markers are real corners, and every configuration
-   reports them.
+   reports them:
+
+   ![A ChArUco board with its corners, some of them inside the markers](img/large_chess.png)
 2. **Use the first level your squares allow**, in the order `fast()`, `balanced()`,
    `thorough()`. A scale above `Double` adds false corners on most boards.
-3. **Raise `threshold`** to `100`. The counts in the level table fall to 16, 320
-   and 54, and `thorough()` drops most letters of a printed caption. This costs
+3. **Raise `threshold`** to `100`. The counts in the [level table](#the-three-levels) fall to
+   16, 320 and 54, and `thorough()` drops most letters of a printed caption. This costs
    nothing at normal contrast, except 3% of the corners on
-   blurred 5 px squares; on the dim board of §2.1.4, `thorough()` loses one corner
-   in nine. For `balanced()`, `150` leaves 40, but loses 15% of the corners of the
+   blurred 5 px squares; on a dim board (40 gray levels, noise σ 5) `thorough()` loses one
+   corner in nine. For `balanced()`, `150` leaves 40, but loses 15% of the corners of the
    dim board. Do not raise it on a board that is both dim and blurred.
-4. **Search only where the board is**, with a
-   [region of interest](#28-detecting-inside-a-region-of-interest).
+4. **Search only where the board is**, with a [region of interest](#region-of-interest).
 5. **Match the corners to the board's grid** before you use them. No setting
    removes every false corner.
 
-This is the CLI's report of `thorough()` on `testimages/mid.png`, a board with 77
+This is the command line's report of `thorough()` on `testimages/mid.png`, a board with 77
 corners (Pillow converts to gray differently and gives one corner more):
 
 ```text
@@ -277,26 +267,28 @@ corners                               85
   less accurate center of mass, and counts them **at a fallback position**. With `100`
   all 4 are gone. Only the grid removes the other false corners.
 
-## 2.2 Configuration reference
+## Configuration reference
 
 A config has four fields, and a preset sets them all:
 
-| Preset | `threshold` | `scale` | Refiner `radius` | Refiner `on_reject` | `orientation` |
+| Preset | `threshold` | `scale` | Refiner `radius` | Refiner `on_reject` |
 |--------|--:|--|--:|--|--|
-| `fast()` | 60 | `Half` | 3 | `Drop` | `RingFit` |
-| `balanced()` | 60 | `Full` | 3 | `Drop` | `RingFit` |
-| `thorough()` | 30 | `Double` | 2 | `KeepCenterOfMass` | `RingFit` |
+| `fast()` | 60 | `Half` | 3 | `Drop` |
+| `balanced()` | 60 | `Full` | 3 | `Drop` |
+| `thorough()` | 30 | `Double` | 2 | `KeepCenterOfMass` |
+
+The `orientation` of all three is `RingFit`. This is what the fields do:
 
 | Field | Meaning | Change it? |
 |-------|---------|------------|
-| `threshold` | The absolute response a corner must exceed. Higher gives fewer corners. | Yes |
-| `scale` | Resolution at which corners are searched: `Half`, `Full`, `Double`, `Triple` or `Quadruple`. A higher one finds smaller squares, and above `Double` loses blurred corners. Positions are in pixels of the input image at every scale. | Through a preset; `Quadruple` for small ChArUco squares only ([§2.1](#21-which-config-do-i-need)) |
-| `refiner` | Places each corner on the image. `None` keeps the detector's own position. | See its two fields |
-| its `radius` | Half-size of its window in pixels of the input image. | 2 for sharp PuzzleBoards and ChArUco boards with squares below about 40 px ([§2.1](#21-which-config-do-i-need)), 1 for small ChArUco squares ([§2.1.2](#212-charuco-boards-need-larger-squares)), 5 for defocused images ([§2.1.4](#214-accuracy)) |
+| `threshold` | The absolute [response](chess-detector.md#the-response) a corner must exceed. Higher gives fewer corners. | Yes |
+| `scale` | [Resolution](search-scales.md) at which corners are searched: `Half`, `Full`, `Double`, `Triple` or `Quadruple`. A higher one finds smaller squares, and above `Double` loses blurred corners. Positions are in pixels of the input image at every scale. | Through a preset; `Quadruple` for small ChArUco squares only ([table](#which-config-do-i-need)) |
+| `refiner` | [Places each corner](subpixel-refinement.md) on the image. `None` keeps the detector's own position. | See its two fields |
+| its `radius` | Half-size of its window in pixels of the input image. | 2 for sharp PuzzleBoards and ChArUco boards with squares [below about 40 px](#which-config-do-i-need), 1 for [small ChArUco squares](#charuco-boards-need-larger-squares), 5 for [defocused images](#what-limits-the-accuracy) |
 | its `on_reject` | Whether a corner that the refiner rejects is dropped or keeps its center-of-mass position. | No |
-| `orientation` | How the two axes are fitted. `None` skips the fit. | `RingFit` to find a board, `DiskFit` when you use the angles themselves, `None` if you do not use the axes ([Part VI](part-06-orientation-methods.md#65-choosing-a-method)) |
+| `orientation` | How the two axes are fitted. `None` skips the fit, the largest cost per corner. | `RingFit` to find a board, `DiskFit` when you use the angles themselves, `None` if you do not use the axes ([more](corner-axes.md#choosing-a-method)) |
 
-The JSON form has the same fields. This is `balanced()`:
+Every language and the command line read the same JSON. This is `balanced()`:
 
 ```json
 {
@@ -308,21 +300,33 @@ The JSON form has the same fields. This is `balanced()`:
 ```
 
 An omitted key takes its value from `balanced()`, except that a refiner needs its
-`radius`. An unknown key is an error.
+`radius`. `null` for `refiner` or `orientation` is none. An unknown key is an error.
 [`schemas/detector_config.json`](https://github.com/VitalyVorobyev/chess-corners-rs/blob/main/schemas/detector_config.json)
-is its JSON Schema.
+is the JSON Schema.
 
-## 2.3 Rust
+## What a corner contains
 
-Add the facade crate:
+| Field | Meaning |
+|---|---|
+| `x`, `y` | Position in pixels of the input image. Whole numbers are pixel centres: to draw on a canvas or in SVG, where they are pixel edges, add 0.5. |
+| `response` | How strongly the pixel looks like a corner: the unnormalized [ChESS response](chess-detector.md#the-response) at the peak. It grows with contrast and sharpness, and is not a probability. |
+| `axes` | The two grid lines through the corner, each with its `angle` and `fit_std_error`, both in radians. `None` with `without_orientation()`. |
+
+The two axes need not be perpendicular: perspective and lens distortion turn them separately.
+[Axis convention](corner-axes.md#axis-convention) says which axis is which, and
+[Fit error](corner-axes.md#fit-error) what `fit_std_error` is good for.
+
+If you recover the board from the positions alone, switch the axes off: their fit is the
+largest cost per corner.
+
+## Rust
 
 ```toml
 [dependencies]
 chess-corners = "3.0"
-image = { version = "0.25", features = ["png", "jpeg"] }  # to read the file
+# The image formats that your code decodes:
+image = { version = "0.25", features = ["png", "jpeg"] }
 ```
-
-### 2.3.1 Detection from an image file
 
 ```rust
 use chess_corners::{Detector, DetectorConfig};
@@ -334,99 +338,73 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut detector = Detector::new(DetectorConfig::balanced())?;
     let corners = detector.detect(&img)?;
 
-    println!("found {} corners", corners.len());
+    for c in &corners {
+        println!("({:.2}, {:.2})  response {:.1}", c.x, c.y, c.response);
+        if let Some([a, b]) = c.axes {
+            println!("  axes at {:.2} and {:.2} rad", a.angle, b.angle);
+        }
+    }
     Ok(())
 }
 ```
 
-`corners` is a `Vec<CornerDescriptor>` with subpixel positions and
-their axes ([Part I §1.4](part-01-orientation.md#14-the-cornerdescriptor-output)).
 For video, keep the `Detector` and call `detect` for each frame.
 
-### 2.3.2 Another configuration
+### Another config
 
-Take a preset, and change a field with a `with_*` method if
-[§2.1](#21-which-config-do-i-need) tells you to:
-
-```rust
-use chess_corners::DetectorConfig;
-
-let small_squares = DetectorConfig::thorough();
-let video = DetectorConfig::fast().without_orientation();
-let clutter = DetectorConfig::balanced().with_threshold(100.0);
-```
-
-`DetectorConfig::validate` checks a config without building a detector.
-
-### 2.3.3 The image refiner
-
-Give the refiner its radius. This one is for the defocused images of
-[§2.1.4](#214-accuracy):
+Take a preset, and change a field with a `with_*` method:
 
 ```rust
 use chess_corners::{DetectorConfig, SaddlePoint};
 
-let cfg = DetectorConfig::balanced().with_refiner(SaddlePoint::new(5));
+let small_squares = DetectorConfig::thorough();
+let video = DetectorConfig::fast().without_orientation();
+let clutter = DetectorConfig::balanced().with_threshold(100.0);
+let defocused = DetectorConfig::balanced().with_refiner(SaddlePoint::new(5));
 ```
 
 A new refiner drops the corners it rejects. `thorough()` keeps them, so give it
 `SaddlePoint::new(radius).with_on_reject(OnReject::KeepCenterOfMass)`.
-`without_refiner()` keeps the detector's own localizer.
-[Part V](part-05-refiners.md) describes both.
+`DetectorConfig::validate` checks a config without building a detector.
 
-### 2.3.4 Raw buffer API
+### Pixels without the `image` crate
 
-If your pixels come from a camera SDK, FFI, or GPU pipeline, skip
-the `image` crate and feed a packed `&[u8]`:
+Pass a packed buffer of `width * height` bytes, row by row, with `0` for black and `255`
+for white:
 
 ```rust
-use chess_corners::{Detector, DetectorConfig};
+use chess_corners::{ChessError, Detector, DetectorConfig};
 
-fn detect(img: &[u8], width: u32, height: u32) -> Result<(), chess_corners::ChessError> {
+fn detect(pixels: &[u8], width: u32, height: u32) -> Result<(), ChessError> {
     let mut detector = Detector::new(DetectorConfig::balanced())?;
-    let corners = detector.detect_u8(img, width, height)?;
+    let corners = detector.detect_u8(pixels, width, height)?;
     println!("found {} corners", corners.len());
     Ok(())
 }
 ```
 
-`img` is `width * height` bytes, row by row, with `0` for black and `255` for
-white. If your rows have padding or the pixels are RGB, copy the gray values to a
-packed buffer first.
+If your rows have padding or the pixels are RGB, copy the gray values to a packed buffer
+first.
 
-### 2.3.5 Inspecting corners
+### Cargo features
 
-```rust
-for c in &corners {
-    match &c.axes {
-        Some([a0, a1]) => println!(
-            "({:.2}, {:.2})  response={:.1}  axes=({:.2}, {:.2}) rad",
-            c.x, c.y, c.response, a0.angle, a1.angle,
-        ),
-        None => println!(
-            "({:.2}, {:.2})  response={:.1}  (orientation skipped)",
-            c.x, c.y, c.response,
-        ),
-    }
-}
-```
+| Feature | Effect |
+|---|---|
+| `image` | On by default. `detect` for `image::GrayImage`. It adds no image format: list those you decode on your own `image` dependency, as above. |
+| `rayon` | Splits large images and many corners over threads. |
+| `tracing` | Emits [`tracing` spans](accuracy-and-speed.md#tracing). |
+| `cli` | Builds the `chess-corners` binary. |
+| `schemars` | Implements `JsonSchema` for `DetectorConfig`. |
 
-The `axes` field is `Option<[AxisEstimate; 2]>`. `Some([a0, a1])`
-gives **two** directions, both in radians and not assumed orthogonal,
-with `a0.fit_std_error` / `a1.fit_std_error` the standard errors of their fits in radians (a fit-quality score: larger means a less reliable axis; not a calibrated error bound). It is
-`None` when the orientation fit was disabled with
-`without_orientation()` (see
-[Part VI §6.5](part-06-orientation-methods.md#65-choosing-a-method)).
-See [Part III §3.4](part-03-chess-detector.md#34-corner-descriptors)
-for the fit and the polarity convention.
+No feature changes a result. All of them build on stable Rust 1.91 or newer.
 
-## 2.4 Python
-
-Install from PyPI:
+## Python
 
 ```bash
 python -m pip install chess-corners
 ```
+
+`detect` takes a C-contiguous `uint8` array of shape `(H, W)`:
 
 ```python
 import numpy as np
@@ -437,21 +415,16 @@ img = np.zeros((128, 128), dtype=np.uint8)
 cfg = chess_corners.DetectorConfig.balanced()
 detector = chess_corners.Detector(cfg)
 det = detector.detect(img)
-print(det.xy.shape)       # (N, 2) float32
-print(det.response.shape) # (N,)  float32
+print(det.xy.shape)        # (N, 2): x, y
+print(det.response.shape)  # (N,)
+if det.angles is not None:           # None after without_orientation()
+    print(det.angles.shape)          # (N, 2): the angle of each axis
+    print(det.fit_std_errors.shape)  # (N, 2): the error of each fit
 ```
 
-`Detector(cfg).detect(image)` accepts a 2D `uint8` array shaped
-`(H, W)` and returns a `Detections` object with named arrays:
+All arrays are `float32`, and the rows are sorted by falling response.
 
-- `det.xy` — `(N, 2)` float32, subpixel corner positions (x, y) in input pixels
-- `det.response` — `(N,)` float32, raw detector response at each peak
-- `det.angles` — `(N, 2)` float32, `[axis0_angle, axis1_angle]` in radians `[0, π)`, or `None` when orientation is disabled
-- `det.fit_std_errors` — `(N, 2)` float32, the standard error of each axis fit in radians (a fit-quality score: larger means a less reliable axis; not a calibrated error bound), or `None` when orientation is disabled
-
-The Python `DetectorConfig` has the fields of
-[§2.2](#22-configuration-reference) and the same presets. Assign to a field, or
-use a `with_*` method, which returns a changed copy:
+Assign to a field of the config, or use a `with_*` method, which returns a changed copy:
 
 ```python
 cfg = chess_corners.DetectorConfig.balanced()
@@ -459,17 +432,17 @@ cfg.threshold = 100.0
 
 video = chess_corners.DetectorConfig.fast().without_orientation()
 
-defocused = chess_corners.DetectorConfig.balanced().with_refiner(chess_corners.SaddlePoint(5))
+window = chess_corners.SaddlePoint(5)
+defocused = chess_corners.DetectorConfig.balanced().with_refiner(window)
 ```
 
 `to_json()`, `from_json()`, `to_dict()` and `from_dict()` convert a config, and
 `print(cfg)` shows it.
 
-## 2.5 JavaScript / WebAssembly
+## JavaScript
 
-Install the npm package `@vitavision/chess-corners` (Chrome 91, Firefox 89, Safari 16.4, Node 16.4
-or newer), or build it from source
-with `wasm-pack build crates/chess-corners-wasm --target web`.
+The npm package `@vitavision/chess-corners` runs in Chrome 91, Firefox 89, Safari 16.4,
+Node 16.4 or newer.
 
 ```js
 import init, { ChessDetector, DetectorConfig } from '@vitavision/chess-corners';
@@ -489,8 +462,7 @@ for (let i = 0; i < corners.length; i += 7) {
 }
 ```
 
-The config has the fields of [§2.2](#22-configuration-reference) and the same
-presets, in camelCase:
+Methods and fields of the config are in camelCase:
 
 ```js
 const video = DetectorConfig.fast().withoutOrientation();
@@ -500,26 +472,18 @@ const clutter = DetectorConfig.balanced().withThreshold(100.0);
 `detector.getConfig()` returns a copy of the current config, and
 `detector.applyConfig(cfg)` sets a new one. The
 [package README](https://github.com/VitalyVorobyev/chess-corners-rs/blob/main/crates/chess-corners-wasm/README.md)
-covers JSON and the diagnostics.
+covers JSON, older browsers and building from source.
 
-## 2.6 CLI
+## Command line
 
 ```bash
-cargo run -p chess-corners --release --bin chess-corners -- \
+cargo run -p chess-corners --release --features cli --bin chess-corners -- \
     run config/chess_cli_config_example.json
 ```
 
-The CLI:
-
-- Loads the image at the config's `image` field. Supported input
-  formats are PNG, JPEG, TIFF, BMP, WebP and GIF.
-- Runs the detector with the configuration under `detector`.
-- Writes a JSON summary and a PNG overlay with one mark per corner.
-
-The config file holds the run's I/O settings at the top level and the
-`DetectorConfig` under `detector`, in the JSON form of
-[§2.2](#22-configuration-reference). Only `image` is required. Without
-`detector` the CLI uses `balanced()`.
+It reads a PNG, JPEG, TIFF, BMP, WebP or GIF image and writes the corners and the full
+configuration as JSON, and a PNG with one mark per corner. The file names the image and
+holds a `DetectorConfig` under `detector`, in the [JSON form above](#configuration-reference):
 
 ```json
 {
@@ -533,63 +497,25 @@ The config file holds the run's I/O settings at the top level and the
 }
 ```
 
-`config/chess_algorithm_config_example.json` is a `DetectorConfig` on its own,
-the value of a `detector` key. It sets only what differs from `balanced()`:
+Only `image` is required. Without output names the results lie beside the image. Each run
+has one of two sources for its configuration:
 
-```json
-{
-  "threshold": 100.0,
-  "orientation": null
-}
-```
+- the `detector` block of the file, or
+- `--level fast|balanced|thorough` for a file without one. Both together are an error, and
+  neither means `balanced()`.
 
-The config for sharp ChArUco squares of 8 to 14 px in JSON:
+Flags then change single settings: `--threshold`, `--scale`, `--refiner-radius`,
+`--on-reject`, or `--no-refiner`. `--report` prints the [report](#reading-the-report).
 
-```json
-{
-  "threshold": 30.0,
-  "scale": "quadruple",
-  "refiner": { "saddle_point": { "radius": 1, "on_reject": "keep_center_of_mass" } }
-}
-```
+## Report and response map
 
-`"orientation": null` skips the orientation fit, and each corner in the
-output then has `"axes": null`. `"refiner": null` is no image refiner. The output
-JSON repeats the full configuration under `detector`.
+Two calls show what the detector does to one image: the report counts what each stage
+dropped, and the response map shows what the detector sees. Each runs the detection again
+with buffers of its own, so use them for finding a problem and not on every frame.
 
-`--level fast|balanced|thorough` selects the detector configuration of a
-file that has no `detector` block. With a `detector` block it is an error,
-because each of the two names a whole configuration.
-
-Per-flag overrides (applied on top of the JSON or the level):
-
-- `--threshold <v>` (absolute response floor)
-- `--scale half|full|double|triple|quadruple`
-- `--refiner-radius <px>`, `--on-reject drop|keep_center_of_mass`, or `--no-refiner`
-
-`--report` prints how many corner candidates there were and how many each stage dropped
-([§2.1.5](#reading-the-report)).
-
-Overlay examples on the sample images in `testimages/`:
-
-![](img/small_chess.png)
-
-![](img/mid_chess.png)
-
-![](img/large_chess.png)
-
-## 2.7 Report and response map
-
-`diagnostics()` answers two questions about one image and the detector's own
-configuration: what each stage dropped, and what the response looks like. Each call
-runs the detection again with buffers of its own, so use it for finding a problem and
-not on every frame. [§2.1.5](#215-it-found-nothing) and
-[§2.1.6](#216-it-found-too-many) read two reports line by line.
-
-The response map is the one the configuration searches: at half resolution for
-`fast()`, at double resolution for `thorough()`. `scale` is the number of
-map pixels per input pixel, and a map position `p` is the input position
-`origin + p / scale`, in x and in y.
+The map has the resolution that the configuration searches: half for `fast()`, double for
+`thorough()`. `scale` is the number of map pixels per input pixel, and a map position `p`
+is the input position `origin + p / scale`, in x and in y.
 
 Rust:
 
@@ -603,7 +529,8 @@ println!("{report}");
 println!("{} candidates, {} corners", report.search.candidates, report.corners);
 
 let response = detector.diagnostics().response_map_u8(img, width, height)?;
-println!("{}x{} at scale {}", response.map.width(), response.map.height(), response.scale);
+let map = &response.map;
+println!("{}x{} at scale {}", map.width(), map.height(), response.scale);
 let [x, y] = response.to_input([10.0, 20.0]); // map position to input pixels
 ```
 
@@ -635,7 +562,7 @@ const values = response.map;                   // Float32Array, row by row
 console.log(response.width, response.height, response.scale);
 ```
 
-## 2.8 Detecting inside a region of interest
+## Region of interest
 
 If you know where the board is, for example from the previous video frame, search
 only there. This saves time and avoids false corners elsewhere:
@@ -654,11 +581,5 @@ the right and bottom border is ignored.
 
 The corners are those of the whole image, for the config you use. Cropping the image
 yourself loses the corners near the edge of the crop; an ROI does not, because the
-detector reads the pixels around it. Where there is no real corner, as in noise or print, the axes can also differ:
-rounding decides them.
-
----
-
-Next: [Part III](part-03-chess-detector.md) describes the ChESS
-response kernel, the detection pipeline, and the corner descriptor
-fit.
+detector reads the pixels around it. Where there is no real corner, as in noise or print,
+the axes can also differ: rounding decides them.

@@ -113,8 +113,8 @@ pub struct cc_axis {
 ///
 /// The two axes follow the joint polarity convention of the Rust
 /// `CornerDescriptor`: `axes[0].angle` lies in `[0, π)` and `axes[1].angle`
-/// in `(axes[0].angle, axes[0].angle + π)`, with the CCW arc between them
-/// covering a dark sector of the corner.
+/// in `(axes[0].angle, axes[0].angle + π)`. Turning from one to the other,
+/// clockwise on the screen, crosses a dark sector of the corner.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct cc_corner {
@@ -210,7 +210,7 @@ pub extern "C" fn cc_config_default() -> cc_config {
 
 /// Search at half resolution: the fastest level on large images, for
 /// chessboard squares of 14 px and more, ChArUco squares of 80 px and more. See
-/// <https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-which-config-do-i-need>
+/// <https://vitalyvorobyev.github.io/chess-corners-rs/book/using-the-detector.html#which-config-do-i-need>
 #[no_mangle]
 pub extern "C" fn cc_config_fast() -> cc_config {
     config_preset(DetectorConfig::fast)

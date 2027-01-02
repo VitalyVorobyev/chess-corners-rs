@@ -1,7 +1,7 @@
 //! **Dev-only tool — excluded from the published package.**
 //!
 //! Dense refiner sweep — produces a JSON report consumed by the
-//! book's Part V plots (`tools/book/plot_benchmark.py`).
+//! plots of the book's accuracy chapter (`tools/book/plot_benchmark.py`).
 //!
 //! Sweeps sub-pixel offset × blur σ × noise σ × cell size against
 //! every built-in refiner. Prints one JSON document to stdout:

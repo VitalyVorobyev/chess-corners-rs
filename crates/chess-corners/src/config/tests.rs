@@ -189,7 +189,7 @@ fn a_file_of_an_older_version_says_what_to_do() {
         );
         let advice = message.split_once(&format!("`{key}`: ")).expect(json).1;
         assert!(advice.contains(instead), "{json}: {message}");
-        assert!(message.contains("part-13-migrating-to-3.0.html"));
+        assert!(message.contains("/book/migrating-to-3.0.html"));
     }
 }
 
