@@ -302,9 +302,9 @@
       "image"
     ],
     "threads": 1,
-    "crate_version": "2.3.0",
-    "repetitions": 86,
-    "generated": "2026-12-30",
+    "crate_version": "3.0.0",
+    "repetitions": 1555,
+    "generated": "2027-01-02",
     "images": {
       "small.png": {
         "width": 720,
@@ -322,43 +322,43 @@
     "presets": {
       "fast()": {
         "small.png": {
-          "median_ms": 0.1446,
+          "min_ms": 0.1311,
           "corners": 3
         },
         "mid.png": {
-          "median_ms": 0.3801,
+          "min_ms": 0.3603,
           "corners": 77
         },
         "large.png": {
-          "median_ms": 3.0763,
+          "min_ms": 2.9482,
           "corners": 548
         }
       },
       "balanced()": {
         "small.png": {
-          "median_ms": 0.739,
+          "min_ms": 0.7132,
           "corners": 163
         },
         "mid.png": {
-          "median_ms": 0.5689,
+          "min_ms": 0.5477,
           "corners": 77
         },
         "large.png": {
-          "median_ms": 3.6761,
+          "min_ms": 3.5489,
           "corners": 584
         }
       },
       "thorough()": {
         "small.png": {
-          "median_ms": 3.4275,
+          "min_ms": 3.3687,
           "corners": 193
         },
         "mid.png": {
-          "median_ms": 4.5868,
+          "min_ms": 4.5051,
           "corners": 85
         },
         "large.png": {
-          "median_ms": 25.962,
+          "min_ms": 25.5647,
           "corners": 588
         }
       }

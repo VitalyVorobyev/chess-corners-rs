@@ -278,11 +278,11 @@ function renderLevels(t) {
   const head = images.map(i => "<th>" + i + " (" + t.images[i].width + "×" + t.images[i].height + ")</th>").join("");
   const rows = Object.entries(t.presets).map(([preset, cells]) =>
     '<tr><td class="cfg"><code>' + preset + "</code></td>" + images.map(i =>
-      "<td><b>" + cells[i].median_ms.toFixed(2) + " ms</b>, " + cells[i].corners + " corners</td>").join("") + "</tr>").join("");
+      "<td><b>" + cells[i].min_ms.toFixed(2) + " ms</b>, " + cells[i].corners + " corners</td>").join("") + "</tr>").join("");
   document.getElementById("levels").innerHTML =
     '<h2>Detector levels</h2><div class="card"><div class="tablewrap"><table class="matrix"><thead><tr><th>preset</th>' +
     head + "</tr></thead><tbody>" + rows + '</tbody></table></div><p class="desc" style="margin:14px 0 0">' +
-    "Time of one detect call, orientation fit included: median of " + t.repetitions + " calls, version " + t.crate_version +
+    "Time of one detect call, orientation fit included: fastest of " + t.repetitions + " calls, version " + t.crate_version +
     " on " + t.cpu + ", threads: " + t.threads + ", crate features: " + (t.features.join(", ") || "none") + ", " + t.generated +
     '. small.png is a ChArUco board with squares of about 41 px, below the 80 px fast() needs on such boards. ' +
     '<a href="../book/using-the-detector.html#which-config-do-i-need">Which config do I need?</a></p></div>';

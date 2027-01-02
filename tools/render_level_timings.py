@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Write the measured run times of the detector levels to every published table.
 
-Measure on an idle machine, then run this from anywhere::
+Measure, then run this from anywhere::
 
     cargo run --release -p chess-corners --example levels_report -- --out levels.json
     python3 tools/render_level_timings.py levels.json
@@ -11,13 +11,15 @@ and in the book, and the ``level_timings`` entry of the performance
 page's ``data.json``. All three carry the same numbers and state the CPU, the
 crate features, the threads and the statistic. Review the diff and commit it.
 
+The published time is that of the fastest call, because other programs can only
+make a call slower.
+
 ``--root DIR`` writes to another checkout, for a trial run.
 """
 from __future__ import annotations
 
 import argparse
 import json
-import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -25,9 +27,6 @@ WORKSPACE = Path(__file__).resolve().parents[1]
 MARKDOWN = ("README.md", "book/src/accuracy-and-speed.md")
 PAGE_DATA = ".github/pages/performance/data.json"
 BEGIN, END = "<!-- level-timings:begin -->", "<!-- level-timings:end -->"
-
-# On an idle machine the median stays closer to the minimum than this.
-BUSY_RATIO = 1.25
 
 # Preset -> its name in the report.
 PRESETS = {
@@ -45,8 +44,6 @@ def level_timings(report: dict) -> dict:
     if not environment.get("cpu"):
         raise SystemExit("error: the report does not name the CPU; set environment.cpu")
     rows = [r for r in timing["rows"] if r["orientation"]]
-    if any(r["median_ms"] > BUSY_RATIO * r["min_ms"] for r in rows):
-        print("warning: medians far above minimums; was the machine busy?", file=sys.stderr)
     images = {r["image"]: {"width": r["width"], "height": r["height"]} for r in rows}
     cell = {(r["config"], r["image"]): r for r in rows}
     return {
@@ -60,7 +57,7 @@ def level_timings(report: dict) -> dict:
         "presets": {
             preset: {
                 image: {
-                    "median_ms": cell[config, image]["median_ms"],
+                    "min_ms": cell[config, image]["min_ms"],
                     "corners": cell[config, image]["corners"],
                 }
                 for image in images
@@ -79,11 +76,11 @@ def markdown(t: dict) -> str:
         "|--------|" + "---:|" * len(header),
     ]
     for preset, cells in t["presets"].items():
-        times = [f"{c['median_ms']:.2f} ms, {c['corners']} corners" for c in cells.values()]
+        times = [f"{c['min_ms']:.2f} ms, {c['corners']} corners" for c in cells.values()]
         lines.append(f"| `{preset}` | " + " | ".join(times) + " |")
     lines += [
         "",
-        f"Time of one `Detector::detect_u8` call, orientation fit included: median of "
+        f"Time of one `Detector::detect_u8` call, orientation fit included: fastest of "
         f"{t['repetitions']} calls in a release build of {t['crate_version']} on {t['cpu']}, "
         f"{threads}, crate features: {features}. A configuration that finds fewer corners also "
         f"does less work on them.",
