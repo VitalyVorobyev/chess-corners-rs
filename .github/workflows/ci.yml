@@ -262,7 +262,6 @@ jobs:
           mv "$PKG/package.json.tmp" "$PKG/package.json"
           grep -q 'fromJson' "$PKG/chess_corners_wasm.d.ts"
           grep -q 'toJson' "$PKG/chess_corners_wasm.d.ts"
-          grep -q 'default_detector_config_json' "$PKG/chess_corners_wasm.d.ts"
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
@@ -273,6 +272,12 @@ jobs:
         # Runs the built package under Node, and fails if it was built without
         # SIMD.
         run: node crates/chess-corners-wasm/tests/smoke.mjs crates/chess-corners-wasm/pkg
+
+      - name: Type-check the documented calls
+        working-directory: crates/chess-corners-wasm/tests
+        run: |
+          npx --yes -p typescript@7.1.2 tsc --strict --noEmit \
+            --target es2022 --module nodenext --lib esnext,dom types.ts
 
       - name: npm pack dry-run lists the schema
         working-directory: crates/chess-corners-wasm/pkg

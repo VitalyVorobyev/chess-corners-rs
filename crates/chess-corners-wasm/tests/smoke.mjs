@@ -20,8 +20,6 @@ const {
   OrientationMethod,
   SaddlePoint,
   SearchScale,
-  default_detector_config_json,
-  defaultDetectorConfigJson,
 } = mod;
 const wasm = readFileSync(path.join(pkg, "chess_corners_wasm_bg.wasm"));
 
@@ -76,8 +74,8 @@ const throwsWith = (fn, needle) => {
 };
 
 // The JSON form, which every binding shares.
-const defaults = JSON.parse(default_detector_config_json());
-assert.equal(default_detector_config_json(), defaultDetectorConfigJson());
+const defaultJson = new DetectorConfig().toJson();
+const defaults = JSON.parse(defaultJson);
 assert.deepEqual(defaults, {
   threshold: 60,
   scale: "full",
@@ -93,8 +91,8 @@ assert.deepEqual(JSON.parse(DetectorConfig.thorough().toJson()), {
 });
 // A 32-bit float prints as it was written.
 assert.equal(JSON.parse(DetectorConfig.fromJson('{"threshold": 0.28}').toJson()).threshold, 0.28);
-for (const cfg of [new DetectorConfig(), DetectorConfig.balanced(), new ChessDetector().getConfig()]) {
-  assert.equal(cfg.toJson(), default_detector_config_json());
+for (const cfg of [DetectorConfig.balanced(), new ChessDetector().getConfig()]) {
+  assert.equal(cfg.toJson(), defaultJson);
 }
 const presets = ["fast", "balanced", "thorough"];
 for (const name of presets) {
@@ -108,7 +106,7 @@ for (const name of presets) {
 }
 const bare = JSON.parse(new DetectorConfig().withoutRefiner().withoutOrientation().toJson());
 assert.deepEqual([bare.refiner, bare.orientation], [null, null]);
-assert.equal(DetectorConfig.fromJson("{}").toJson(), default_detector_config_json());
+assert.equal(DetectorConfig.fromJson("{}").toJson(), defaultJson);
 
 // Fields and builders, over every enum value.
 {
@@ -129,6 +127,9 @@ assert.equal(DetectorConfig.fromJson("{}").toJson(), default_detector_config_jso
   cfg.refiner = undefined;
   cfg.orientation = undefined;
   assert.deepEqual([cfg.refiner, cfg.orientation], [undefined, undefined]);
+  cfg.refiner = refiner;
+  cfg.refiner = null;
+  assert.equal(cfg.refiner, undefined);
   for (const [member, name] of [
     ["Half", "half"],
     ["Full", "full"],
@@ -146,8 +147,8 @@ assert.equal(DetectorConfig.fromJson("{}").toJson(), default_detector_config_jso
     assert.equal(JSON.parse(cfg.withOrientation(OrientationMethod[member]).toJson()).orientation, name);
   }
   // A misspelt enum member is `undefined`.
-  assert.throws(() => (cfg.scale = SearchScale.Quintuple));
-  assert.throws(() => cfg.withScale(undefined));
+  throwsWith(() => (cfg.scale = SearchScale.Quintuple), "enum");
+  throwsWith(() => cfg.withScale(undefined), "enum");
 }
 
 // Errors are real JS errors with a useful message.
@@ -184,17 +185,26 @@ for (let i = 0; i < size * size; i++) {
   const det = ChessDetector.withConfig(new DetectorConfig().withoutRefiner());
   const wrap = 65536;
   const empty = new Uint8Array(0);
-  assert.throws(() => det.detect(board, size + 1, size), (e) => String(e).includes("length mismatch"));
-  assert.throws(() => det.detect(empty, wrap, wrap), (e) => String(e).includes("length mismatch"));
-  assert.throws(() => det.detectRgba(board, size, size), (e) => String(e).includes("RGBA buffer holds"));
-  assert.throws(() => det.detectRgba(empty, wrap, wrap), (e) => String(e).includes("RGBA buffer holds"));
+  throwsWith(() => det.detect(board, size + 1, size), "length mismatch");
+  throwsWith(() => det.detect(empty, wrap, wrap), "length mismatch");
+  throwsWith(() => det.detectRgba(board, size, size), "RGBA buffer holds");
+  throwsWith(() => det.detectRgba(empty, wrap, wrap), "RGBA buffer holds");
   assert.ok(det.detectRgba(rgba, size, size).length > 0);
   for (const name of ["diagnosticsReport", "diagnosticsResponseMap"]) {
-    assert.throws(() => det[name](board, size + 1, size), (e) => String(e).includes("length mismatch"), name);
-    assert.throws(() => det[`${name}Rgba`](board, size, size), (e) => String(e).includes("RGBA buffer holds"), name);
+    throwsWith(() => det[name](board, size + 1, size), "length mismatch");
+    throwsWith(() => det[`${name}Rgba`](board, size, size), "RGBA buffer holds");
   }
+  // Pixels of a canvas come as a clamped array.
+  assert.deepEqual(det.detectRgba(new Uint8ClampedArray(rgba), size, size), det.detectRgba(rgba, size, size));
   // An image smaller than the detector's ring has no corners.
   assert.equal(det.detect(new Uint8Array(16), 4, 4).length, 0);
+}
+
+// A search that WebAssembly cannot address is an error, and does not trap.
+{
+  const det = ChessDetector.withConfig(new DetectorConfig().withScale(SearchScale.Quadruple));
+  throwsWith(() => det.detect(new Uint8Array(9000 * 9000), 9000, 9000), "image too large");
+  assert.ok(det.detect(board, size, size).length > 0);
 }
 
 // The report counts what `detect` returns; the response map is the searched one.
@@ -258,10 +268,10 @@ for (const name of presets) {
     name,
   );
   assert.equal(det.detectRoi(board, size, size, size, 0, size + 9, 9).length, 0);
-  assert.throws(() => det.detectRoi(board, size, size, 9, 0, 9, 9), (e) => String(e).includes("ROI must"));
-  assert.throws(() => det.detectRoi(board, size, size, -5, 0, 9, 9), (e) => String(e).includes("[-5, 0, 9, 9]"));
-  assert.throws(() => det.detectRoi(board, size + 1, size, 0, 0, 9, 9), (e) => String(e).includes("length mismatch"));
-  assert.throws(() => det.detectRgbaRoi(board, size, size, 0, 0, 9, 9), (e) => String(e).includes("RGBA buffer holds"));
+  throwsWith(() => det.detectRoi(board, size, size, 9, 0, 9, 9), "ROI must");
+  throwsWith(() => det.detectRoi(board, size, size, -5, 0, 9, 9), "[-5, 0, 9, 9]");
+  throwsWith(() => det.detectRoi(board, size + 1, size, 0, 0, 9, 9), "length mismatch");
+  throwsWith(() => det.detectRgbaRoi(board, size, size, 0, 0, 9, 9), "RGBA buffer holds");
 }
 
 // An invalid config throws at construction and by `applyConfig`, which then
@@ -271,10 +281,10 @@ for (const [json, needle] of [
   ['{"refiner": {"saddle_point": {"radius": 0}}}', "radius"],
 ]) {
   const cfg = DetectorConfig.fromJson(json);
-  assert.throws(() => ChessDetector.withConfig(cfg), (e) => String(e).includes(needle), json);
+  throwsWith(() => ChessDetector.withConfig(cfg), needle);
   const det = new ChessDetector();
-  assert.throws(() => det.applyConfig(cfg), (e) => String(e).includes(needle), json);
-  assert.equal(det.getConfig().toJson(), default_detector_config_json());
+  throwsWith(() => det.applyConfig(cfg), needle);
+  assert.equal(det.getConfig().toJson(), defaultJson);
 }
 
 console.log("chess-corners-wasm smoke test: ok");
