@@ -73,6 +73,6 @@ made frames slower on some or all CPUs, and `std` in core, which did nothing.
 3. The config, in core, facade and bindings together, with the JSON schema and the C
    header. All of 3.0 shares `cc_abi_version` 11. Done.
 4. Core: the exports that only the facade needs, and the features that do nothing. Done.
-   [Part XIII](../book/src/part-13-migrating-to-3.0.md) of the book lists every removed item.
+   The [migration guide](../book/src/migrating-to-3.0.md) lists every removed item.
 5. calib-targets-rs and calibration-rs build against a release candidate before the
    release. Both offer the covariance as an option today and have to drop it first.

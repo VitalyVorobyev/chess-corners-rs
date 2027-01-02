@@ -7,7 +7,7 @@ Measure on an idle machine, then run this from anywhere::
     python3 tools/render_level_timings.py levels.json
 
 It rewrites the block between the ``level-timings`` markers in ``README.md``
-and in Part IX of the book, and the ``level_timings`` entry of the performance
+and in the book, and the ``level_timings`` entry of the performance
 page's ``data.json``. All three carry the same numbers and state the CPU, the
 crate features, the threads and the statistic. Review the diff and commit it.
 
@@ -22,7 +22,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 WORKSPACE = Path(__file__).resolve().parents[1]
-MARKDOWN = ("README.md", "book/src/part-09-benchmarks.md")
+MARKDOWN = ("README.md", "book/src/accuracy-and-speed.md")
 PAGE_DATA = ".github/pages/performance/data.json"
 BEGIN, END = "<!-- level-timings:begin -->", "<!-- level-timings:end -->"
 

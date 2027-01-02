@@ -29,10 +29,10 @@ use the same `DetectorConfig` schema.
 
 | Stage | Options | More detail |
 |-------|---------|-------------|
-| Detector | `ChESS` ring response | [ChESS](book/src/part-03-chess-detector.md) · [atlas](https://vitavision.dev/atlas/chess-corners) |
-| Subpixel localization | `SaddlePoint` image refiner, or the center of mass of the response | [Localization](book/src/part-05-refiners.md) |
-| Search scale | Half, full, 2×, 3× or 4× the resolution of the image | [Search scale](book/src/part-07-multiscale-and-pyramids.md) |
-| Benchmarks | Synthetic sweeps and pipeline timings | [Benchmarks](book/src/part-09-benchmarks.md) |
+| Detector | `ChESS` ring response | [ChESS](book/src/chess-detector.md) · [atlas](https://vitavision.dev/atlas/chess-corners) |
+| Subpixel localization | `SaddlePoint` image refiner, or the center of mass of the response | [Localization](book/src/subpixel-refinement.md) |
+| Search scale | Half, full, 2×, 3× or 4× the resolution of the image | [Search scale](book/src/search-scales.md) |
+| Benchmarks | Synthetic sweeps and pipeline timings | [Benchmarks](book/src/accuracy-and-speed.md) |
 
 Workspace crates:
 
@@ -61,8 +61,7 @@ chess-corners = "3.0"
 image = "0.25"
 ```
 
-Upgrading? See [from 1.x to 2.0](book/src/part-12-migrating-to-2.0.md) and
-[from 2.x to 3.0](book/src/part-13-migrating-to-3.0.md).
+Upgrading from 1.x or 2.x? See [the migration guide](book/src/migrating-to-3.0.md).
 
 ```rust
 use chess_corners::{Detector, DetectorConfig};
@@ -81,7 +80,7 @@ for c in &corners {
 `balanced()` is for chessboard squares of 7 px and more, PuzzleBoard squares of
 20 px and more, and ChArUco squares of 40 px and more. For smaller squares,
 video, a cluttered background, or missing corners see
-**[Which config do I need?](book/src/part-02-using-the-detector.md#21-which-config-do-i-need)**
+**[Which config do I need?](book/src/using-the-detector.md#which-config-do-i-need)**
 
 ## Output
 
@@ -96,8 +95,7 @@ Each Rust detection is a `CornerDescriptor`:
 The two axes are not forced to be orthogonal. This lets the descriptor
 represent perspective warp and lens distortion instead of collapsing the
 corner to a right-angle model. See
-[Part III §3.4](book/src/part-03-chess-detector.md#34-corner-descriptors)
-for the convention and derivation.
+[The axes of a corner](book/src/corner-axes.md) for the convention and the fit.
 
 The orientation fit is the dominant per-corner cost, and it is
 optional. A pipeline that recovers board geometry from corner
@@ -133,7 +131,7 @@ Time of one `Detector::detect_u8` call, orientation fit included: median of 86 c
 `small.png` is a ChArUco board with squares of about 41 px. That is below the
 80 px `fast()` needs on such boards, so it finds almost nothing there.
 
-[Part IX](book/src/part-09-benchmarks.md) covers accuracy under blur and noise,
+[Accuracy and speed](book/src/accuracy-and-speed.md) covers accuracy under blur and noise,
 where the time goes, the feature flags, and how to measure on your machine.
 
 ## Python
@@ -159,7 +157,7 @@ print(det.response.shape) # (N,)  float32
 
 - `det.xy` — `(N, 2)` float32, subpixel corner positions (x, y) in input pixels
 - `det.response` — `(N,)` float32, raw detector response at each peak
-- `det.angles` — `(N, 2)` float32, `[axis0_angle, axis1_angle]` in radians `[0, π)`, or `None` when orientation is disabled
+- `det.angles` — `(N, 2)` float32, `[axis0_angle, axis1_angle]` in radians, axis 0 in `[0, π)` and axis 1 up to π further, or `None` when orientation is disabled
 - `det.fit_std_errors` — `(N, 2)` float32, the standard error of each axis fit in radians (a fit-quality score: larger means a less reliable axis; not a calibrated error bound), or `None` when orientation is disabled
 
 With `cfg.without_orientation()`, `det.angles` and `det.fit_std_errors` are `None`.
@@ -187,7 +185,7 @@ for the configuration and browser examples.
 ## CLI
 
 ```bash
-cargo run -p chess-corners --release --bin chess-corners -- \
+cargo run -p chess-corners --release --features cli --bin chess-corners -- \
     run config/chess_cli_config_example.json
 ```
 
@@ -248,13 +246,6 @@ book, and binding checks.
 Further reading on the vitavision.dev atlas:
 [chess-corners](https://vitavision.dev/atlas/chess-corners).
 
-## Pre-PR Quality Gates
+## Contributing
 
-```bash
-python3 tools/check_doc_versions.py
-cargo fmt --all --check
-cargo clippy --workspace --all-targets --all-features -- -D warnings
-cargo test --workspace --all-features
-cargo doc --workspace --no-deps --all-features
-mdbook build book
-```
+See [`CONTRIBUTING.md`](CONTRIBUTING.md).

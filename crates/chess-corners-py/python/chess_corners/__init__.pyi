@@ -72,7 +72,7 @@ class DetectorConfig:
     images need, by assignment or with a ``with_*`` method, which returns a
     changed copy.
 
-    See https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-which-config-do-i-need"""
+    See https://vitalyvorobyev.github.io/chess-corners-rs/book/using-the-detector.html#which-config-do-i-need"""
 
     threshold: float
     """A corner needs a response above it. Lower it to get fainter corners, raise

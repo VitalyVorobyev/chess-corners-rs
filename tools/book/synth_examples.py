@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
-"""Render a labelled grid of benchmark fixture samples for Part V.
+"""Render a labelled grid of benchmark fixture samples for the book.
 
 Produces two figures:
 
-- ``book/src/img/bench/synth_grid.png``: 4×4 grid showing how the
+- ``book/src/img/bench/synth_grid.png``: 2×4 grid showing how the
   benchmark fixture looks at representative (cell, blur, noise)
   combinations. Red cross marks the true sub-pixel corner.
 - ``book/src/img/bench/synth_modes.png``: side-by-side comparison of
-  the two training render modes (hard-cells vs tanh saddle) at equal
-  scale.
+  the sharp cells of the fixture with a tanh saddle, at equal scale.
 """
 from __future__ import annotations
 
 import argparse
 import math
+import zlib
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -62,8 +62,7 @@ def add_noise(img: np.ndarray, sigma: float, seed: int = 0) -> np.ndarray:
 
 
 def render_tanh_patch(edge_softness: float = 0.15) -> np.ndarray:
-    """A tanh-saddle corner the size of our benchmark patch — the
-    distribution the v2 ML refiner was trained on."""
+    """A tanh-saddle corner the size of the benchmark patch."""
     coords = np.arange(SIZE, dtype=np.float32) - CENTER
     x_grid, y_grid = np.meshgrid(coords, coords)
     val = 0.5 + 0.5 * np.tanh(x_grid / edge_softness) * np.tanh(y_grid / edge_softness)
@@ -87,7 +86,7 @@ def make_fixture_grid(out_path: Path) -> None:
         ("aggressive", 5, 2.0, 10.0),
     ]
 
-    fig, axes = plt.subplots(2, 4, figsize=(11, 6))
+    fig, axes = plt.subplots(2, 4, figsize=(11, 6.4))
     axes = axes.ravel()
     for ax, (label, cell, blur, noise) in zip(axes, conditions):
         if label == "low contrast":
@@ -95,7 +94,7 @@ def make_fixture_grid(out_path: Path) -> None:
         else:
             img = render_aa_chessboard(cell, offset)
         img = gaussian_blur(img, blur)
-        img = add_noise(img, noise, seed=hash(label) & 0xFFFF)
+        img = add_noise(img, noise, seed=zlib.crc32(label.encode()))
         ax.imshow(img, cmap="gray", vmin=0, vmax=255, origin="upper")
         ax.plot(
             [true_corner[0] - 2, true_corner[0] + 2],
@@ -113,7 +112,7 @@ def make_fixture_grid(out_path: Path) -> None:
         ax.set_xticks([])
         ax.set_yticks([])
 
-    fig.suptitle("Benchmark fixture: 45×45 AA chessboard patches at varying conditions",
+    fig.suptitle("45×45 px samples of the fixture",
                  fontsize=12)
     fig.tight_layout(rect=[0, 0, 1, 0.97])
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -131,8 +130,8 @@ def make_mode_comparison(out_path: Path) -> None:
         axes,
         [hard, tanh],
         [
-            "hard_cells (benchmark + v4 training)",
-            "tanh (legacy v2 training distribution)",
+            "Sharp cells, used here",
+            "tanh(x) tanh(y)",
         ],
     ):
         ax.imshow(img, cmap="gray", vmin=0, vmax=255, origin="upper")
@@ -140,9 +139,7 @@ def make_mode_comparison(out_path: Path) -> None:
         ax.set_xticks([])
         ax.set_yticks([])
 
-    fig.suptitle("Synthetic training distributions for the ML refiner",
-                 fontsize=12)
-    fig.tight_layout(rect=[0, 0, 1, 0.92])
+    fig.tight_layout()
     fig.savefig(out_path, dpi=150)
     plt.close(fig)
     print(f"wrote {out_path}")

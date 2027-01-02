@@ -172,7 +172,7 @@ impl DetectorConfig {
     /// Search at half resolution: the fastest level on large images, for
     /// chessboard squares of 14 px and more, ChArUco squares of 80 px and more.
     /// See
-    /// <https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-which-config-do-i-need>.
+    /// <https://vitalyvorobyev.github.io/chess-corners-rs/book/using-the-detector.html#which-config-do-i-need>.
     pub fn fast() -> Self {
         Self(rs::DetectorConfig::fast())
     }

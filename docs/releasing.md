@@ -14,7 +14,7 @@ with the last version on crates.io.
      index in `CHANGELOG.md`.
    - Run `python3 tools/check_doc_versions.py --fix`. It updates `chess-corners = "X.Y"` and
      the git tags of the C++ snippets in the READMEs, the book and `docs/`.
-   - After the version bump, regenerate the timing tables in `README.md`, book Part IX and the
+   - After the version bump, regenerate the timing tables in `README.md`, the book and the
      performance page. They name the version, so run this on an idle machine and review the diff:
 
      ```sh

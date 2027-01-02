@@ -53,8 +53,7 @@ const REMOVED: &[(&str, &str)] = &[
 ];
 
 /// Where the whole conversion is described.
-const GUIDE: &str =
-    "https://vitalyvorobyev.github.io/chess-corners-rs/book/part-13-migrating-to-3.0.html";
+const GUIDE: &str = "https://vitalyvorobyev.github.io/chess-corners-rs/book/migrating-to-3.0.html";
 
 /// What the derives make of [`DetectorConfig`], as functions of a private type.
 /// On `DetectorConfig` itself they would be public, and a call such as

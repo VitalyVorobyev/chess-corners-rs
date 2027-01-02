@@ -1,14 +1,20 @@
 # Summary
 
-- [Part I: Orientation](part-01-orientation.md)
-- [Part II: Using the library](part-02-using-the-detector.md)
-- [Part III: The ChESS response detector](part-03-chess-detector.md)
-- [Part V: Subpixel localization](part-05-refiners.md)
-- [Part VI: Orientation methods](part-06-orientation-methods.md)
-- [Part VII: Multiscale pipeline](part-07-multiscale-and-pyramids.md)
-- [Part VIII: Position error](part-08-position-error.md)
-- [Part IX: Benchmarks and performance](part-09-benchmarks.md)
-- [Part X: C++ bindings](part-10-cpp-bindings.md)
-- [Part XI: Contributing](part-11-contributing.md)
-- [Part XII: Migrating from 1.x to 2.0](part-12-migrating-to-2.0.md)
-- [Part XIII: Migrating from 2.x to 3.0](part-13-migrating-to-3.0.md)
+[Introduction](introduction.md)
+
+# Getting started
+
+- [Using the library](using-the-detector.md)
+
+# How it works
+
+- [The ChESS response and detection](chess-detector.md)
+- [Subpixel positions and their error](subpixel-refinement.md)
+- [The axes of a corner](corner-axes.md)
+- [The search scales](search-scales.md)
+
+# Reference
+
+- [Accuracy and speed](accuracy-and-speed.md)
+- [C and C++](c-and-cpp.md)
+- [Migrating from 2.x to 3.0](migrating-to-3.0.md)

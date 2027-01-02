@@ -36,4 +36,4 @@ Open tasks. [`ROADMAP.md`](ROADMAP.md) says which of them are next.
 |---|---|---|---|
 | PERF-26 | P3 | The default x86-64 build uses SSE2. With `target-cpu=x86-64-v3` a `balanced()` frame is 1.29–1.43 times faster, but such a build does not run on older CPUs. Choosing AVX2 at run time was not tested and needs `unsafe`. | Against a rule fixed in advance, whole frames show the gain on stable Rust, or the row is dropped. |
 | SOLID-02 | P3 | The `Refiner` enum dispatch in `refine/mod.rs` repeats itself. | Simplified, or accepted. |
-| DOCS-03 | P3 | No example shows how to use the `tracing` spans. | One example, linked from Part IX of the book. |
+| DOCS-03 | P3 | No example shows how to use the `tracing` spans. | One example, linked from [the book](../book/src/accuracy-and-speed.md#tracing). |

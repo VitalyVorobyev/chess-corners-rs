@@ -17,7 +17,7 @@
 //! [`DetectorConfig::fast`], [`DetectorConfig::balanced`] (the default) or
 //! [`DetectorConfig::thorough`], optionally tweak its fields, build a
 //! [`Detector`], and call [`Detector::detect`]. [Which config do I
-//! need?](https://vitalyvorobyev.github.io/chess-corners-rs/book/part-02-using-the-detector.html#21-which-config-do-i-need)
+//! need?](https://vitalyvorobyev.github.io/chess-corners-rs/book/using-the-detector.html#which-config-do-i-need)
 //! lists the common cases.
 //!
 //! Building a [`Detector`] once and calling [`Detector::detect`] in a

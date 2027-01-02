@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Produce Part IX plot figures from the bench_sweep + OpenCV JSON outputs.
+"""Produce the accuracy and throughput figures of the book from the bench_sweep + OpenCV JSON outputs.
 
 Inputs
 ------
@@ -123,15 +123,12 @@ def plot_line_sweep(
     _setup_axes(ax, xlabel)
     if log_y:
         ax.set_yscale("log")
-    # Shaded 0.05–0.10 px "shipping band" — the target accuracy envelope.
-    # Combined with the log y-axis this anchors the eye on where the good
-    # refiners sit regardless of the failure cases' scale.
-    ax.axhspan(0.05, 0.10, color="#bbbbbb", alpha=0.18, zorder=0)
+    # A common mark for the figures, whose y axes differ.
     ax.axhline(0.1, linestyle="--", linewidth=0.8, color="#666", zorder=1)
     ax.text(
         0.01,
         0.105,
-        "shipping band 0.05–0.10 px",
+        "0.10 px",
         transform=ax.get_yaxis_transform(),
         fontsize=8,
         color="#555",

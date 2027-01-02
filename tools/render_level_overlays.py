@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render ``book/src/img/levels_square_size.png`` for Part II of the book.
+"""Render ``book/src/img/levels_square_size.png`` for the book.
 
 The same synthetic chessboard at three square sizes (columns), detected by the
 three speed/accuracy levels (rows). Each panel shows the same number of

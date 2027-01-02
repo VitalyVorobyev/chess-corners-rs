@@ -29,7 +29,7 @@ so that a second refiner is not a breaking change. [UQ-19]
 contradict the fields next to it.
 Rejected: an automatic picker. The right level depends on the square size in pixels
 and on the marker gap of ChArUco boards, which are unknown before detection.
-Evidence: the limits in [book §2.1](../book/src/part-02-using-the-detector.md#211-the-three-levels).
+Evidence: the limits in [the book](../book/src/using-the-detector.md#the-three-levels).
 
 ### A corner has one score
 `contrast` and `fit_rms` were removed from `CornerDescriptor`: three scores that must
@@ -84,7 +84,7 @@ lowers the error by 29–84%, but on plain sharp boards both give 0.014 px: the 
 small squares next to the corner, which a window of 7×7 pixels reaches. The smaller window pays on blurred and
 faint images: +45–48% error on the real blurred ChArUco, and on synthetic boards with noise σ 5 a recall of 97.3%
 instead of 99.6% at a contrast of 40 gray levels and 67% instead of 76% at 20. A default has to hold up on
-images nobody has looked at; the [book](../book/src/part-02-using-the-detector.md#21-which-config-do-i-need) says
+images nobody has looked at; the [book](../book/src/using-the-detector.md#which-config-do-i-need) says
 when to set 2.
 The saddle point may move a corner by at most 1.5 px on each axis, at every radius; this is a constant. At
 radius 2 the first fit is noisier, so some faint corners leave that box, although 97–100% of them converge inside
@@ -148,7 +148,7 @@ the scale `Quadruple` and radius 1. Nothing equals it on evenly blurred ChArUco 
 it finds 2–18 points more, at 11 px from an added blur of σ 0.5 px, at 15 px from σ 1 px.
 Reopens with photographs, not added blur, of boards that need it.
 Evidence: [Radon against ChESS](reference/real-benchmark.md#radon-against-chess). What users do instead:
-[book §13.2](../book/src/part-13-migrating-to-3.0.md#132-the-radon-detector).
+[the book](../book/src/migrating-to-3.0.md#the-radon-detector).
 
 ### Settings that never won are constants
 On the searched image: suppression radius 2, at least 2 positive neighbours, and a center of mass over 5×5
@@ -311,7 +311,7 @@ several window radii cannot see shading at all. Reopens with real shaded images.
 ### Choosing the refiner or its window per corner
 One image refiner is left and the level sets its window; users with sharp ChArUco
 squares below about 20 px set radius 1
-([book §2.1.2](../book/src/part-02-using-the-detector.md#212-charuco-boards-need-larger-squares)).
+([the book](../book/src/using-the-detector.md#charuco-boards-need-larger-squares)).
 On 11 px squares the radius-2 window holds marker bits, which move the position by 0.4 px. The scatter
 that pixel noise causes shows it: taking radius 1 where that scatter is smaller cut the error on the real
 set at 11–14 px by 54–60%. The rule also asked for 20% on synthetic squares of 10–16 px, and the gain

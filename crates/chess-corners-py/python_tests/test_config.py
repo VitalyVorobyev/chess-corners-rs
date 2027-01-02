@@ -142,7 +142,7 @@ def test_a_wrong_key_or_value_is_named(data, message):
 
 
 def test_a_dict_of_an_older_version_says_what_to_do():
-    with pytest.raises(ConfigError, match="chess-corners 2.x.*`multiscale`: .*part-13"):
+    with pytest.raises(ConfigError, match="chess-corners 2.x.*`multiscale`: .*/migrating-to-3.0"):
         DetectorConfig.from_dict({"multiscale": "single_scale", "merge_radius": 3.0})
 
 

@@ -2,39 +2,33 @@
 
 Thanks for your interest in improving `chess-corners-rs`!
 
+## What helps
+
+- **Bug reports and feature requests** with steps to reproduce and an image. A small synthetic
+  image that shows the problem is the best of all, because it can go straight into the tests.
+- **Tests, benchmarks and data sets.** The [book](book/src/accuracy-and-speed.md#measure-it-yourself)
+  says how to repeat the accuracy and speed measurements, and [`tools/README.md`](tools/README.md)
+  lists the scripts. New images that the detector handles badly are welcome.
+- **Algorithms.** A new refiner or orientation method goes into `chess-corners-core`. Compare it
+  with the present ones, with `crates/chess-corners/examples/bench_sweep.rs` (refiners) or
+  `levels_report.rs` (whole detectors). [`docs/DECISIONS.md`](docs/DECISIONS.md) says what has been
+  tried. Open an issue before a larger change.
+
 ## Development workflow
 
-This repository is a small Rust workspace:
+[`AGENTS.md`](AGENTS.md) has the structure of the workspace, its rules, and the checks for
+each kind of change. Run these before a pull request; CI runs them too:
 
-- `crates/chess-corners-core` – low-level ChESS response + detector.
-- `crates/chess-corners` – ergonomic facade with optional `image` support and a CLI.
-
-Useful commands:
-
-- Run tests on stable defaults:
-
-  ```bash
-  cargo test --workspace
-  ```
-
-- Run clippy and fmt (mirrors CI):
-
-  ```bash
-  cargo fmt --all
-  cargo clippy --workspace --all-targets -- -D warnings
-  ```
-
-- Exercise feature combinations (similar to CI):
-
-  ```bash
-  # core
-  cargo test -p chess-corners-core --tests
-  cargo test -p chess-corners-core --tests --features rayon
-
-  # facade
-  cargo test -p chess-corners --lib
-  cargo test -p chess-corners --lib --features rayon
-  ```
+```bash
+python3 tools/check_doc_versions.py
+cargo fmt --all --check
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo test --workspace --all-features
+cargo test -p chess-corners                 # default features
+cargo doc --workspace --no-deps --all-features
+cargo run -p xtask -- emit-schemas --check
+mdbook build book
+```
 
 ## MSRV (Minimum Supported Rust Version)
 
@@ -42,20 +36,6 @@ The workspace declares `rust-version = "1.91"` (stable) in `Cargo.toml`. The
 `msrv` job in CI builds it with all features and runs the tests on Rust 1.91.
 Please do not introduce dependencies or language features that raise the MSRV
 beyond 1.91 without a discussion first.
-
-## Docs and book
-
-To build the Rust API docs and the mdBook locally:
-
-```bash
-python3 tools/check_doc_versions.py
-cargo doc --workspace --all-features --no-deps
-mdbook build book
-```
-
-The GitHub Pages site published at
-`https://vitalyvorobyev.github.io/chess-corners-rs/` is built from these
-artifacts in CI.
 
 ## Submitting changes
 

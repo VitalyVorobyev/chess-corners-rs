@@ -2,9 +2,9 @@
 
 Measurements behind the threshold of the detector, and the detectors that were not
 adopted. The decisions are in [`DECISIONS.md`](../DECISIONS.md);
-[the book](../../book/src/part-02-using-the-detector.md#21-which-config-do-i-need) says which
+[the book](../../book/src/using-the-detector.md#which-config-do-i-need) says which
 config to use. Settings have their names of 2.4;
-[Part XIII](../../book/src/part-13-migrating-to-3.0.md#133-the-configuration) has the new ones.
+[the migration guide](../../book/src/migrating-to-3.0.md#the-configuration) has the new ones.
 
 ## ChESS threshold
 

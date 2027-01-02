@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render ``book/src/img/refiner_scatter.png`` for Part V of the book.
+"""Render ``book/src/img/refiner_scatter.png`` for the book.
 
 One synthetic corner under many draws of white noise, localized by the center
 of mass of the response and by the saddle-point refiner. The cloud's centre
