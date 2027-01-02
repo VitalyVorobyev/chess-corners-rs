@@ -5,27 +5,6 @@ use crate::{ImageView, ResponseMap};
 #[cfg(feature = "rayon")]
 use rayon::prelude::*;
 
-#[cfg(feature = "simd")]
-use core::simd::Simd;
-
-#[cfg(feature = "simd")]
-use std::simd::prelude::{SimdFloat, SimdInt, SimdUint};
-
-#[cfg(feature = "simd")]
-const LANES: usize = 16;
-
-#[cfg(feature = "simd")]
-type U8s = Simd<u8, LANES>;
-
-#[cfg(feature = "simd")]
-type I16s = Simd<i16, LANES>;
-
-#[cfg(feature = "simd")]
-type I32s = Simd<i32, LANES>;
-
-#[cfg(feature = "simd")]
-type F32s = Simd<f32, LANES>;
-
 #[cfg(feature = "tracing")]
 use tracing::instrument;
 
@@ -142,13 +121,8 @@ fn ring_interior(w: usize, h: usize) -> Option<(usize, usize, usize, usize)> {
 /// 16 ring rows and the 5 cross rows: the integer sums in 16-bit arithmetic
 /// first, then the final expression in `f32`. The loops are plain safe Rust
 /// that the compiler auto-vectorizes for the target's baseline instruction
-/// set, on stable toolchains too.
-///
-/// - With the `rayon` feature, the rows are processed in parallel.
-/// - With the `simd` feature (nightly), the row kernel uses explicit
-///   16-lane portable SIMD vectors instead.
-///
-/// Every feature combination returns the same values, bit for bit.
+/// set. With the `rayon` feature the rows are processed in parallel, which
+/// returns the same values, bit for bit.
 ///
 /// # Panics
 ///
@@ -280,11 +254,7 @@ impl<'a> ResponseSource<'a> {
         row[..start].fill(0.0);
         row[end..].fill(0.0);
         if start < end {
-            #[cfg(feature = "simd")]
-            let kernel = compute_row_range_simd;
-            #[cfg(not(feature = "simd"))]
-            let kernel = compute_row_range;
-            kernel(self.img, self.w, y, &mut row[start..end], x + start);
+            compute_row_range(self.img, self.w, y, &mut row[start..end], x + start);
         }
     }
 }
@@ -356,84 +326,6 @@ fn compute_row_range(img: &[u8], w: usize, y: usize, dst_row: &mut [f32], x_star
             dst[i] = f32::from(contrast[i]) - 16.0 * (mu_n - mu_l).abs();
         }
     }
-}
-
-#[cfg(feature = "simd")]
-fn compute_row_range_simd(img: &[u8], w: usize, y: usize, dst_row: &mut [f32], x_start: usize) {
-    let x_end = x_start + dst_row.len();
-
-    // Index of each ring sample's pixel for the center (0, y).
-    let ring_bases = RING.map(|(dx, dy)| (y as isize + dy as isize) * w as isize + dx as isize);
-
-    let mut x = x_start;
-
-    while x + LANES <= x_end {
-        // Gather ring samples for LANES pixels starting at x
-        let mut s: [I16s; 16] = [I16s::splat(0); 16];
-
-        for k in 0..16 {
-            let base = (ring_bases[k] + x as isize) as usize;
-
-            // SAFETY: x range + radius guarantees we stay in bounds
-            let v_u8 = U8s::from_slice(&img[base..base + LANES]);
-            s[k] = v_u8.cast::<i16>();
-        }
-
-        // Sum of ring values (for neighbor mean)
-        let mut sum_ring_v = I32s::splat(0);
-        for &v in &s {
-            sum_ring_v += v.cast::<i32>();
-        }
-
-        // SR
-        let mut sr_v = I32s::splat(0);
-        for k in 0..4 {
-            let a = s[k].cast::<i32>() + s[k + 8].cast::<i32>();
-            let b = s[k + 4].cast::<i32>() + s[k + 12].cast::<i32>();
-            sr_v += (a - b).abs();
-        }
-
-        // DR
-        let mut dr_v = I32s::splat(0);
-        for k in 0..8 {
-            let a = s[k].cast::<i32>();
-            let b = s[k + 8].cast::<i32>();
-            dr_v += (a - b).abs();
-        }
-
-        // Local mean of the 5-pixel cross for all LANES centers at once.
-        // Center/north/south lie at the lane columns; east/west are the
-        // same rows shifted by +/-1 column. Every term is therefore a
-        // contiguous LANES-wide run, so the cross reduces to five slice
-        // loads with no per-lane gather.
-        let row_c = y * w + x;
-        let c_v = U8s::from_slice(&img[row_c..row_c + LANES]).cast::<i16>();
-        let n_v = U8s::from_slice(&img[row_c - w..row_c - w + LANES]).cast::<i16>();
-        let s_v = U8s::from_slice(&img[row_c + w..row_c + w + LANES]).cast::<i16>();
-        let e_v = U8s::from_slice(&img[row_c + 1..row_c + 1 + LANES]).cast::<i16>();
-        let w_v = U8s::from_slice(&img[row_c - 1..row_c - 1 + LANES]).cast::<i16>();
-
-        // Sum of the five 0..=255 samples fits in i16 (<= 1275) and is
-        // exact in f32, so casting the integer sum and dividing by 5.0
-        // reproduces `compute_row_range` bit-for-bit.
-        let local_sum = c_v + n_v + s_v + e_v + w_v;
-
-        let mu_n = sum_ring_v.cast::<f32>() / F32s::splat(16.0);
-        let mu_l = local_sum.cast::<f32>() / F32s::splat(5.0);
-        let mr = (mu_n - mu_l).abs();
-
-        // R = SR - DR - 16*MR, lane-wise in the same operation order as the
-        // portable kernel (plain mul/sub, no fused multiply-add), stored to the
-        // contiguous output run.
-        let resp = sr_v.cast::<f32>() - dr_v.cast::<f32>() - F32s::splat(16.0) * mr;
-        let px = x - x_start;
-        resp.copy_to_slice(&mut dst_row[px..px + LANES]);
-
-        x += LANES;
-    }
-
-    // Tail: fewer than LANES pixels
-    compute_row_range(img, w, y, &mut dst_row[x - x_start..], x);
 }
 
 #[cfg(test)]

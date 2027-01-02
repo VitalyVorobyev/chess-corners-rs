@@ -2,20 +2,8 @@
 //!
 //! Isolates [`chess_response_u8`] — the per-pixel 16-sample ring gather
 //! plus SR/DR/MR accumulation — on synthetic chessboards at 256², 512²,
-//! and 1024². Throughput is reported in pixels/second so the scalar and
-//! `simd` builds can be compared directly:
-//!
-//! ```text
-//! # scalar inner loop (auto-vectorized only):
-//! cargo bench -p chess-corners-core --bench chess_response
-//! # portable-SIMD inner loop (nightly):
-//! cargo bench -p chess-corners-core --bench chess_response --features simd
-//! ```
-//!
-//! Both builds compute the same response values and differ only in the
-//! inner-loop implementation, so the ratio of the two throughputs is the
-//! SIMD speedup for this kernel. (The `rayon` feature would also affect
-//! this entry point; leave it off to measure single-thread kernel cost.)
+//! and 1024². Throughput is reported in pixels/second. The feature `rayon`
+//! splits this entry point over threads; leave it off to measure the kernel.
 
 use chess_corners_core::chess_response_u8;
 use chess_corners_testutil::synth_chessboard;

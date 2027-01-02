@@ -213,8 +213,6 @@ names it.
 |---------|--------|
 | `image` | `image::GrayImage` entry points, no image-format codecs |
 | `rayon` | Splits large images and many corners over threads |
-| `simd` | Explicit `std::simd` response kernels; nightly only. The ChESS response is vectorized without it |
-| `par_pyramid` | With `rayon`: parallel pyramid construction for images above about 4 megapixels |
 | `tracing` | Structured diagnostic spans |
 | `cli` | Builds the `chess-corners` binary |
 
@@ -231,9 +229,7 @@ image = { version = "0.25", features = ["png", "jpeg"] }
 
 Feature flags should affect performance or observability, not the
 numerical output. Deterministic ordering is part of the public contract.
-The stable scalar/autovectorized build is the supported, portable
-baseline — correct on every target and fast enough for typical use; it
-needs Rust 1.91 or newer. Only `simd` requires a nightly toolchain.
+Every feature builds on stable Rust 1.91 or newer.
 
 ## Diligence Statement
 

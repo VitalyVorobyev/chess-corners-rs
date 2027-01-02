@@ -228,6 +228,11 @@ becomes
 | `orientation_method` | `orientation`, with the same values |
 | `uncertainty` | delete |
 
+A partial file without any of the deleted keys still loads, and by itself it means the same. Laid over
+another configuration it can mean something else, because a `refiner` now carries `on_reject`:
+`{"refiner": {"saddle_point": {"radius": 2}}}` over `thorough()` kept its rejected corners in 2.x and
+drops them now. Write `on_reject` in such a file.
+
 If the file came from a preset, load the preset instead. `chess()` is
 `{"threshold": 30.0, "refiner": null}`.
 
@@ -250,6 +255,11 @@ this is a configuration of chess-corners 2.x, which has other keys than 3.0. `mu
 
 The response map is the one that the configuration searches, so it can have another size
 than the image. Take the map's `scale` into account.
+
+The npm package uses WebAssembly SIMD and needs Chrome 91, Firefox 89, Safari 16.4, Node 16.4 or newer.
+In an older browser `init()` rejects with a `WebAssembly.CompileError`. Its
+[README](https://github.com/VitalyVorobyev/chess-corners-rs/blob/main/crates/chess-corners-wasm/README.md)
+says how to build a package without SIMD.
 
 ## 13.6 C and C++: ABI version 11
 
@@ -287,7 +297,8 @@ Cargo reports an error for a feature that no longer exists. Results never depend
 
 | 2.x | 3.0 |
 |---|---|
-| `box-image-pyramid`: `simd` | delete; it did nothing |
+| `simd` | delete, and use stable Rust. The default build is faster: in a `balanced()` frame, `simd` took 1.3 to 1.5 times as long on every CPU measured |
+| `par_pyramid`; `box-image-pyramid`: `rayon` | delete. Threads in the pyramid saved at most about 0.25 ms of a frame, or made it slower. `rayon` of `chess-corners` stays |
 | `chess-corners-core`: `std` | delete; it did nothing |
 
 ---

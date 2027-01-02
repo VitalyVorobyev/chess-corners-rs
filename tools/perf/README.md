@@ -1,8 +1,7 @@
 # Benchmark-regression gate (`tools/perf/`)
 
 A CI gate that reports drift against a budget (default **2%**) for a curated
-subset of the workspace's Criterion microbenches, plus a committed reference
-snapshot of those benches.
+subset of the workspace's Criterion microbenches.
 
 > **Advisory on shared CI runners.** GitHub-hosted runners exhibit ±13%
 > run-to-run variance on identical code, and `chess_response_kernel/256x256` moved by
@@ -13,9 +12,8 @@ snapshot of those benches.
 
 | File | Role |
 | --- | --- |
-| `gated-benches.json` | Single source of truth: which benches are gated, their crate/feature/filter, the budget, and the bench-time settings. |
-| `gate.py` | Driver with three subcommands: `run`, `check`, `snapshot`. |
-| `baseline-metrics.json` | Machine-stamped reference snapshot (see *Snapshot* below). |
+| `gated-benches.json` | Single source of truth: which benches are gated, their crate and filter, the budget, and the bench-time settings. |
+| `gate.py` | Driver with two subcommands: `run`, `check`. |
 
 The live gate runs in [`.github/workflows/bench-gate.yml`](../../.github/workflows/bench-gate.yml).
 
@@ -38,10 +36,7 @@ most steady-state-frequency variance. What remains is sampling variance plus
 slow thermal drift between the two runs; the gated subset is chosen so that
 residual stays under the budget.
 
-The gate runs on **nightly with `--features simd`** — the workspace's supported
-high-performance path (the SIMD kernels gate on nightly `portable_simd`). The
-pyramid crate has no `simd` feature and is benched single-threaded for
-stability.
+The gate runs on **stable with default features**, the build that users get.
 
 ## What is gated (and what is not)
 
@@ -103,19 +98,3 @@ python3 tools/perf/gate.py check base pr # compare; non-zero exit on regression
 
 (To reproduce the CI semantics, run `base` from a clean merge-base checkout and
 `pr` from your branch.)
-
-## Snapshot: `baseline-metrics.json`
-
-A machine-stamped reference of the gated medians + throughput, for human
-tracking and the perf page (SITE-04). It is **distinct** from
-`.github/pages/performance/data.json` and the **live gate does not read it** —
-the gate is always head-vs-base. Regenerate after a deliberate, measured perf
-change:
-
-```bash
-python3 tools/perf/gate.py run pr
-python3 tools/perf/gate.py snapshot pr tools/perf/baseline-metrics.json
-```
-
-The committed numbers are host-specific (the file records the CPU, rustc and git
-SHA); treat them as a reference point, not an absolute contract.

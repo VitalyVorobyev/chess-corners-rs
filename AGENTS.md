@@ -46,15 +46,14 @@ back. Pipeline, coordinate frames and file map:
 
 Invariants:
 
-- The same input gives the same output, bit for bit, with or without `rayon` and
-  `simd`. Parallel stages collect in input order; there is no final sort.
+- The same input gives the same output, bit for bit, with or without `rayon`. Parallel
+  stages collect in input order; there is no final sort.
 - No heap allocation per corner. Buffers live in the detector and are reused.
 - Coordinates are pixels of the original input image, with integer values at pixel
   centres. Add 0.5 to draw on a canvas or in SVG.
 - `CornerRefiner` is internal to core. A new refiner is a variant there.
 - Hot loops reject with `Option` or a status enum; they do not panic or allocate.
-- The default build works on stable Rust (`rust-version` in `Cargo.toml`). The
-  `simd` feature needs nightly.
+- Every build works on stable Rust (`rust-version` in `Cargo.toml`).
 
 ## Compatibility
 

@@ -467,7 +467,8 @@ defocused = chess_corners.DetectorConfig.balanced().with_refiner(chess_corners.S
 
 ## 2.5 JavaScript / WebAssembly
 
-Install the npm package `@vitavision/chess-corners`, or build it from source
+Install the npm package `@vitavision/chess-corners` (Chrome 91, Firefox 89, Safari 16.4, Node 16.4
+or newer), or build it from source
 with `wasm-pack build crates/chess-corners-wasm --target web`.
 
 ```js

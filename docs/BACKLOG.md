@@ -34,7 +34,6 @@ Open tasks. [`ROADMAP.md`](ROADMAP.md) says which of them are next.
 
 | ID | Pri | Problem | Done when |
 |---|---|---|---|
-| PERF-21 | P2 | The nightly ChESS kernel is slower than the default one on Apple Silicon and probably on x86-64 (250 against 331 Mpix/s, but kernel against whole frame). The default kernel is gated only through `levels`. | Both kernels are measured on x86-64, the slower one is removed, the default is gated directly, and an npm build with `simd128` is measured. |
-| PERF-25 | P2 | `par_pyramid` does nothing without `rayon`. Folding it into `rayon` is no way out: on a busy M4 Pro the threaded half level of a 12-megapixel image took 1 to 25 ms and one thread 0.2 ms, in a frame of 14 ms when less busy. On x86-64 threads save at most 0.25 ms. | Before 3.0: the threads and both features of the pyramid are removed, or a whole frame shows a gain. |
+| PERF-26 | P3 | The default x86-64 build uses SSE2. With `target-cpu=x86-64-v3` a `balanced()` frame is 1.29–1.43 times faster, but such a build does not run on older CPUs. Choosing AVX2 at run time was not tested and needs `unsafe`. | Against a rule fixed in advance, whole frames show the gain on stable Rust, or the row is dropped. |
 | SOLID-02 | P3 | The `Refiner` enum dispatch in `refine/mod.rs` repeats itself. | Simplified, or accepted. |
 | DOCS-03 | P3 | No example shows how to use the `tracing` spans. | One example, linked from Part IX of the book. |

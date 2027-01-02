@@ -1,4 +1,5 @@
 use chess_corners_core::OrientationMethod;
+use serde::{Deserialize, Serialize};
 
 use crate::{ChessError, Detector};
 
@@ -190,6 +191,20 @@ fn a_file_of_an_older_version_says_what_to_do() {
         assert!(advice.contains(instead), "{json}: {message}");
         assert!(message.contains("part-13-migrating-to-3.0.html"));
     }
+}
+
+/// An inherent function of the same name would be preferred to the trait's.
+#[test]
+fn a_call_by_name_reaches_the_traits() {
+    let mut old = serde_json::Deserializer::from_str(r#"{"merge_radius": 3.0}"#);
+    let message = DetectorConfig::deserialize(&mut old)
+        .unwrap_err()
+        .to_string();
+    assert!(message.contains("chess-corners 2.x"), "{message}");
+
+    let cfg = DetectorConfig::thorough();
+    let value = DetectorConfig::serialize(&cfg, serde_json::value::Serializer).unwrap();
+    assert_eq!(DetectorConfig::deserialize(value).unwrap(), cfg);
 }
 
 // ---------------------------------------------------------------------------

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `Eq` and `Hash` for the enums and `SaddlePoint` of a `DetectorConfig`.
+
 ### Removed
 
 - The position covariance with its `Uncertainty` setting, and the image noise estimate, in the
@@ -25,7 +29,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - From `chess-corners-core`, everything but one function per stage (`chess_response_u8`, `find_corners`,
   `describe_corners`) and its types; from `box-image-pyramid`, `ImageBuffer` and the fields of `ImageView`,
   now methods. [Migration](book/src/part-13-migrating-to-3.0.md#137-chess-corners-core-and-box-image-pyramid).
-- The features `simd` of `box-image-pyramid` and `std` of `chess-corners-core`, which did nothing.
+- The feature `simd`, and with it the need for nightly Rust: the default build is 1.3 to 1.5 times as
+  fast, measured on four x86-64 and two ARM CPUs. Also `par_pyramid` and the feature `rayon` of
+  `box-image-pyramid`, because threads in the pyramid gained next to nothing in a whole frame, and
+  `std` of `chess-corners-core`, which did nothing.
   [Migration](book/src/part-13-migrating-to-3.0.md#138-cargo-features).
 - The vcpkg port. CMake can build the library from a git tag
   ([book](book/src/part-10-cpp-bindings.md#102-installing)).
@@ -38,6 +45,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   A new refiner on `thorough()` now drops the corners it rejects unless you set `on_reject`.
 - **Saved 2.x configs no longer load.** The error says what to do;
   [the book](book/src/part-13-migrating-to-3.0.md#134-saved-configurations) lists every key.
+- The npm package uses WebAssembly SIMD: a `balanced()` frame is 2.8 to 4.3 times as fast in Node, with the same
+  corners. It needs Chrome 91, Firefox 89, Safari 16.4, Node 16.4 or newer. For older ones build it with
+  `RUSTFLAGS="-C target-feature=-simd128"`.
 - C ABI version 11: `cc_config`, `cc_corner` and `cc_result` have fewer fields. Rebuild C and C++
   programs.
 

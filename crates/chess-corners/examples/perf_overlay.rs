@@ -43,8 +43,7 @@
 //! Usage:
 //! ```sh
 //! cargo run --release -q -p chess-corners --example perf_overlay \
-//!     --features simd -- \
-//!     --repeats 60 --warmup 8 \
+//!     -- --repeats 60 --warmup 8 \
 //!     --overlay-dir .github/pages/performance/img \
 //!     --out raw.json
 //! ```

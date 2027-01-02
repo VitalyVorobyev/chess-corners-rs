@@ -19,7 +19,7 @@ chess-corners-py   chess-corners-wasm   chess-corners-capi      unpublished; eac
 - `box-image-pyramid` knows nothing about chessboards and is usable alone.
 - `chess-corners-testutil` (test images) has no dependencies and appears only in
   `[dev-dependencies]`. `xtask` writes the JSON schema.
-- `simd` needs nightly; everything else builds on the MSRV in `Cargo.toml`.
+- Everything builds on stable Rust, from the MSRV in `Cargo.toml`.
 
 ## Where configuration is lowered
 

@@ -186,31 +186,11 @@ fn downsample_2x_box(src: ImageView<'_>, dst: &mut ImageBuffer) {
     debug_assert_eq!(src.width / 2, dst.width);
     debug_assert_eq!(src.height / 2, dst.height);
 
-    let fill_row = |(y, dst_row): (usize, &mut [u8])| {
+    for (y, dst_row) in dst.data.chunks_exact_mut(dst.width).enumerate() {
         let rows = &src.data[2 * y * src.width..][..2 * src.width];
         let (row0, row1) = rows.split_at(src.width);
         downsample_row(row0, row1, dst_row);
-    };
-
-    // On smaller levels, threads range from about 13% faster to several times
-    // slower, depending on the machine.
-    #[cfg(all(feature = "par_pyramid", feature = "rayon"))]
-    if dst.data.len() >= 1 << 20 {
-        use rayon::prelude::*;
-
-        const JOB_PIXELS: usize = 1 << 16;
-        dst.data
-            .par_chunks_exact_mut(dst.width)
-            .with_min_len(JOB_PIXELS.div_ceil(dst.width))
-            .enumerate()
-            .for_each(fill_row);
-        return;
     }
-
-    dst.data
-        .chunks_exact_mut(dst.width)
-        .enumerate()
-        .for_each(fill_row);
 }
 
 /// The compiler vectorizes the loop over fixed blocks on the baseline targets
@@ -301,19 +281,6 @@ mod tests {
                 }
             }
         }
-    }
-
-    /// Large enough for the parallel path, when the features enable it.
-    #[test]
-    fn large_level_matches_reference() {
-        let base = noise(2051, 2049);
-        let params = PyramidParams {
-            num_levels: 2,
-            min_size: 1,
-        };
-        let mut buffers = PyramidBuffers::new();
-        let pyramid = build_pyramid(base.as_view(), &params, &mut buffers);
-        assert!(pyramid.levels[1].img.data == reference_downsample(&base).data);
     }
 
     #[test]

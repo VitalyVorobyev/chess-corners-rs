@@ -1,2 +1,7 @@
 [alias]
 xtask = "run --package xtask --"
+
+# The npm package. Any RUSTFLAGS in the environment, even an empty one, replaces
+# this; the smoke test of the WASM crate fails then.
+[target.wasm32-unknown-unknown]
+rustflags = ["-C", "target-feature=+simd128"]

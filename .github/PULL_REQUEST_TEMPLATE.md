@@ -14,7 +14,7 @@ Describe how you verified the changes, for example:
 
 - [ ] `cargo test --workspace`
 - [ ] `cargo clippy --workspace --all-targets -- -D warnings`
-- [ ] Feature-specific tests (e.g. `simd`, `rayon`, CLI examples)
+- [ ] Feature-specific tests (e.g. `rayon`, CLI examples)
 
 ## Checklist
 

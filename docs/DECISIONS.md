@@ -208,11 +208,13 @@ Evidence: [rotated boards](reference/refiner-accuracy.md#rotated-boards-and-imag
 
 ## Performance
 
-### Stable Rust is the baseline; `std::simd` is the only explicit SIMD
-`wide` ran at half the speed of the nightly path on NEON. `pulp` cannot express the
-pyramid's rounding shift bit for bit. Since then the plain ChESS loops vectorize by
-themselves and beat the nightly kernel on Apple Silicon, so a SIMD crate would have to
-beat those. PERF-21 decides whether the nightly kernel stays. [PERF-11, PERF-20]
+### Stable Rust only; no explicit SIMD
+The compiler vectorizes the plain ChESS loops. The nightly `std::simd` kernel had to make a `balanced()`
+frame 10% faster on most x86-64 CPUs to stay. It made it 40–49% slower on all four measured (two Intel, two
+AMD), 27% on Neoverse-V3 and 32% on M4 Pro, and lost with `target-cpu=x86-64-v3` too. It summed in 32 bits,
+which halves the lanes; with 16-bit sums it still lost by 8–15% on x86-64. Of the SIMD crates, `wide` ran at half
+the speed of that kernel on NEON, and `pulp` cannot express the pyramid's rounding shift bit for bit.
+Reopens with a kernel that beats the plain loops in whole frames on stable Rust. [PERF-11, PERF-20, PERF-21]
 
 ### The pyramid has one kernel, the 2×2 box
 `L` levels are one 2^L × 2^L area average, apart from rounding. The box does alias: a pattern at
@@ -224,13 +226,11 @@ corner that both find. General resampling crates have such filters, but even wit
 the run time here. Reopens with images where a filter wins by the rule.
 Evidence: [pyramid](reference/real-benchmark.md#pyramid).
 
-### The pyramid keeps its threads and loses its explicit SIMD
-The rule, fixed before measuring: a path stays only if it beats the plain loop by more than 10% at
-1920×1080 or 4032×3024 on aarch64 or x86-64. `std::simd`, which gathered lane by lane, was 7–16×
-slower everywhere. `rayon` gains 18–31% at 4032×3024 on x86-64. On smaller levels it ranges from
-about 13% faster to several times slower, depending on the machine, so only levels from a million
-pixels use it. Whether the threads stay is open again (PERF-25).
-Evidence: [performance](performance.md#findings-that-still-hold).
+### The pyramid is one plain loop
+It needs neither explicit SIMD nor threads. `std::simd`, which gathered lane by lane, was 7–16× slower.
+Threads on levels from a million pixels can save at most about 0.25 ms of a frame on x86-64, and on M4 Pro
+`fast()` with them was 3–9% slower at 12 megapixels. On smaller levels they range from about 13% faster to
+several times slower. Reopens when a whole frame shows a gain. [PERF-25]
 
 ### Published wheels are built without `rayon`
 The single-threaded kernel became about 10× faster, so the old gain no longer holds.
@@ -258,6 +258,12 @@ Users import `chess_corners`; `chess_corners._native` may change. Both alternati
 shipped once: mirroring Rust's internal structs leaked their layout, and Python
 dataclasses with JSON across the boundary duplicated the validation. `test_stub_parity.py`
 keeps the type stub equal to the runtime.
+
+### The npm package needs WebAssembly `simd128`
+It makes a `balanced()` frame 2.8–4.3× faster in Node on x86-64 and M4 Pro, with bit-identical corners on 303 images
+and 2.7% more gzipped bytes. It excludes browsers before Chrome 91, Firefox 89 and Safari 16.4.
+Rejected: a second package without it, because nobody asked and one flag builds it from source.
+Reopens if a user has to support an older browser.
 
 ### Config wrappers are written by hand in each binding
 Four flat fields are one file per binding; a generator would cost more than it saves. The config holds

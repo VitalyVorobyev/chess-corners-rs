@@ -21,7 +21,7 @@
 #
 # Usage:
 #   bash scripts/gen-perf-data.sh
-#   REPEATS=200 WARMUP=20 FEATURES=simd bash scripts/gen-perf-data.sh
+#   REPEATS=200 WARMUP=20 FEATURES=image,rayon bash scripts/gen-perf-data.sh
 #
 # `set -e` plus the guard are load-bearing: a failed `cargo run` must
 # abort BEFORE the merge, otherwise the merger would treat the missing

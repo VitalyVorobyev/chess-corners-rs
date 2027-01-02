@@ -31,10 +31,10 @@ jobs:
         uses: actions/configure-pages@v6
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@nightly
+        uses: dtolnay/rust-toolchain@stable
 
-      - name: Select nightly Rust toolchain
-        run: rustup override set nightly
+      - name: Select stable Rust toolchain
+        run: rustup override set stable
 
       - name: Install mdBook
         uses: taiki-e/install-action@v2

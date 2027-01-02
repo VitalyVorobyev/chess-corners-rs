@@ -46,12 +46,10 @@ None is on by default, and none changes a result.
 
 - `rayon` – splits the response of a large image, and the refinement and
   the axes of many corners, over threads.
-- `simd` – an explicit `portable_simd` kernel for the response. It needs a
-  nightly compiler. Without it the compiler vectorizes the response itself.
 - `tracing` – emits `tracing` spans for the stages.
 - `schemars` – implements `JsonSchema` for `OrientationMethod`.
 
-Without `simd` the crate builds on stable Rust **1.91** or newer.
+The crate builds on stable Rust **1.91** or newer.
 
 ## Reference
 

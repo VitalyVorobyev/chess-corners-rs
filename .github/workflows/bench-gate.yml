@@ -16,9 +16,7 @@ name: bench-gate
 #   tools/perf/gated-benches.json) was chosen so the residual sampling/thermal
 #   noise stays under 2%.
 #
-# TOOLCHAIN: nightly + `--features simd` -- the workspace's supported high-perf
-#   path (the SIMD kernels gate on nightly `portable_simd`). The pyramid crate
-#   has no simd feature and is benched single-threaded for stability.
+# TOOLCHAIN: stable with default features -- the build that users get.
 #
 # This file is intentionally SEPARATE from ci.yml so it never conflicts with a
 # parallel semver-checks job and can be tuned independently.
@@ -55,11 +53,11 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Install Rust nightly
-        uses: dtolnay/rust-toolchain@nightly
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
 
-      - name: Select nightly toolchain
-        run: rustup override set nightly
+      - name: Select stable toolchain
+        run: rustup override set stable
 
       - name: Cache cargo build
         uses: Swatinem/rust-cache@v2
