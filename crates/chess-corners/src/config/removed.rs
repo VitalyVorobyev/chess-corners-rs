@@ -20,8 +20,9 @@ const REMOVED: &[(&str, &str)] = &[
     ),
     (
         "multiscale",
-        "in place of a pyramid, write `\"scale\": \"half\"`; in place of `single_scale` or a \
-         pyramid with `levels` 1, or if `upscale` is set, leave it out",
+        "in place of a pyramid with `levels` 2, write `\"scale\": \"half\"`, unless `upscale` is \
+         set; otherwise leave it out. In place of 3 or more levels, the full resolution is then \
+         searched, which finds more corners and takes longer",
     ),
     (
         "upscale",
